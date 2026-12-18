@@ -21,7 +21,7 @@ var (
 	// patchSemantics matches the sentence of an object description that
 	// names its patch fields: "`summary`, `error`, and `_meta` have patch
 	// semantics".
-	patchSemantics = regexp.MustCompile("(?i)[^.]*\\bhave\\s+patch\\s+semantics")
+	patchSemantics = regexp.MustCompile(`(?i)[^.]*\bhave\s+patch\s+semantics`)
 	backticked     = regexp.MustCompile("`([^`]+)`")
 	// patchProperty matches a property that says it is a patch field:
 	// "Omitted leaves the last reported value unchanged. `null` clears it.",
