@@ -53,7 +53,7 @@ go generate ./...
 `v2/` (package `github.com/gfx-labs/go-acp/v2`) is the same library
 generated from the ACP v2 pre-release schema in `v2/schema/`
 (`schema-v2.0.0-beta.8`). v2 is not final upstream, so its API can change
-in any release. See `docs/notes/2026-11-14-v2-draft.md`.
+in any release.
 
 To update a schema, download the assets of the upstream `schema-v1.*` or
 `schema-v2.*` release into `schema/` or `v2/schema/` and regenerate:
@@ -66,8 +66,7 @@ CI fails when the committed files differ from what the generator writes.
 
 ## Origin
 
-Extracted from `pkg/acp` in towa, with history. Design notes are in
-`docs/notes/`.
+Extracted from `pkg/acp` in towa, with history.
 
 ## Check
 
