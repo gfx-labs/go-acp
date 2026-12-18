@@ -27,46 +27,43 @@ func jUnmarshalValidate(typeName string) []Code {
 }
 
 // jAgentAssert returns prelude for interface assertions and the receiver name.
-func jAgentAssert(binding ir.MethodBinding, methodName, paramType, respType string, hasResponse bool) ([]Code, string) {
+func jAgentAssert(binding ir.MethodBinding, methodName string) ([]Code, string) {
 	switch binding {
 	case ir.BindAgentLoader:
-		return []Code{
-			List(ID("loader"), ID("ok")).Op(":=").Id("a").Dot("agent").Assert(ID("AgentLoader")),
-			If(Op("!").Id("ok")).Block(Return(Nil(), ID("NewMethodNotFound").Call(ID("method")))),
-		}, "loader"
+		return jAssert(ID("a").Dot("agent"), "loader", "AgentLoader")
 	case ir.BindAgentExperimental:
-		return jSingleMethodAssert(ID("a").Dot("agent"), "exp", methodName, paramType, respType, hasResponse)
+		return jAssert(ID("a").Dot("agent"), "exp", optionalInterfaceName("agent", methodName))
 	default:
 		return nil, "a.agent"
 	}
 }
 
 // jClientAssert returns prelude for interface assertions and the receiver name.
-func jClientAssert(binding ir.MethodBinding, methodName, paramType, respType string, hasResponse bool) ([]Code, string) {
+func jClientAssert(binding ir.MethodBinding, methodName string) ([]Code, string) {
 	switch binding {
 	case ir.BindClientExperimental:
-		return jSingleMethodAssert(ID("c").Dot("client"), "exp", methodName, paramType, respType, hasResponse)
+		return jAssert(ID("c").Dot("client"), "exp", optionalInterfaceName("client", methodName))
 	case ir.BindClientTerminal:
-		return []Code{
-			List(ID("t"), ID("ok")).Op(":=").Id("c").Dot("client").Assert(ID("ClientTerminal")),
-			If(Op("!").Id("ok")).Block(Return(Nil(), ID("NewMethodNotFound").Call(ID("method")))),
-		}, "t"
+		return jAssert(ID("c").Dot("client"), "t", "ClientTerminal")
 	default:
 		return nil, "c.client"
 	}
 }
 
-func jSingleMethodAssert(receiver Code, assertedName, methodName, paramType, respType string, hasResponse bool) ([]Code, string) {
-	ifaceType := InterfaceFunc(func(g *Group) {
-		method := g.Id(methodName).Params(Qual("context", "Context"), ID(paramType))
-		if hasResponse {
-			method.Params(ID(respType), Error())
-		} else {
-			method.Error()
-		}
-	})
+// optionalInterfaceName is the interface that holds one optional method of
+// side ("agent" or "client"), such as AgentUnstableForkSession.
+func optionalInterfaceName(side, methodName string) string {
+	if side == "agent" {
+		return "Agent" + methodName
+	}
+	return "Client" + methodName
+}
+
+// jAssert asserts that receiver implements iface, and answers method not
+// found when it does not.
+func jAssert(receiver Code, assertedName, iface string) ([]Code, string) {
 	return []Code{
-		List(ID(assertedName), ID("ok")).Op(":=").Add(receiver).Assert(ifaceType),
+		List(ID(assertedName), ID("ok")).Op(":=").Add(receiver).Assert(ID(iface)),
 		If(Op("!").Id("ok")).Block(Return(Nil(), ID("NewMethodNotFound").Call(ID("method")))),
 	}, assertedName
 }

@@ -70,9 +70,7 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 		if err := p.Validate(); err != nil {
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
-		exp, ok := a.agent.(interface {
-			UnstableMessageMcp(context.Context, UnstableMessageMcpNotification) error
-		})
+		exp, ok := a.agent.(AgentUnstableMessageMcp)
 		if !ok {
 			return nil, NewMethodNotFound(method)
 		}
@@ -88,9 +86,7 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 		if err := p.Validate(); err != nil {
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
-		exp, ok := a.agent.(interface {
-			UnstableDisableProvider(context.Context, UnstableDisableProviderRequest) (UnstableDisableProviderResponse, error)
-		})
+		exp, ok := a.agent.(AgentUnstableDisableProvider)
 		if !ok {
 			return nil, NewMethodNotFound(method)
 		}
@@ -107,9 +103,7 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 		if err := p.Validate(); err != nil {
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
-		exp, ok := a.agent.(interface {
-			UnstableListProviders(context.Context, UnstableListProvidersRequest) (UnstableListProvidersResponse, error)
-		})
+		exp, ok := a.agent.(AgentUnstableListProviders)
 		if !ok {
 			return nil, NewMethodNotFound(method)
 		}
@@ -126,9 +120,7 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 		if err := p.Validate(); err != nil {
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
-		exp, ok := a.agent.(interface {
-			UnstableSetProvider(context.Context, UnstableSetProviderRequest) (UnstableSetProviderResponse, error)
-		})
+		exp, ok := a.agent.(AgentUnstableSetProvider)
 		if !ok {
 			return nil, NewMethodNotFound(method)
 		}
@@ -145,9 +137,7 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 		if err := p.Validate(); err != nil {
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
-		exp, ok := a.agent.(interface {
-			UnstableQuotaStatus(context.Context, UnstableQuotaStatusRequest) (UnstableQuotaStatusResponse, error)
-		})
+		exp, ok := a.agent.(AgentUnstableQuotaStatus)
 		if !ok {
 			return nil, NewMethodNotFound(method)
 		}
@@ -164,9 +154,7 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 		if err := p.Validate(); err != nil {
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
-		exp, ok := a.agent.(interface {
-			UnstableArchiveSession(context.Context, UnstableArchiveSessionRequest) (UnstableArchiveSessionResponse, error)
-		})
+		exp, ok := a.agent.(AgentUnstableArchiveSession)
 		if !ok {
 			return nil, NewMethodNotFound(method)
 		}
@@ -221,9 +209,7 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 		if err := p.Validate(); err != nil {
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
-		exp, ok := a.agent.(interface {
-			UnstableForkSession(context.Context, UnstableForkSessionRequest) (UnstableForkSessionResponse, error)
-		})
+		exp, ok := a.agent.(AgentUnstableForkSession)
 		if !ok {
 			return nil, NewMethodNotFound(method)
 		}
@@ -361,9 +347,7 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 		if err := p.Validate(); err != nil {
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
-		exp, ok := a.agent.(interface {
-			UnstableSessionStatus(context.Context, UnstableSessionStatusRequest) (UnstableSessionStatusResponse, error)
-		})
+		exp, ok := a.agent.(AgentUnstableSessionStatus)
 		if !ok {
 			return nil, NewMethodNotFound(method)
 		}
@@ -380,9 +364,7 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 		if err := p.Validate(); err != nil {
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
-		exp, ok := a.agent.(interface {
-			UnstableUnarchiveSession(context.Context, UnstableUnarchiveSessionRequest) (UnstableUnarchiveSessionResponse, error)
-		})
+		exp, ok := a.agent.(AgentUnstableUnarchiveSession)
 		if !ok {
 			return nil, NewMethodNotFound(method)
 		}

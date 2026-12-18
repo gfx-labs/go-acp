@@ -44,7 +44,7 @@ func WriteDispatchJen(outDir string, schema *load.Schema, meta *load.Meta) error
 		if mi.Notif != "" {
 			caseBody = append(caseBody, jUnmarshalValidate(mi.Notif)...)
 			callName := ir.DispatchMethodNameForNotification(k, mi.Notif)
-			pre, recv := jAgentAssert(mi.Binding, callName, mi.Notif, "", false)
+			pre, recv := jAgentAssert(mi.Binding, callName)
 			if pre != nil {
 				caseBody = append(caseBody, pre...)
 			}
@@ -54,7 +54,7 @@ func WriteDispatchJen(outDir string, schema *load.Schema, meta *load.Meta) error
 			nullResp := ir.IsNullResponse(schema.Defs[respName])
 			caseBody = append(caseBody, jUnmarshalValidate(mi.Req)...)
 			methodName := strings.TrimSuffix(mi.Req, "Request")
-			pre, recv := jAgentAssert(mi.Binding, methodName, mi.Req, respName, !nullResp)
+			pre, recv := jAgentAssert(mi.Binding, methodName)
 			if pre != nil {
 				caseBody = append(caseBody, pre...)
 			}
@@ -158,7 +158,7 @@ func WriteDispatchJen(outDir string, schema *load.Schema, meta *load.Meta) error
 		if mi.Notif != "" {
 			body = append(body, jUnmarshalValidate(mi.Notif)...)
 			callName := ir.DispatchMethodNameForNotification(k, mi.Notif)
-			pre, recv := jClientAssert(mi.Binding, callName, mi.Notif, "", false)
+			pre, recv := jClientAssert(mi.Binding, callName)
 			if pre != nil {
 				body = append(body, pre...)
 			}
@@ -168,7 +168,7 @@ func WriteDispatchJen(outDir string, schema *load.Schema, meta *load.Meta) error
 			nullResp := ir.IsNullResponse(schema.Defs[respName])
 			body = append(body, jUnmarshalValidate(mi.Req)...)
 			methodName := strings.TrimSuffix(mi.Req, "Request")
-			pre, recv := jClientAssert(mi.Binding, methodName, mi.Req, respName, !nullResp)
+			pre, recv := jClientAssert(mi.Binding, methodName)
 			if pre != nil {
 				body = append(body, pre...)
 			}

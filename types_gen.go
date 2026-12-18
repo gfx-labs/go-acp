@@ -12181,99 +12181,6 @@ type AgentLoader interface {
 	// See protocol docs: [Loading Sessions](https://agentclientprotocol.com/protocol/v1/draft/session-setup#loading-sessions)
 	LoadSession(ctx context.Context, params LoadSessionRequest) (LoadSessionResponse, error)
 }
-
-// AgentExperimental defines unstable methods that are not part of the official spec. These may change or be removed without notice.
-type AgentExperimental interface {
-	// **UNSTABLE**
-	//
-	// This capability is not part of the spec yet, and may be removed or changed at any point.
-	//
-	// Notification parameters for 'mcp/message'.
-	//
-	// Sent by the provider to the consumer for an active request (including
-	// subscription acknowledgements and updates). The outer envelope has no 'id'.
-	UnstableMessageMcp(ctx context.Context, params UnstableMessageMcpNotification) error
-	// **UNSTABLE**
-	//
-	// This capability is not part of the spec yet, and may be removed or changed at any point.
-	//
-	// Request parameters for 'providers/disable'.
-	UnstableDisableProvider(ctx context.Context, params UnstableDisableProviderRequest) (UnstableDisableProviderResponse, error)
-	// **UNSTABLE**
-	//
-	// This capability is not part of the spec yet, and may be removed or changed at any point.
-	//
-	// Request parameters for 'providers/list'.
-	UnstableListProviders(ctx context.Context, params UnstableListProvidersRequest) (UnstableListProvidersResponse, error)
-	// **UNSTABLE**
-	//
-	// This capability is not part of the spec yet, and may be removed or changed at any point.
-	//
-	// Request parameters for 'providers/set'.
-	//
-	// Replaces the full configuration for one provider ID.
-	UnstableSetProvider(ctx context.Context, params UnstableSetProviderRequest) (UnstableSetProviderResponse, error)
-	// **UNSTABLE**
-	//
-	// This capability is not part of the spec yet, and may be removed or changed at any point.
-	//
-	// Request parameters for the 'quota/status' method.
-	//
-	// Asks the Agent for a snapshot of every quota pool it knows about for the accounts it
-	// uses. The request names no session, so Clients can send it at any time after
-	// 'initialize'.
-	UnstableQuotaStatus(ctx context.Context, params UnstableQuotaStatusRequest) (UnstableQuotaStatusResponse, error)
-	// **UNSTABLE**
-	//
-	// This capability is not part of the spec yet, and may be removed or changed at any point.
-	//
-	// Request parameters for archiving a session.
-	//
-	// Only available if the Agent supports the 'sessionCapabilities.archive' capability.
-	//
-	// Archiving hides the session from default 'session/list' results. It keeps the session ID
-	// and saved history. If the session is active, the Agent MUST cancel any ongoing work and
-	// free the session's resources as if 'session/close' had been called, then archive it.
-	// Archiving an archived session succeeds. A session that does not exist gets '-32002'.
-	UnstableArchiveSession(ctx context.Context, params UnstableArchiveSessionRequest) (UnstableArchiveSessionResponse, error)
-	// **UNSTABLE**
-	//
-	// This capability is not part of the spec yet, and may be removed or changed at any point.
-	//
-	// Request parameters for forking an existing session.
-	//
-	// Creates a new session from the history of an existing one. The source session
-	// does not change.
-	//
-	// Only available if the Agent supports the 'sessionCapabilities.fork' capability.
-	UnstableForkSession(ctx context.Context, params UnstableForkSessionRequest) (UnstableForkSessionResponse, error)
-	// **UNSTABLE**
-	//
-	// This capability is not part of the spec yet, and may be removed or changed at any point.
-	//
-	// Request parameters for checking the status of a session.
-	//
-	// Only available if the Agent supports the 'sessionCapabilities.status' capability.
-	//
-	// 'session/status' MUST NOT have side effects. The Agent does not load, resume, create,
-	// close, or change the session, and does not attach the requesting connection to it.
-	// A session the Agent does not know gets '-32002' with the requested 'sessionId' in 'data'.
-	UnstableSessionStatus(ctx context.Context, params UnstableSessionStatusRequest) (UnstableSessionStatusResponse, error)
-	// **UNSTABLE**
-	//
-	// This capability is not part of the spec yet, and may be removed or changed at any point.
-	//
-	// Request parameters for unarchiving a session.
-	//
-	// Only available if the Agent supports the 'sessionCapabilities.archive' capability.
-	//
-	// Unarchiving returns the session to default 'session/list' results with the same ID and
-	// saved history. It never loads or resumes the session. Clients that want to continue an
-	// archived session SHOULD unarchive it before calling 'session/load' or 'session/resume'.
-	// Unarchiving a session that is not archived succeeds. A session that does not exist
-	// gets '-32002'.
-	UnstableUnarchiveSession(ctx context.Context, params UnstableUnarchiveSessionRequest) (UnstableUnarchiveSessionResponse, error)
-}
 type Client interface {
 	// Notification the Agent sends when its authentication status changes.
 	//
@@ -12327,31 +12234,182 @@ type Client interface {
 	WaitForTerminalExit(ctx context.Context, params WaitForTerminalExitRequest) (WaitForTerminalExitResponse, error)
 }
 
-// ClientExperimental defines unstable methods that are not part of the official spec. These may change or be removed without notice.
-type ClientExperimental interface {
-	// **UNSTABLE**
-	//
-	// This capability is not part of the spec yet, and may be removed or changed at any point.
-	//
-	// Request parameters for 'mcp/message'.
-	//
-	// 'sessionId' and 'toolCallId' name the session and tool call the request was
-	// sent for. Both are optional. The provider can use 'sessionId' to choose
-	// which session the request runs for, and 'toolCallId' to show the request
-	// with the tool call that the Agent reports. Neither field grants
-	// permission to run the request.
-	//
-	// See RFD: [MCP-over-ACP](https://agentclientprotocol.com/rfds/mcp-over-acp#session-and-tool-call-attribution)
+// AgentUnstableMessageMcp is the optional interface of an unstable method. Assert it so that a
+// change to the method fails the build instead of turning it off.
+//
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// Notification parameters for 'mcp/message'.
+//
+// Sent by the provider to the consumer for an active request (including
+// subscription acknowledgements and updates). The outer envelope has no 'id'.
+type AgentUnstableMessageMcp interface {
+	UnstableMessageMcp(ctx context.Context, params UnstableMessageMcpNotification) error
+}
+
+// AgentUnstableDisableProvider is the optional interface of an unstable method. Assert it so that a
+// change to the method fails the build instead of turning it off.
+//
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// Request parameters for 'providers/disable'.
+type AgentUnstableDisableProvider interface {
+	UnstableDisableProvider(ctx context.Context, params UnstableDisableProviderRequest) (UnstableDisableProviderResponse, error)
+}
+
+// AgentUnstableListProviders is the optional interface of an unstable method. Assert it so that a
+// change to the method fails the build instead of turning it off.
+//
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// Request parameters for 'providers/list'.
+type AgentUnstableListProviders interface {
+	UnstableListProviders(ctx context.Context, params UnstableListProvidersRequest) (UnstableListProvidersResponse, error)
+}
+
+// AgentUnstableSetProvider is the optional interface of an unstable method. Assert it so that a
+// change to the method fails the build instead of turning it off.
+//
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// Request parameters for 'providers/set'.
+//
+// Replaces the full configuration for one provider ID.
+type AgentUnstableSetProvider interface {
+	UnstableSetProvider(ctx context.Context, params UnstableSetProviderRequest) (UnstableSetProviderResponse, error)
+}
+
+// AgentUnstableQuotaStatus is the optional interface of an unstable method. Assert it so that a
+// change to the method fails the build instead of turning it off.
+//
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// Request parameters for the 'quota/status' method.
+//
+// Asks the Agent for a snapshot of every quota pool it knows about for the accounts it
+// uses. The request names no session, so Clients can send it at any time after
+// 'initialize'.
+type AgentUnstableQuotaStatus interface {
+	UnstableQuotaStatus(ctx context.Context, params UnstableQuotaStatusRequest) (UnstableQuotaStatusResponse, error)
+}
+
+// AgentUnstableArchiveSession is the optional interface of an unstable method. Assert it so that a
+// change to the method fails the build instead of turning it off.
+//
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// Request parameters for archiving a session.
+//
+// Only available if the Agent supports the 'sessionCapabilities.archive' capability.
+//
+// Archiving hides the session from default 'session/list' results. It keeps the session ID
+// and saved history. If the session is active, the Agent MUST cancel any ongoing work and
+// free the session's resources as if 'session/close' had been called, then archive it.
+// Archiving an archived session succeeds. A session that does not exist gets '-32002'.
+type AgentUnstableArchiveSession interface {
+	UnstableArchiveSession(ctx context.Context, params UnstableArchiveSessionRequest) (UnstableArchiveSessionResponse, error)
+}
+
+// AgentUnstableForkSession is the optional interface of an unstable method. Assert it so that a
+// change to the method fails the build instead of turning it off.
+//
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// Request parameters for forking an existing session.
+//
+// Creates a new session from the history of an existing one. The source session
+// does not change.
+//
+// Only available if the Agent supports the 'sessionCapabilities.fork' capability.
+type AgentUnstableForkSession interface {
+	UnstableForkSession(ctx context.Context, params UnstableForkSessionRequest) (UnstableForkSessionResponse, error)
+}
+
+// AgentUnstableSessionStatus is the optional interface of an unstable method. Assert it so that a
+// change to the method fails the build instead of turning it off.
+//
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// Request parameters for checking the status of a session.
+//
+// Only available if the Agent supports the 'sessionCapabilities.status' capability.
+//
+// 'session/status' MUST NOT have side effects. The Agent does not load, resume, create,
+// close, or change the session, and does not attach the requesting connection to it.
+// A session the Agent does not know gets '-32002' with the requested 'sessionId' in 'data'.
+type AgentUnstableSessionStatus interface {
+	UnstableSessionStatus(ctx context.Context, params UnstableSessionStatusRequest) (UnstableSessionStatusResponse, error)
+}
+
+// AgentUnstableUnarchiveSession is the optional interface of an unstable method. Assert it so that a
+// change to the method fails the build instead of turning it off.
+//
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// Request parameters for unarchiving a session.
+//
+// Only available if the Agent supports the 'sessionCapabilities.archive' capability.
+//
+// Unarchiving returns the session to default 'session/list' results with the same ID and
+// saved history. It never loads or resumes the session. Clients that want to continue an
+// archived session SHOULD unarchive it before calling 'session/load' or 'session/resume'.
+// Unarchiving a session that is not archived succeeds. A session that does not exist
+// gets '-32002'.
+type AgentUnstableUnarchiveSession interface {
+	UnstableUnarchiveSession(ctx context.Context, params UnstableUnarchiveSessionRequest) (UnstableUnarchiveSessionResponse, error)
+}
+
+// ClientUnstableMessageMcp is the optional interface of an unstable method. Assert it so that a
+// change to the method fails the build instead of turning it off.
+//
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// Request parameters for 'mcp/message'.
+//
+// 'sessionId' and 'toolCallId' name the session and tool call the request was
+// sent for. Both are optional. The provider can use 'sessionId' to choose
+// which session the request runs for, and 'toolCallId' to show the request
+// with the tool call that the Agent reports. Neither field grants
+// permission to run the request.
+//
+// See RFD: [MCP-over-ACP](https://agentclientprotocol.com/rfds/mcp-over-acp#session-and-tool-call-attribution)
+type ClientUnstableMessageMcp interface {
 	UnstableMessageMcp(ctx context.Context, params UnstableMessageMcpRequest) (UnstableMessageMcpResponse, error)
-	// **UNSTABLE**
-	//
-	// This capability is not part of the spec yet, and may be removed or changed at any point.
-	//
-	// Notification sent by the Agent when the quota data it holds changes.
-	//
-	// Carries the same fields as the 'quota/status' response. Each notification is a full
-	// snapshot that replaces the one the Client holds. Agents that advertise the 'quota'
-	// capability MAY send it at any time after 'initialize', and SHOULD NOT send a snapshot
-	// that is the same as the last one sent on the connection.
+}
+
+// ClientUnstableQuotaStatusUpdate is the optional interface of an unstable method. Assert it so that a
+// change to the method fails the build instead of turning it off.
+//
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// Notification sent by the Agent when the quota data it holds changes.
+//
+// Carries the same fields as the 'quota/status' response. Each notification is a full
+// snapshot that replaces the one the Client holds. Agents that advertise the 'quota'
+// capability MAY send it at any time after 'initialize', and SHOULD NOT send a snapshot
+// that is the same as the last one sent on the connection.
+type ClientUnstableQuotaStatusUpdate interface {
 	UnstableQuotaStatusUpdate(ctx context.Context, params UnstableQuotaStatusUpdateNotification) error
 }

@@ -414,89 +414,102 @@ func buildTypesJen(schema *load.Schema, meta *load.Meta) (*File, map[string][]un
 	// Agent
 	agentMethods := []Code{}
 	agentLoaderMethods := []Code{}
-	agentExperimentalMethods := []Code{}
+	var optional []optionalInterface
 	for _, k := range ir.SortedKeys(meta.AgentMethods) {
 		wire := meta.AgentMethods[k]
 		mi := groups["agent|"+wire]
-		if mi == nil {
+		if mi == nil || (mi.Notif == "" && mi.Req == "") {
+			continue
+		}
+		name, sig := methodSignature(schema, k, mi)
+		desc := methodDescription(schema, mi)
+		if mi.Binding == ir.BindAgentExperimental {
+			optional = append(optional, optionalInterface{optionalInterfaceName("agent", name), desc, sig})
 			continue
 		}
 		target := &agentMethods
-		switch mi.Binding {
-		case ir.BindAgentLoader:
+		if mi.Binding == ir.BindAgentLoader {
 			target = &agentLoaderMethods
-		case ir.BindAgentExperimental:
-			target = &agentExperimentalMethods
 		}
-		if desc := methodDescription(schema, mi); desc != "" {
+		if desc != "" {
 			// Method descriptions can be multi-line, format them properly
 			*target = appendDocComments(*target, desc)
 		}
-		if mi.Notif != "" {
-			name := ir.DispatchMethodNameForNotification(k, mi.Notif)
-			*target = append(*target, ID(name).Params(ID("ctx").Qual("context", "Context"), ID("params").Id(mi.Notif)).Error())
-		} else if mi.Req != "" {
-			respName := strings.TrimSuffix(mi.Req, "Request") + "Response"
-			methodName := strings.TrimSuffix(mi.Req, "Request")
-			if ir.IsNullResponse(schema.Defs[respName]) {
-				*target = append(*target, ID(methodName).Params(ID("ctx").Qual("context", "Context"), ID("params").Id(mi.Req)).Error())
-			} else {
-				*target = append(*target, ID(methodName).Params(ID("ctx").Qual("context", "Context"), ID("params").Id(mi.Req)).Params(ID(respName), Error()))
-			}
-		}
+		*target = append(*target, sig)
 	}
 	f.Type().Id("Agent").Interface(agentMethods...)
 	if len(agentLoaderMethods) > 0 {
 		f.Comment("AgentLoader defines optional support for loading sessions. Implement and advertise the capability to enable 'session/load'.")
 		f.Type().Id("AgentLoader").Interface(agentLoaderMethods...)
 	}
-	// Always emit AgentExperimental, even if empty.
-	f.Comment("AgentExperimental defines unstable methods that are not part of the official spec. These may change or be removed without notice.")
-	f.Type().Id("AgentExperimental").Interface(agentExperimentalMethods...)
 
 	// Client
 	clientStable := []Code{}
-	clientExperimental := []Code{}
 	clientTerminal := []Code{}
 	for _, k := range ir.SortedKeys(meta.ClientMethods) {
 		wire := meta.ClientMethods[k]
 		mi := groups["client|"+wire]
-		if mi == nil {
+		if mi == nil || (mi.Notif == "" && mi.Req == "") {
+			continue
+		}
+		name, sig := methodSignature(schema, k, mi)
+		desc := methodDescription(schema, mi)
+		if mi.Binding == ir.BindClientExperimental {
+			optional = append(optional, optionalInterface{optionalInterfaceName("client", name), desc, sig})
 			continue
 		}
 		target := &clientStable
-		switch mi.Binding {
-		case ir.BindClientExperimental:
-			target = &clientExperimental
-		case ir.BindClientTerminal:
+		if mi.Binding == ir.BindClientTerminal {
 			target = &clientTerminal
 		}
-		if desc := methodDescription(schema, mi); desc != "" {
+		if desc != "" {
 			// Method descriptions can be multi-line, format them properly
 			*target = appendDocComments(*target, desc)
 		}
-		if mi.Notif != "" {
-			name := ir.DispatchMethodNameForNotification(k, mi.Notif)
-			*target = append(*target, ID(name).Params(ID("ctx").Qual("context", "Context"), ID("params").Id(mi.Notif)).Error())
-		} else if mi.Req != "" {
-			respName := strings.TrimSuffix(mi.Req, "Request") + "Response"
-			methodName := strings.TrimSuffix(mi.Req, "Request")
-			if ir.IsNullResponse(schema.Defs[respName]) {
-				*target = append(*target, ID(methodName).Params(ID("ctx").Qual("context", "Context"), ID("params").Id(mi.Req)).Error())
-			} else {
-				*target = append(*target, ID(methodName).Params(ID("ctx").Qual("context", "Context"), ID("params").Id(mi.Req)).Params(ID(respName), Error()))
-			}
-		}
+		*target = append(*target, sig)
 	}
 	f.Type().Id("Client").Interface(clientStable...)
 	if len(clientTerminal) > 0 {
 		f.Comment("ClientTerminal defines terminal-related experimental methods (x-docs-ignore). Implement and advertise 'terminal: true' to enable 'terminal/*'.")
 		f.Type().Id("ClientTerminal").Interface(clientTerminal...)
 	}
-	// Always emit ClientExperimental, even if empty.
-	f.Comment("ClientExperimental defines unstable methods that are not part of the official spec. These may change or be removed without notice.")
-	f.Type().Id("ClientExperimental").Interface(clientExperimental...)
+	// Each unstable method has an interface of its own. The connection
+	// answers method not found when the agent or client lacks it, so an
+	// implementation asserts the interface to have a changed signature fail
+	// the build rather than turn the method off.
+	for _, o := range optional {
+		f.Comment(o.name + " is the optional interface of an unstable method. Assert it so that a")
+		f.Comment("change to the method fails the build instead of turning it off.")
+		if o.desc != "" {
+			f.Comment("")
+			emitDocComment(f, o.desc)
+		}
+		f.Type().Id(o.name).Interface(o.sig)
+	}
 	return f, emitted
+}
+
+// optionalInterface is the interface of one unstable method.
+type optionalInterface struct {
+	name string
+	desc string
+	sig  Code
+}
+
+// methodSignature returns the Go name and interface method of the method
+// with meta key k.
+func methodSignature(schema *load.Schema, k string, mi *ir.MethodInfo) (string, Code) {
+	ctx := ID("ctx").Qual("context", "Context")
+	if mi.Notif != "" {
+		name := ir.DispatchMethodNameForNotification(k, mi.Notif)
+		return name, ID(name).Params(ctx, ID("params").Id(mi.Notif)).Error()
+	}
+	respName := strings.TrimSuffix(mi.Req, "Request") + "Response"
+	name := strings.TrimSuffix(mi.Req, "Request")
+	if ir.IsNullResponse(schema.Defs[respName]) {
+		return name, ID(name).Params(ctx, ID("params").Id(mi.Req)).Error()
+	}
+	return name, ID(name).Params(ctx, ID("params").Id(mi.Req)).Params(ID(respName), Error())
 }
 
 func isStringConstUnion(def *load.Definition) bool {

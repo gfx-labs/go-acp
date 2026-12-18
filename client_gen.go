@@ -81,9 +81,7 @@ func (c *ClientSideConnection) handle(ctx context.Context, method string, params
 		if err := p.Validate(); err != nil {
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
-		exp, ok := c.client.(interface {
-			UnstableMessageMcp(context.Context, UnstableMessageMcpRequest) (UnstableMessageMcpResponse, error)
-		})
+		exp, ok := c.client.(ClientUnstableMessageMcp)
 		if !ok {
 			return nil, NewMethodNotFound(method)
 		}
@@ -100,9 +98,7 @@ func (c *ClientSideConnection) handle(ctx context.Context, method string, params
 		if err := p.Validate(); err != nil {
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
-		exp, ok := c.client.(interface {
-			UnstableQuotaStatusUpdate(context.Context, UnstableQuotaStatusUpdateNotification) error
-		})
+		exp, ok := c.client.(ClientUnstableQuotaStatusUpdate)
 		if !ok {
 			return nil, NewMethodNotFound(method)
 		}
