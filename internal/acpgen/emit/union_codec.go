@@ -151,7 +151,8 @@ func emitUnionUnmarshal(f *File, name, discKey string, variants []variantInfo) {
 }
 
 // emitUnionMarshal emits MarshalJSONTo and sets the variant's const members.
-// Object variants retain the old map roundtrip to preserve their wire bytes.
+// Variants are encoded with the encoder's own options, so the connection's
+// choice not to escape <, > and & holds inside them too.
 func emitUnionMarshal(f *File, name string, variants []variantInfo) {
 	f.Func().Params(ID("u").Id(name)).Id("MarshalJSONTo").Params(ID("enc").Op("*").Qual(jsontextPkg, "Encoder")).Error().BlockFunc(func(g *Group) {
 		for _, vi := range variants {
@@ -160,7 +161,7 @@ func emitUnionMarshal(f *File, name string, variants []variantInfo) {
 				case vi.isNull:
 					gg.Return(ID("enc").Dot("WriteToken").Call(Qual(jsontextPkg, "Null")))
 				case !vi.isObject:
-					gg.Return(Qual(jsonPkg, "MarshalEncode").Call(ID("enc"), ID("u").Dot(vi.fieldName), Qual(jsontextPkg, "EscapeForHTML").Call(Lit(true))))
+					gg.Return(Qual(jsonPkg, "MarshalEncode").Call(ID("enc"), ID("u").Dot(vi.fieldName)))
 				default:
 					gg.Id("v").Op(":=").Op("*").Id("u").Dot(vi.fieldName)
 					for _, kv := range vi.constPairs {
@@ -171,7 +172,7 @@ func emitUnionMarshal(f *File, name string, variants []variantInfo) {
 						gg.Id("v").Dot("Meta").Op("=").Nil()
 						gg.Id("v").Dot("Annotations").Op("=").Nil()
 					}
-					gg.Return(Qual(jsonPkg, "MarshalEncode").Call(ID("enc"), Op("&").Id("v"), Qual(jsontextPkg, "EscapeForHTML").Call(Lit(true))))
+					gg.Return(Qual(jsonPkg, "MarshalEncode").Call(ID("enc"), Op("&").Id("v")))
 				}
 			})
 		}
@@ -250,12 +251,10 @@ func zeroDefault(defaultJSON string) bool {
 // defaults: a member that is missing, or null where the schema does not
 // allow null, takes its default.
 //
-// MarshalJSONTo fills nil collection defaults and retains upstream HTML escaping.
+// MarshalJSONTo fills nil collection defaults.
 // UnmarshalJSONFrom is needed only for defaults that differ from the Go zero value.
 func emitDefaultsCodec(f *File, name string, defaults []defaultCodec) {
 	if len(defaults) > 0 {
-		// v1's generated default marshaler used json.Marshal, so strings
-		// inside these types were HTML-escaped even on a non-escaping wire.
 		f.Func().Params(ID("v").Id(name)).Id("MarshalJSONTo").Params(ID("enc").Op("*").Qual(jsontextPkg, "Encoder")).Error().BlockFunc(func(g *Group) {
 			g.Type().Id("Alias").Id(name)
 			g.Id("a").Op(":=").Id("Alias").Call(ID("v"))
@@ -266,7 +265,7 @@ func emitDefaultsCodec(f *File, name string, defaults []defaultCodec) {
 					)
 				}
 			}
-			g.Return(Qual(jsonPkg, "MarshalEncode").Call(ID("enc"), Op("&").Id("a"), Qual(jsontextPkg, "EscapeForHTML").Call(Lit(true))))
+			g.Return(Qual(jsonPkg, "MarshalEncode").Call(ID("enc"), Op("&").Id("a")))
 		})
 		f.Line()
 	}

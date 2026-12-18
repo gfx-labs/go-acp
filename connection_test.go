@@ -113,6 +113,20 @@ func TestMessageLargerThanScannerLimit(t *testing.T) {
 	})
 }
 
+func TestSourceCodeIsNotEscapedOnTheWire(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		agentConn, w := serveAgent(t, &agent{})
+
+		// The text is inside a union (the update and its content block),
+		// which is encoded by generated code rather than the connection.
+		const code = "if a<b && c>d {}"
+		sent := make(chan error, 1)
+		go func() { sent <- agentConn.SessionUpdate(t.Context(), agentMessage("s", code)) }()
+		require.Contains(t, string(w.Recv().Params), code)
+		require.NoError(t, <-sent)
+	})
+}
+
 func TestErrorObjectReachesCaller(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ag, cl := &agent{}, &client{}
