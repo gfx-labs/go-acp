@@ -3,7 +3,7 @@
 Go implementation of the [Agent Client Protocol
 (ACP)](https://agentclientprotocol.com): JSON-RPC 2.0 over
 newline-delimited messages, with the protocol's types generated from the
-pinned schema in `schema/` (1.31.0).
+pinned schema in `schema/` (1.39.0).
 
 ```sh
 go get github.com/gfx-labs/go-acp
@@ -41,9 +41,16 @@ go generate ./...
 ```
 
 `v2/` (package `github.com/gfx-labs/go-acp/v2`) is the same library
-generated from the draft ACP v2 schema in `v2/schema/`. v2 is a draft
-upstream, so its API can change in any release. See
-`docs/notes/2026-11-14-v2-draft.md`.
+generated from the ACP v2 pre-release schema in `v2/schema/`
+(`schema-v2.0.0-beta.8`). v2 is not final upstream, so its API can change
+in any release. See `docs/notes/2026-11-14-v2-draft.md`.
+
+To update a schema, download the assets of the upstream `schema-v1.*` or
+`schema-v2.*` release into `schema/` or `v2/schema/` and regenerate:
+
+```sh
+gh release download schema-v1.39.0 -R agentclientprotocol/agent-client-protocol -D schema --clobber
+```
 
 CI fails when the committed files differ from what the generator writes.
 

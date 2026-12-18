@@ -23,14 +23,11 @@ type AgentAuthCapabilities struct {
 	// Optional. Omitted or 'null' both mean the agent does not advertise support.
 	// Supplying '{}' means the agent supports the logout method.
 	Logout *LogoutCapabilities `json:"logout,omitzero"`
-	// **UNSTABLE**
+	// Whether the Agent supports the 'auth/status' method.
 	//
-	// This capability is not part of the spec yet, and may be removed or changed at any point.
-	//
-	// Whether the agent supports the 'auth/status' method.
-	//
-	// Optional. Omitted or 'null' both mean the agent does not advertise support.
-	// Supplying '{}' means the agent supports the 'auth/status' method.
+	// Optional. Omitted and 'null' are equivalent and mean the Agent does not advertise support.
+	// Supplying '{}' means the Agent supports the 'auth/status' method and can send
+	// 'auth/status_update' notifications.
 	Status *AuthStatusCapabilities `json:"status,omitzero"`
 }
 
@@ -72,6 +69,16 @@ type AgentCapabilities struct {
 	// Optional. Omitted or 'null' both mean the agent does not advertise support.
 	// Supplying '{}' means the agent supports provider configuration methods.
 	Providers *ProvidersCapabilities `json:"providers,omitzero"`
+	// **UNSTABLE**
+	//
+	// This capability is not part of the spec yet, and may be removed or changed at any point.
+	//
+	// Quota capabilities supported by the Agent.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean the Agent does not advertise support.
+	// Supplying '{}' means the Agent supports the 'quota/status' method and can send
+	// 'quota/status_update' notifications.
+	Quota *QuotaCapabilities `json:"quota,omitzero"`
 	// Session lifecycle and prompt capabilities advertised by the agent.
 	//
 	// Defaults to {} if unset.
@@ -254,6 +261,50 @@ type AudioContent struct {
 	MimeType string `json:"mimeType"`
 }
 
+// An account or credential the Agent has configured, such as a signed-in user
+// account or an API key.
+//
+// All fields are for display only. Agents MUST NOT put secrets in any field.
+// Clients MUST NOT use the fields as stable account identifiers.
+// Clients SHOULD NOT log 'name', 'email', or 'organization', or send them
+// elsewhere, such as to telemetry.
+//
+// See protocol docs: [Accounts](https://agentclientprotocol.com/protocol/v1/draft/authentication#accounts)
+type AuthAccount struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
+	// these keys.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta map[string]any `json:"_meta,omitempty"`
+	// Whether the Agent currently uses this account by default.
+	//
+	// Several accounts can be active, for example one per provider.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean the Agent does not say whether it uses this account.
+	Active *bool `json:"active,omitzero"`
+	// Short description shown with the label, such as the credential source
+	// 'API key helper'. Agents MUST NOT put credentials in this field.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean no description is reported.
+	Description *string `json:"description,omitzero"`
+	// Email address of the user.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean no email is reported.
+	Email *string `json:"email,omitzero"`
+	// Human-readable name for the account, for example 'Claude Max',
+	// 'OpenAI API key', or 'Vertex AI'. Clients can show it on its own.
+	Label string `json:"label"`
+	// Display name of the user, such as a username or full name.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean no name is reported.
+	Name *string `json:"name,omitzero"`
+	// Display name of the organization, team, or workspace the account is using.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean no organization is reported.
+	Organization *string `json:"organization,omitzero"`
+}
+
 // Authentication capabilities supported by the client.
 //
 // Advertised during initialization to inform the agent which authentication
@@ -268,9 +319,9 @@ type AuthCapabilities struct {
 	Meta map[string]any `json:"_meta,omitempty"`
 	// Whether the client supports 'terminal' authentication methods.
 	//
-	// The client should set this to 'true' only when it can reproduce the
+	// The client SHOULD set this to 'true' only when it can reproduce the
 	// configured agent invocation in an interactive terminal. When 'true', the
-	// agent may include 'terminal' entries in its authentication methods.
+	// agent MAY include 'terminal' entries in its authentication methods.
 	//
 	// Defaults to false if unset.
 	Terminal bool `json:"terminal,omitzero"`
@@ -434,13 +485,26 @@ type AuthMethodTerminal struct {
 	Name string `json:"name"`
 }
 
-// **UNSTABLE**
+// The Agent's authentication state.
 //
-// This capability is not part of the spec yet, and may be removed or changed at any point.
+// It says whether the user needs to sign in before the Agent can start a session.
 //
-// Auth status capabilities supported by the agent.
+// See protocol docs: [States](https://agentclientprotocol.com/protocol/v1/draft/authentication#states)
+type AuthState string
+
+const (
+	AuthStateAuthenticated   AuthState = "authenticated"
+	AuthStateUnauthenticated AuthState = "unauthenticated"
+	AuthStateNotRequired     AuthState = "not_required"
+	AuthStateUnknown         AuthState = "unknown"
+)
+
+// Authentication status capabilities supported by the Agent.
 //
-// Supplying '{}' means the agent supports the 'auth/status' method.
+// Supplying '{}' means the Agent supports the 'auth/status' method and can send
+// 'auth/status_update' notifications.
+//
+// See protocol docs: [Authentication status](https://agentclientprotocol.com/protocol/v1/draft/authentication#authentication-status)
 type AuthStatusCapabilities struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
 	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
@@ -448,6 +512,94 @@ type AuthStatusCapabilities struct {
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
 	Meta map[string]any `json:"_meta,omitempty"`
+}
+
+// Request parameters for the 'auth/status' method.
+//
+// Asks the Agent for its current authentication status. The request has no
+// parameters of its own.
+//
+// Clients MUST NOT call this method unless the Agent advertises the 'auth.status'
+// capability. Agents MUST NOT change any state when they handle it, and MUST NOT
+// reject it with '-32000' (Authentication required), because Clients call it to
+// learn whether authentication is required.
+//
+// See protocol docs: [Querying the status](https://agentclientprotocol.com/protocol/v1/draft/authentication#querying-the-status)
+type AuthStatusRequest struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
+	// these keys.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta map[string]any `json:"_meta,omitempty"`
+}
+
+func (v *AuthStatusRequest) Validate() error {
+	return nil
+}
+
+// Response to the 'auth/status' method.
+//
+// Reports whether the user needs to sign in and which accounts the Agent uses.
+//
+// See protocol docs: [Querying the status](https://agentclientprotocol.com/protocol/v1/draft/authentication#querying-the-status)
+type AuthStatusResponse struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
+	// these keys.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta map[string]any `json:"_meta,omitempty"`
+	// The accounts and credentials the Agent has configured, for display only.
+	//
+	// Optional. Omitted and empty are equivalent and mean no accounts are reported.
+	// Agents that hold several accounts or credentials SHOULD list each of them and
+	// mark the ones in use with 'active'.
+	Accounts []AuthAccount `json:"accounts,omitempty"`
+	// Whether the Agent can start a session without the user signing in first.
+	//
+	// Clients use this field to decide whether to offer sign-in. Clients MUST treat
+	// a value they do not recognize as 'unknown'.
+	State AuthState `json:"state"`
+}
+
+func (v *AuthStatusResponse) Validate() error {
+	return nil
+}
+
+// Notification the Agent sends when its authentication status changes.
+//
+// Carries the same fields as the 'auth/status' response. Each notification is a
+// complete snapshot that replaces the status the Client holds. It applies to the
+// whole connection, not to one session.
+//
+// Agents that advertise the 'auth.status' capability MAY send it at any time after
+// 'initialize', and SHOULD only send it when the reported status differs from the
+// last one sent on the connection.
+//
+// See protocol docs: [Status updates](https://agentclientprotocol.com/protocol/v1/draft/authentication#status-updates)
+type AuthStatusUpdateNotification struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
+	// these keys.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta map[string]any `json:"_meta,omitempty"`
+	// The accounts and credentials the Agent has configured, for display only.
+	//
+	// Optional. Omitted and empty are equivalent and mean no accounts are reported.
+	// Agents that hold several accounts or credentials SHOULD list each of them and
+	// mark the ones in use with 'active'.
+	Accounts []AuthAccount `json:"accounts,omitempty"`
+	// Whether the Agent can start a session without the user signing in first.
+	//
+	// Clients use this field to decide whether to offer sign-in. Clients MUST treat
+	// a value they do not recognize as 'unknown'.
+	State AuthState `json:"state"`
+}
+
+func (v *AuthStatusUpdateNotification) Validate() error {
+	return nil
 }
 
 // Request parameters for the authenticate method.
@@ -623,7 +775,7 @@ func (v *CancelNotification) Validate() error {
 
 // Notification to cancel an ongoing request.
 //
-// See protocol docs: [Cancellation](https://agentclientprotocol.com/protocol/v1/draft/cancellation)
+// See protocol docs: [Request Cancellation](https://agentclientprotocol.com/protocol/v1/draft/cancellation)
 type CancelRequestNotification struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
 	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
@@ -669,30 +821,24 @@ type ClientCapabilities struct {
 	//
 	// Defaults to {"readTextFile":false,"writeTextFile":false} if unset.
 	Fs FileSystemCapabilities `json:"fs"`
-	// **UNSTABLE**
+	// Whether the Client supports 'plan_update' and 'plan_removed' session updates.
 	//
-	// This capability is not part of the spec yet, and may be removed or changed at any point.
-	//
-	// Whether the client supports 'plan_update' and 'plan_removed' session updates.
-	//
-	// Optional. Omitted or 'null' both mean the client does not advertise support.
-	// Supplying '{}' means the client can receive both update types.
+	// Optional. Omitted or 'null' both mean the Client does not advertise support.
+	// Supplying '{}' means the Client can receive both update types.
 	Plan *PlanCapabilities `json:"plan,omitzero"`
 	// Session-related capabilities supported by the client.
 	//
 	// Optional. Omitted or 'null' both mean the client does not advertise any
 	// session-related extensions.
 	Session *ClientSessionCapabilities `json:"session,omitzero"`
-	// **UNSTABLE**
-	//
-	// This capability is not part of the spec yet, and may be removed or changed at any point.
-	//
 	// Whether the client understands exposed subagent sessions.
 	//
 	// Optional and nullable. Omitted or 'null' both mean the client does not
 	// advertise support.
 	// Supplying '{}' means the client understands child associations, work-state
 	// snapshots, session-directed messages, and restricted-session semantics.
+	//
+	// See protocol docs: [Subagents](https://agentclientprotocol.com/protocol/v1/draft/subagents)
 	Subagents *SubagentCapabilities `json:"subagents,omitzero"`
 	// Whether the Client support all 'terminal/*' methods.
 	//
@@ -850,11 +996,39 @@ type ClientSessionCapabilities struct {
 	// Omitted or 'null' both mean the client does not advertise support for any
 	// config option extensions.
 	ConfigOptions *SessionConfigOptionsCapabilities `json:"configOptions,omitzero"`
+	// **UNSTABLE**
+	//
+	// This capability is not part of the spec yet, and may be removed or changed at any point.
+	//
+	// Support for 'cursor_update' session updates.
+	//
+	// Optional. Omitted or 'null' both mean the client does not advertise support.
+	// Supplying '{}' means the client handles 'cursor_update'.
+	Cursors *SessionCursorsCapabilities `json:"cursors,omitzero"`
 	// Support for live user-facing 'notice' session updates.
 	//
 	// Optional. Omitted or 'null' both mean the client does not advertise support.
 	// Supplying '{}' means the client can present notices to the user.
 	Notices *NoticeCapabilities `json:"notices,omitzero"`
+	// **UNSTABLE**
+	//
+	// This capability is not part of the spec yet, and may be removed or changed at any point.
+	//
+	// Support for 'prompt_suggestions_update' session updates.
+	//
+	// Optional. Omitted or 'null' both mean the client does not advertise support.
+	// Supplying '{}' means the client can offer prompt suggestions made of
+	// 'text' and 'resource_link' content blocks.
+	PromptSuggestions *PromptSuggestionsCapabilities `json:"promptSuggestions,omitzero"`
+	// **UNSTABLE**
+	//
+	// This capability is not part of the spec yet, and may be removed or changed at any point.
+	//
+	// Support for 'token_usage' session updates.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean the Client does not advertise support.
+	// Supplying '{}' means the Client handles 'token_usage'.
+	TokenUsage *TokenUsageCapabilities `json:"tokenUsage,omitzero"`
 }
 
 // Request parameters for closing an active session.
@@ -1412,7 +1586,7 @@ type CreateElicitationUrl struct {
 // extensions. Unknown values that do not begin with '_' are reserved for
 // future ACP variants.
 //
-// Clients that do not understand this mode should preserve the raw payload
+// Clients that do not understand this mode SHOULD preserve the raw payload
 // when storing, replaying, proxying, or forwarding elicitation requests.
 // They MUST NOT render it as a known elicitation mode.
 type CreateElicitationOther struct {
@@ -1454,7 +1628,7 @@ type CreateElicitationRequest struct {
 	// extensions. Unknown values that do not begin with '_' are reserved for
 	// future ACP variants.
 	//
-	// Clients that do not understand this mode should preserve the raw payload
+	// Clients that do not understand this mode SHOULD preserve the raw payload
 	// when storing, replaying, proxying, or forwarding elicitation requests.
 	// They MUST NOT render it as a known elicitation mode.
 	Other *CreateElicitationOther `json:"-"`
@@ -1606,7 +1780,7 @@ type CreateElicitationCancel struct {
 // extensions. Unknown values that do not begin with '_' are reserved for
 // future ACP variants.
 //
-// Agents that do not understand this action should preserve the raw
+// Agents that do not understand this action SHOULD preserve the raw
 // payload when storing, replaying, proxying, or forwarding elicitation
 // responses. They MUST NOT treat it as a known elicitation action.
 type CreateElicitationResponseOther struct {
@@ -1639,7 +1813,7 @@ type CreateElicitationResponse struct {
 	// extensions. Unknown values that do not begin with '_' are reserved for
 	// future ACP variants.
 	//
-	// Agents that do not understand this action should preserve the raw
+	// Agents that do not understand this action SHOULD preserve the raw
 	// payload when storing, replaying, proxying, or forwarding elicitation
 	// responses. They MUST NOT treat it as a known elicitation action.
 	Other *CreateElicitationResponseOther `json:"-"`
@@ -1819,6 +1993,68 @@ func (v *CreateTerminalResponse) Validate() error {
 	return nil
 }
 
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// The running total of tokens for a session and its subagents.
+//
+// It has the same token count fields as 'Usage'. The optional 'models' list splits
+// the total by model.
+//
+// The total covers the model calls that the Agent knows of for the session and its
+// subagents, counted from a point the Agent chooses. Agents MUST NOT include sessions
+// other than this session and its subagents. A value lower than the previous one
+// means the Agent reset its total.
+//
+// Each value replaces the previous one as a whole. Clients MUST NOT add up successive
+// values, add 'token_usage' values to them, or add a child session's value to an
+// ancestor's, which already includes it.
+//
+// See the [Token Usage RFD](https://agentclientprotocol.com/rfds/token-usage).
+type CumulativeUsage struct {
+	// The _meta property is reserved by ACP to allow Clients and Agents to attach additional
+	// metadata to their interactions. Omitted and 'null' are equivalent and mean no metadata.
+	// Implementations MUST NOT assign meaning to keys they do not recognize.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta map[string]any `json:"_meta,omitempty"`
+	// Input tokens read from the prompt cache. Part of 'inputTokens'.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting this count.
+	CachedReadTokens *int `json:"cachedReadTokens,omitzero"`
+	// Input tokens written to the prompt cache. Part of 'inputTokens'.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting this count.
+	CachedWriteTokens *int `json:"cachedWriteTokens,omitzero"`
+	// All input tokens, including cached input. Part of 'totalTokens'.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting this count.
+	// Agents SHOULD send it when they know it.
+	InputTokens *int `json:"inputTokens,omitzero"`
+	// The total, split by model.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting the
+	// split. Each model has one entry, and Agents MUST NOT count the same tokens in more
+	// than one entry. The entries add up to the total, or to less when the Agent does not
+	// know which model used some of the tokens.
+	Models []ModelUsage `json:"models,omitempty"`
+	// All generated tokens, including reasoning. Part of 'totalTokens'.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting this count.
+	// Agents SHOULD send it when they know it.
+	OutputTokens *int `json:"outputTokens,omitzero"`
+	// Output tokens spent on thoughts or reasoning. Part of 'outputTokens'.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting this count.
+	ThoughtTokens *int `json:"thoughtTokens,omitzero"`
+	// All tokens processed: input plus output.
+	//
+	// Required and non-null. An Agent that sends both 'inputTokens' and 'outputTokens'
+	// MUST send a 'totalTokens' equal to their sum.
+	TotalTokens int `json:"totalTokens"`
+}
+
 // The current mode of the session has changed
 //
 // See protocol docs: [Session Modes](https://agentclientprotocol.com/protocol/v1/draft/session-modes)
@@ -1831,6 +2067,499 @@ type CurrentModeUpdate struct {
 	Meta map[string]any `json:"_meta,omitempty"`
 	// The ID of the current mode
 	CurrentModeId SessionModeId `json:"currentModeId"`
+}
+
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// Where a session cursor is, relative to an entity the Client holds.
+//
+// The anchor names the entity by its type and ID, and 'position' says on which
+// side of that entity the cursor is. A known 'type' with a malformed payload is
+// an error. It does not fall back to the unknown-type variant.
+//
+// See the [Session Cursors RFD](https://agentclientprotocol.com/rfds/session-cursors).
+// The cursor is next to a user message.
+type CursorAnchorUserMessage struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Omitted and 'null' are equivalent and mean no metadata.
+	// Implementations MUST NOT assign meaning to keys they do not recognize.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta map[string]any `json:"_meta,omitempty"`
+	// The ID of the anchored message.
+	MessageId MessageId `json:"messageId"`
+	// On which side of the message the cursor is.
+	Position CursorAnchorPosition `json:"position"`
+	Type     string               `json:"type"`
+}
+
+// The cursor is next to an agent message.
+type CursorAnchorAgentMessage struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Omitted and 'null' are equivalent and mean no metadata.
+	// Implementations MUST NOT assign meaning to keys they do not recognize.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta map[string]any `json:"_meta,omitempty"`
+	// The ID of the anchored message.
+	MessageId MessageId `json:"messageId"`
+	// On which side of the message the cursor is.
+	Position CursorAnchorPosition `json:"position"`
+	Type     string               `json:"type"`
+}
+
+// The cursor is next to an agent thought.
+type CursorAnchorAgentThought struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Omitted and 'null' are equivalent and mean no metadata.
+	// Implementations MUST NOT assign meaning to keys they do not recognize.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta map[string]any `json:"_meta,omitempty"`
+	// The ID of the anchored message.
+	MessageId MessageId `json:"messageId"`
+	// On which side of the message the cursor is.
+	Position CursorAnchorPosition `json:"position"`
+	Type     string               `json:"type"`
+}
+
+// The cursor is next to a session-directed message.
+type CursorAnchorSessionMessage struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Omitted and 'null' are equivalent and mean no metadata.
+	// Implementations MUST NOT assign meaning to keys they do not recognize.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta map[string]any `json:"_meta,omitempty"`
+	// The ID of the anchored message.
+	MessageId MessageId `json:"messageId"`
+	// On which side of the message the cursor is.
+	Position CursorAnchorPosition `json:"position"`
+	Type     string               `json:"type"`
+}
+
+// The cursor is next to a tool call.
+type CursorAnchorToolCall struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Omitted and 'null' are equivalent and mean no metadata.
+	// Implementations MUST NOT assign meaning to keys they do not recognize.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta map[string]any `json:"_meta,omitempty"`
+	// On which side of the tool call the cursor is.
+	Position CursorAnchorPosition `json:"position"`
+	// The ID of the anchored tool call.
+	ToolCallId ToolCallId `json:"toolCallId"`
+	Type       string     `json:"type"`
+}
+
+// The cursor is next to a compaction.
+type CursorAnchorCompaction struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Omitted and 'null' are equivalent and mean no metadata.
+	// Implementations MUST NOT assign meaning to keys they do not recognize.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta map[string]any `json:"_meta,omitempty"`
+	// The ID of the anchored compaction.
+	CompactionId CompactionId `json:"compactionId"`
+	// On which side of the compaction the cursor is.
+	Position CursorAnchorPosition `json:"position"`
+	Type     string               `json:"type"`
+}
+
+// Custom or future anchor type.
+//
+// Values beginning with '_' are reserved for implementation-specific
+// extensions. Unknown values that do not begin with '_' are reserved for
+// future ACP variants.
+//
+// A Client that does not recognize the type cannot place the cursor and
+// MUST NOT guess a place for it.
+type CursorAnchorOther struct {
+	// Custom or future anchor type.
+	//
+	// Values beginning with '_' are reserved for implementation-specific
+	// extensions. Unknown values that do not begin with '_' are reserved for
+	// future ACP variants.
+	Type string `json:"type"`
+}
+
+type CursorAnchor struct {
+	// The cursor is next to a user message.
+	UserMessage *CursorAnchorUserMessage `json:"-"`
+	// The cursor is next to an agent message.
+	AgentMessage *CursorAnchorAgentMessage `json:"-"`
+	// The cursor is next to an agent thought.
+	AgentThought *CursorAnchorAgentThought `json:"-"`
+	// The cursor is next to a session-directed message.
+	SessionMessage *CursorAnchorSessionMessage `json:"-"`
+	// The cursor is next to a tool call.
+	ToolCall *CursorAnchorToolCall `json:"-"`
+	// The cursor is next to a compaction.
+	Compaction *CursorAnchorCompaction `json:"-"`
+	// Custom or future anchor type.
+	//
+	// Values beginning with '_' are reserved for implementation-specific
+	// extensions. Unknown values that do not begin with '_' are reserved for
+	// future ACP variants.
+	//
+	// A Client that does not recognize the type cannot place the cursor and
+	// MUST NOT guess a place for it.
+	Other *CursorAnchorOther `json:"-"`
+}
+
+func (u *CursorAnchor) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	b, err := dec.ReadValue()
+	if err != nil {
+		return err
+	}
+	opts := dec.Options()
+	var disc struct {
+		Value string `json:"type"`
+	}
+	_ = json.Unmarshal(b, &disc)
+	switch disc.Value {
+	case "user_message":
+		var v CursorAnchorUserMessage
+		if err := json.Unmarshal(b, &v, opts); err != nil {
+			return fmt.Errorf("CursorAnchor: variant UserMessage: %w", err)
+		}
+		u.UserMessage = &v
+		return nil
+	case "agent_message":
+		var v CursorAnchorAgentMessage
+		if err := json.Unmarshal(b, &v, opts); err != nil {
+			return fmt.Errorf("CursorAnchor: variant AgentMessage: %w", err)
+		}
+		u.AgentMessage = &v
+		return nil
+	case "agent_thought":
+		var v CursorAnchorAgentThought
+		if err := json.Unmarshal(b, &v, opts); err != nil {
+			return fmt.Errorf("CursorAnchor: variant AgentThought: %w", err)
+		}
+		u.AgentThought = &v
+		return nil
+	case "session_message":
+		var v CursorAnchorSessionMessage
+		if err := json.Unmarshal(b, &v, opts); err != nil {
+			return fmt.Errorf("CursorAnchor: variant SessionMessage: %w", err)
+		}
+		u.SessionMessage = &v
+		return nil
+	case "tool_call":
+		var v CursorAnchorToolCall
+		if err := json.Unmarshal(b, &v, opts); err != nil {
+			return fmt.Errorf("CursorAnchor: variant ToolCall: %w", err)
+		}
+		u.ToolCall = &v
+		return nil
+	case "compaction":
+		var v CursorAnchorCompaction
+		if err := json.Unmarshal(b, &v, opts); err != nil {
+			return fmt.Errorf("CursorAnchor: variant Compaction: %w", err)
+		}
+		u.Compaction = &v
+		return nil
+	}
+	if names, ok := objectMembers(b); ok {
+		if names.has("type") && names.has("messageId") && names.has("position") {
+			var v CursorAnchorUserMessage
+			if err := json.Unmarshal(b, &v, opts); err != nil {
+				return fmt.Errorf("CursorAnchor: variant UserMessage: %w", err)
+			}
+			u.UserMessage = &v
+			return nil
+		}
+		if names.has("type") && names.has("messageId") && names.has("position") {
+			var v CursorAnchorAgentMessage
+			if err := json.Unmarshal(b, &v, opts); err != nil {
+				return fmt.Errorf("CursorAnchor: variant AgentMessage: %w", err)
+			}
+			u.AgentMessage = &v
+			return nil
+		}
+		if names.has("type") && names.has("messageId") && names.has("position") {
+			var v CursorAnchorAgentThought
+			if err := json.Unmarshal(b, &v, opts); err != nil {
+				return fmt.Errorf("CursorAnchor: variant AgentThought: %w", err)
+			}
+			u.AgentThought = &v
+			return nil
+		}
+		if names.has("type") && names.has("messageId") && names.has("position") {
+			var v CursorAnchorSessionMessage
+			if err := json.Unmarshal(b, &v, opts); err != nil {
+				return fmt.Errorf("CursorAnchor: variant SessionMessage: %w", err)
+			}
+			u.SessionMessage = &v
+			return nil
+		}
+		if names.has("type") && names.has("toolCallId") && names.has("position") {
+			var v CursorAnchorToolCall
+			if err := json.Unmarshal(b, &v, opts); err != nil {
+				return fmt.Errorf("CursorAnchor: variant ToolCall: %w", err)
+			}
+			u.ToolCall = &v
+			return nil
+		}
+		if names.has("type") && names.has("compactionId") && names.has("position") {
+			var v CursorAnchorCompaction
+			if err := json.Unmarshal(b, &v, opts); err != nil {
+				return fmt.Errorf("CursorAnchor: variant Compaction: %w", err)
+			}
+			u.Compaction = &v
+			return nil
+		}
+		if names.has("type") {
+			var v CursorAnchorOther
+			if err := json.Unmarshal(b, &v, opts); err != nil {
+				return fmt.Errorf("CursorAnchor: variant Other: %w", err)
+			}
+			u.Other = &v
+			return nil
+		}
+	}
+	{
+		var v CursorAnchorUserMessage
+		if json.Unmarshal(b, &v, opts) == nil {
+			u.UserMessage = &v
+			return nil
+		}
+	}
+	{
+		var v CursorAnchorAgentMessage
+		if json.Unmarshal(b, &v, opts) == nil {
+			u.AgentMessage = &v
+			return nil
+		}
+	}
+	{
+		var v CursorAnchorAgentThought
+		if json.Unmarshal(b, &v, opts) == nil {
+			u.AgentThought = &v
+			return nil
+		}
+	}
+	{
+		var v CursorAnchorSessionMessage
+		if json.Unmarshal(b, &v, opts) == nil {
+			u.SessionMessage = &v
+			return nil
+		}
+	}
+	{
+		var v CursorAnchorToolCall
+		if json.Unmarshal(b, &v, opts) == nil {
+			u.ToolCall = &v
+			return nil
+		}
+	}
+	{
+		var v CursorAnchorCompaction
+		if json.Unmarshal(b, &v, opts) == nil {
+			u.Compaction = &v
+			return nil
+		}
+	}
+	{
+		var v CursorAnchorOther
+		if json.Unmarshal(b, &v, opts) == nil {
+			u.Other = &v
+			return nil
+		}
+	}
+	return errors.New("CursorAnchor: no matching variant")
+}
+
+func (u CursorAnchor) MarshalJSONTo(enc *jsontext.Encoder) error {
+	if u.UserMessage != nil {
+		v := *u.UserMessage
+		v.Type = "user_message"
+		return json.MarshalEncode(enc, &v, jsontext.EscapeForHTML(true))
+	}
+	if u.AgentMessage != nil {
+		v := *u.AgentMessage
+		v.Type = "agent_message"
+		return json.MarshalEncode(enc, &v, jsontext.EscapeForHTML(true))
+	}
+	if u.AgentThought != nil {
+		v := *u.AgentThought
+		v.Type = "agent_thought"
+		return json.MarshalEncode(enc, &v, jsontext.EscapeForHTML(true))
+	}
+	if u.SessionMessage != nil {
+		v := *u.SessionMessage
+		v.Type = "session_message"
+		return json.MarshalEncode(enc, &v, jsontext.EscapeForHTML(true))
+	}
+	if u.ToolCall != nil {
+		v := *u.ToolCall
+		v.Type = "tool_call"
+		return json.MarshalEncode(enc, &v, jsontext.EscapeForHTML(true))
+	}
+	if u.Compaction != nil {
+		v := *u.Compaction
+		v.Type = "compaction"
+		return json.MarshalEncode(enc, &v, jsontext.EscapeForHTML(true))
+	}
+	if u.Other != nil {
+		v := *u.Other
+		return json.MarshalEncode(enc, &v, jsontext.EscapeForHTML(true))
+	}
+	return errors.New("CursorAnchor: no variant is set")
+}
+
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// On which side of the anchored entity a session cursor is.
+type CursorAnchorPosition string
+
+const (
+	CursorAnchorPositionBefore CursorAnchorPosition = "before"
+	CursorAnchorPositionAfter  CursorAnchorPosition = "after"
+)
+
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// The methods that currently accept a session cursor.
+//
+// See the [Session Cursors RFD](https://agentclientprotocol.com/rfds/session-cursors).
+type CursorCapabilities struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Omitted and 'null' are equivalent and mean no metadata.
+	// Implementations MUST NOT assign meaning to keys they do not recognize.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta map[string]any `json:"_meta,omitempty"`
+	// Permits the Client to fork the session at this cursor with 'session/fork'.
+	//
+	// Omitted and 'null' are equivalent and mean unsupported. An object (including '{}')
+	// means supported.
+	Fork *CursorForkCapabilities `json:"fork,omitzero"`
+}
+
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// A session cursor anchor to a compaction.
+type CursorCompactionAnchor struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Omitted and 'null' are equivalent and mean no metadata.
+	// Implementations MUST NOT assign meaning to keys they do not recognize.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta map[string]any `json:"_meta,omitempty"`
+	// The ID of the anchored compaction.
+	CompactionId CompactionId `json:"compactionId"`
+	// On which side of the compaction the cursor is.
+	Position CursorAnchorPosition `json:"position"`
+}
+
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// Capability to fork the session at a cursor with 'session/fork'.
+//
+// Supplying '{}' advertises support. An omitted or 'null' 'fork' does not.
+type CursorForkCapabilities struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Omitted and 'null' are equivalent and mean no metadata.
+	// Implementations MUST NOT assign meaning to keys they do not recognize.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta map[string]any `json:"_meta,omitempty"`
+}
+
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// Unique identifier for a session cursor within a session.
+//
+// The Agent generates it, and it is never reused for another position in the
+// session. Clients MUST NOT parse, change, or construct it.
+//
+// See the [Session Cursors RFD](https://agentclientprotocol.com/rfds/session-cursors).
+type CursorId string
+
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// A session cursor anchor to a message. The anchor's 'type' names the kind of message.
+type CursorMessageAnchor struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Omitted and 'null' are equivalent and mean no metadata.
+	// Implementations MUST NOT assign meaning to keys they do not recognize.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta map[string]any `json:"_meta,omitempty"`
+	// The ID of the anchored message.
+	MessageId MessageId `json:"messageId"`
+	// On which side of the message the cursor is.
+	Position CursorAnchorPosition `json:"position"`
+}
+
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// A session cursor anchor to a tool call.
+type CursorToolCallAnchor struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Omitted and 'null' are equivalent and mean no metadata.
+	// Implementations MUST NOT assign meaning to keys they do not recognize.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta map[string]any `json:"_meta,omitempty"`
+	// On which side of the tool call the cursor is.
+	Position CursorAnchorPosition `json:"position"`
+	// The ID of the anchored tool call.
+	ToolCallId ToolCallId `json:"toolCallId"`
+}
+
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// A session cursor upsert. A cursor names one position in the session's timeline.
+//
+// The first update for a 'cursorId' MUST include 'anchor'. The anchor is fixed
+// after that, and later updates change only 'capabilities'.
+//
+// Agents MUST only send this update when the Client advertised
+// the 'session.cursors' Client capability.
+//
+// 'capabilities' and '_meta' have patch semantics: omission leaves the stored
+// value unchanged, 'null' clears it, and a concrete value replaces it.
+//
+// See the [Session Cursors RFD](https://agentclientprotocol.com/rfds/session-cursors).
+type CursorUpdate struct {
+	// Extensible metadata patch for this cursor.
+	Meta map[string]any `json:"_meta,omitempty"`
+	// Where the cursor is, relative to an entity the Client holds.
+	//
+	// Required on the first update for a cursor. The Agent MUST NOT change it afterwards.
+	// A later update can omit it or repeat the same anchor. Omitted and 'null' are
+	// equivalent and leave the stored anchor unchanged.
+	Anchor *CursorAnchor `json:"anchor,omitzero"`
+	// The methods that currently accept this cursor.
+	//
+	// Omission leaves the capabilities unchanged, 'null' clears them, and an object replaces
+	// the whole previous value. A new cursor starts with none.
+	Capabilities *CursorCapabilities `json:"capabilities,omitzero"`
+	// The Agent-owned ID of this cursor, unique within the session.
+	CursorId CursorId `json:"cursorId"`
 }
 
 // Request parameters for deleting an existing session from 'session/list'.
@@ -2270,7 +2999,7 @@ type ElicitationPropertySchemaArray struct {
 // extensions. Unknown values that do not begin with '_' are reserved for
 // future ACP variants.
 //
-// Clients that do not understand this property schema type should preserve
+// Clients that do not understand this property schema type SHOULD preserve
 // the raw schema when storing, replaying, proxying, or forwarding
 // elicitation requests. They MUST NOT render it as a known input control.
 type ElicitationPropertySchemaOther struct {
@@ -2299,7 +3028,7 @@ type ElicitationPropertySchema struct {
 	// extensions. Unknown values that do not begin with '_' are reserved for
 	// future ACP variants.
 	//
-	// Clients that do not understand this property schema type should preserve
+	// Clients that do not understand this property schema type SHOULD preserve
 	// the raw schema when storing, replaying, proxying, or forwarding
 	// elicitation requests. They MUST NOT render it as a known input control.
 	Other *ElicitationPropertySchemaOther `json:"-"`
@@ -2504,7 +3233,7 @@ type ElicitationSchema struct {
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no schema description is provided.
 	Description *string `json:"description,omitzero"`
-	// Property definitions (must be primitive types).
+	// Property definitions (MUST be primitive types).
 	//
 	// Defaults to {} if unset.
 	Properties map[string]any `json:"properties"`
@@ -2773,13 +3502,13 @@ type EnvVariable struct {
 // See protocol docs: [JSON-RPC Error Object](https://www.jsonrpc.org/specification#error_object)
 type Error struct {
 	// A number indicating the error type that occurred.
-	// This must be an integer as defined in the JSON-RPC specification.
+	// This MUST be an integer as defined in the JSON-RPC specification.
 	Code ErrorCode `json:"code"`
 	// Optional primitive or structured value that contains additional information about the error.
 	// This may include debugging information or context-specific details.
 	Data any `json:"data,omitzero"`
 	// A string providing a short description of the error.
-	// The message should be limited to a concise single sentence.
+	// The message SHOULD be limited to a concise single sentence.
 	Message string `json:"message"`
 }
 
@@ -2814,6 +3543,21 @@ type ErrorCodeAuthenticationRequired int
 // **Resource not found**: A given resource, such as a session or file, was not found.
 type ErrorCodeResourceNotFound int
 
+// **Quota exceeded**: A quota limit was reached. Its 'data' can carry 'poolId', 'meterId', and 'resetsAt'.
+//
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+type ErrorCodeQuotaExceeded int
+
+// **Overloaded**: The receiver cannot handle the request now because it, or a service it depends on,
+// is at capacity. A later attempt can succeed.
+//
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+type ErrorCodeOverloaded int
+
 // Other undefined error code.
 type ErrorCodeOther int
 
@@ -2836,6 +3580,19 @@ type ErrorCode struct {
 	AuthenticationRequired *ErrorCodeAuthenticationRequired `json:"-"`
 	// **Resource not found**: A given resource, such as a session or file, was not found.
 	ResourceNotFound *ErrorCodeResourceNotFound `json:"-"`
+	// **Quota exceeded**: A quota limit was reached. Its 'data' can carry 'poolId', 'meterId', and 'resetsAt'.
+	//
+	// **UNSTABLE**
+	//
+	// This capability is not part of the spec yet, and may be removed or changed at any point.
+	QuotaExceeded *ErrorCodeQuotaExceeded `json:"-"`
+	// **Overloaded**: The receiver cannot handle the request now because it, or a service it depends on,
+	// is at capacity. A later attempt can succeed.
+	//
+	// **UNSTABLE**
+	//
+	// This capability is not part of the spec yet, and may be removed or changed at any point.
+	Overloaded *ErrorCodeOverloaded `json:"-"`
 	// Other undefined error code.
 	Other *ErrorCodeOther `json:"-"`
 }
@@ -2903,6 +3660,20 @@ func (u *ErrorCode) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 	}
 	{
+		var v ErrorCodeQuotaExceeded
+		if json.Unmarshal(b, &v, opts) == nil {
+			u.QuotaExceeded = &v
+			return nil
+		}
+	}
+	{
+		var v ErrorCodeOverloaded
+		if json.Unmarshal(b, &v, opts) == nil {
+			u.Overloaded = &v
+			return nil
+		}
+	}
+	{
 		var v ErrorCodeOther
 		if json.Unmarshal(b, &v, opts) == nil {
 			u.Other = &v
@@ -2937,16 +3708,18 @@ func (u ErrorCode) MarshalJSONTo(enc *jsontext.Encoder) error {
 	if u.ResourceNotFound != nil {
 		return json.MarshalEncode(enc, u.ResourceNotFound, jsontext.EscapeForHTML(true))
 	}
+	if u.QuotaExceeded != nil {
+		return json.MarshalEncode(enc, u.QuotaExceeded, jsontext.EscapeForHTML(true))
+	}
+	if u.Overloaded != nil {
+		return json.MarshalEncode(enc, u.Overloaded, jsontext.EscapeForHTML(true))
+	}
 	if u.Other != nil {
 		return json.MarshalEncode(enc, u.Other, jsontext.EscapeForHTML(true))
 	}
 	return errors.New("ErrorCode: no variant is set")
 }
 
-// **UNSTABLE**
-//
-// This capability is not part of the spec yet, and may be removed or changed at any point.
-//
 // Details of a failure that ended a child's foreground work.
 type ErrorStopReason struct {
 	// The failure, as a JSON-RPC error object.
@@ -2982,7 +3755,7 @@ type ExtResponse any
 
 // File system capabilities that a client may support.
 //
-// See protocol docs: [FileSystem](https://agentclientprotocol.com/protocol/v1/draft/initialization#filesystem)
+// See protocol docs: [FileSystem](https://agentclientprotocol.com/protocol/v1/draft/initialization#file-system)
 type FileSystemCapabilities struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
 	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
@@ -3020,9 +3793,9 @@ type HttpHeader struct {
 	Value string `json:"value"`
 }
 
-// The child is ready to process another prompt.
+// Foreground work is not in progress. The parent can give the child more work.
 //
-// An omitted, 'null', or malformed 'stopReason' means not reported.
+// An omitted or 'null' 'stopReason' means not reported.
 // The work ended successfully.
 type IdleStateUpdateEndTurn struct {
 	// The _meta property is reserved by ACP for additional metadata.
@@ -3030,10 +3803,6 @@ type IdleStateUpdateEndTurn struct {
 	// Optional. Omitted and 'null' mean no metadata for this state snapshot.
 	Meta       map[string]any `json:"_meta,omitempty"`
 	StopReason string         `json:"stopReason"`
-	// **UNSTABLE** Token usage for completed foreground work.
-	//
-	// Optional. Omitted or 'null' means not reported.
-	Usage *Usage `json:"usage,omitzero"`
 }
 
 // The work ended because the agent reached the maximum number of tokens.
@@ -3043,10 +3812,6 @@ type IdleStateUpdateMaxTokens struct {
 	// Optional. Omitted and 'null' mean no metadata for this state snapshot.
 	Meta       map[string]any `json:"_meta,omitempty"`
 	StopReason string         `json:"stopReason"`
-	// **UNSTABLE** Token usage for completed foreground work.
-	//
-	// Optional. Omitted or 'null' means not reported.
-	Usage *Usage `json:"usage,omitzero"`
 }
 
 // The work ended because the agent reached the maximum number of allowed
@@ -3057,10 +3822,6 @@ type IdleStateUpdateMaxTurnRequests struct {
 	// Optional. Omitted and 'null' mean no metadata for this state snapshot.
 	Meta       map[string]any `json:"_meta,omitempty"`
 	StopReason string         `json:"stopReason"`
-	// **UNSTABLE** Token usage for completed foreground work.
-	//
-	// Optional. Omitted or 'null' means not reported.
-	Usage *Usage `json:"usage,omitzero"`
 }
 
 // The work ended because the agent refused to continue.
@@ -3070,10 +3831,6 @@ type IdleStateUpdateRefusal struct {
 	// Optional. Omitted and 'null' mean no metadata for this state snapshot.
 	Meta       map[string]any `json:"_meta,omitempty"`
 	StopReason string         `json:"stopReason"`
-	// **UNSTABLE** Token usage for completed foreground work.
-	//
-	// Optional. Omitted or 'null' means not reported.
-	Usage *Usage `json:"usage,omitzero"`
 }
 
 // The work was cancelled.
@@ -3083,10 +3840,6 @@ type IdleStateUpdateCancelled struct {
 	// Optional. Omitted and 'null' mean no metadata for this state snapshot.
 	Meta       map[string]any `json:"_meta,omitempty"`
 	StopReason string         `json:"stopReason"`
-	// **UNSTABLE** Token usage for completed foreground work.
-	//
-	// Optional. Omitted or 'null' means not reported.
-	Usage *Usage `json:"usage,omitzero"`
 }
 
 // The work ended because something failed.
@@ -3101,10 +3854,6 @@ type IdleStateUpdateError struct {
 	// Agents SHOULD include it.
 	Error      *Error `json:"error,omitzero"`
 	StopReason string `json:"stopReason"`
-	// **UNSTABLE** Token usage for completed foreground work.
-	//
-	// Optional. Omitted or 'null' means not reported.
-	Usage *Usage `json:"usage,omitzero"`
 }
 
 // Custom or future stop reason.
@@ -3118,10 +3867,6 @@ type IdleStateUpdateOther struct {
 	Meta map[string]any `json:"_meta,omitempty"`
 	// Unrecognized stop reason.
 	StopReason string `json:"stopReason"`
-	// **UNSTABLE** Token usage for completed foreground work.
-	//
-	// Optional. Omitted or 'null' means not reported.
-	Usage *Usage `json:"usage,omitzero"`
 }
 
 // No stop reason: 'stopReason' is omitted or 'null'.
@@ -3131,10 +3876,6 @@ type IdleStateUpdateNone struct {
 	// Optional. Omitted and 'null' mean no metadata for this state snapshot.
 	Meta       map[string]any `json:"_meta,omitempty"`
 	StopReason any            `json:"stopReason,omitzero"`
-	// **UNSTABLE** Token usage for completed foreground work.
-	//
-	// Optional. Omitted or 'null' means not reported.
-	Usage *Usage `json:"usage,omitzero"`
 }
 
 type IdleStateUpdate struct {
@@ -3407,25 +4148,24 @@ type Implementation struct {
 	// Intended for UI and end-user contexts and optimized to be human-readable
 	// and easily understood.
 	//
-	// If not provided, the name should be used for display.
+	// If not provided, the name SHOULD be used for display.
 	Title *string `json:"title,omitzero"`
 	// Version of the implementation. Can be displayed to the user or used
 	// for debugging or metrics purposes. (e.g. "1.0.0").
 	Version string `json:"version"`
 }
 
-// **UNSTABLE**
+// An initial value for a config option, sent in 'configOptions' on a session setup request.
 //
-// This capability is not part of the spec yet, and may be removed or changed at any point.
+// An entry has the parameters of 'session/set_config_option' without 'sessionId'. The Agent
+// MUST ignore an entry with an unknown 'configId', a 'type' that does not match the option,
+// or a value that is not allowed. Unlike 'session/set_config_option', it does not reject the
+// request.
 //
-// An initial value for a config option, sent on session setup requests.
+// Clients MUST NOT send 'type: "boolean"' entries unless they advertised
+// 'clientCapabilities.session.configOptions.boolean'.
 //
-// Same shape as 'session/set_config_option' without 'sessionId'. Unlike
-// 'session/set_config_option', an unknown 'configId', a 'type' that does not match the
-// option, or a value that is not allowed is ignored instead of rejected.
-//
-// Clients only send 'type: "boolean"' entries when they advertise
-// 'sessionCapabilities.configOptions.boolean'.
+// See protocol docs: [Initial values](https://agentclientprotocol.com/protocol/v1/draft/session-config-options#initial-values)
 // A boolean value ('type: "boolean"').
 type InitialSessionConfigOptionBoolean struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -3618,7 +4358,7 @@ type InitializeResponse struct {
 	// The protocol version the client specified if supported by the agent,
 	// or the latest protocol version supported by the agent.
 	//
-	// The client should disconnect, if it doesn't support this version.
+	// The client SHOULD disconnect, if it doesn't support this version.
 	ProtocolVersion ProtocolVersion `json:"protocolVersion"`
 }
 
@@ -3790,28 +4530,29 @@ type LoadSessionRequest struct {
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
 	Meta map[string]any `json:"_meta,omitempty"`
-	// Additional workspace roots to activate for this session. Each path must be absolute.
+	// Additional workspace roots to activate for this session. Each path MUST be absolute.
 	//
 	// When omitted or empty, no additional roots are activated. When non-empty,
 	// this is the complete resulting additional-root list for the loaded
-	// session. It may differ from any previously used or reported list as long as
+	// session. It MAY differ from any previously used or reported list as long as
 	// the request 'cwd' matches the session's 'cwd'.
 	AdditionalDirectories []string `json:"additionalDirectories,omitempty"`
-	// **UNSTABLE**
+	// Initial values for the loaded session's configuration options.
 	//
-	// This capability is not part of the spec yet, and may be removed or changed at any point.
+	// Clients MUST NOT send 'configOptions' unless the Agent advertises
+	// 'sessionCapabilities.options'. When they include the field, they MUST send an
+	// array. Omit it or send '[]' to use the session's restored values.
 	//
-	// Initial values for the session's config options.
+	// The Agent applies the entries in order, as if the Client had called
+	// 'session/set_config_option' once per entry after setup.
 	//
-	// Optional. Omitted and 'null' are equivalent to an empty list. Clients MUST only send
-	// this when the Agent advertises 'sessionCapabilities.options'.
+	// The Agent MUST reject the request with '-32602' (Invalid params) if an entry does not
+	// match the schema or two entries have the same 'configId'. It MUST ignore an entry if
+	// the 'configId' is unknown, the 'type' does not match the option, or the option does
+	// not accept the value at that point.
 	//
-	// The Agent applies the entries in list order, as if the Client had called
-	// 'session/set_config_option' for each entry after the session was set up. Malformed
-	// entries and duplicate 'configId' values fail the request with '-32602'. The Agent MUST
-	// ignore an entry whose 'configId' is unknown, whose 'type' does not match the option,
-	// or whose value is not allowed when it is applied. The 'configOptions' in the response contain the values the session actually
-	// has. The Agent SHOULD NOT send 'config_option_update' notifications for these entries.
+	// The Agent MUST return the values the session actually has in 'configOptions' in the
+	// response. It SHOULD NOT send 'config_option_update' notifications for these entries.
 	ConfigOptions []InitialSessionConfigOption `json:"configOptions,omitempty"`
 	// The working directory for this session. Must be an absolute path.
 	Cwd string `json:"cwd"`
@@ -3821,7 +4562,7 @@ type LoadSessionRequest struct {
 	SessionId SessionId `json:"sessionId"`
 	// System-level instructions for the loaded session.
 	//
-	// Optional. Omitted and 'null' are equivalent. The Agent may then keep a
+	// Optional. Omitted and 'null' are equivalent. The Agent MAY then keep a
 	// system prompt it stored with the session or use its default instructions.
 	// Clients MUST only send this when the Agent advertises
 	// 'sessionCapabilities.systemPrompt', and SHOULD send the same value they used
@@ -3938,7 +4679,7 @@ func (v McpCapabilities) MarshalJSONTo(enc *jsontext.Encoder) error {
 // See protocol docs: [MCP Servers](https://agentclientprotocol.com/protocol/v1/draft/session-setup#mcp-servers)
 // HTTP transport configuration
 //
-// Only available when the Agent capabilities indicate 'mcp_capabilities.http' is 'true'.
+// Only available when the Agent capabilities indicate 'mcpCapabilities.http' is 'true'.
 type McpServerHttpInline struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
 	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
@@ -3957,7 +4698,7 @@ type McpServerHttpInline struct {
 
 // SSE transport configuration
 //
-// Only available when the Agent capabilities indicate 'mcp_capabilities.sse' is 'true'.
+// Only available when the Agent capabilities indicate 'mcpCapabilities.sse' is 'true'.
 type McpServerSseInline struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
 	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
@@ -3980,7 +4721,7 @@ type McpServerSseInline struct {
 //
 // # ACP transport configuration
 //
-// Only available when the Agent capabilities indicate 'mcp_capabilities.acp' is 'true'.
+// Only available when the Agent capabilities indicate 'mcpCapabilities.acp' is 'true'.
 // The MCP server is provided by an ACP component and communicates over the ACP channel.
 type McpServerAcpInline struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -4002,11 +4743,11 @@ type McpServerAcpInline struct {
 type McpServer struct {
 	// HTTP transport configuration
 	//
-	// Only available when the Agent capabilities indicate 'mcp_capabilities.http' is 'true'.
+	// Only available when the Agent capabilities indicate 'mcpCapabilities.http' is 'true'.
 	Http *McpServerHttpInline `json:"-"`
 	// SSE transport configuration
 	//
-	// Only available when the Agent capabilities indicate 'mcp_capabilities.sse' is 'true'.
+	// Only available when the Agent capabilities indicate 'mcpCapabilities.sse' is 'true'.
 	Sse *McpServerSseInline `json:"-"`
 	// **UNSTABLE**
 	//
@@ -4014,7 +4755,7 @@ type McpServer struct {
 	//
 	// ACP transport configuration
 	//
-	// Only available when the Agent capabilities indicate 'mcp_capabilities.acp' is 'true'.
+	// Only available when the Agent capabilities indicate 'mcpCapabilities.acp' is 'true'.
 	// The MCP server is provided by an ACP component and communicates over the ACP channel.
 	Acp *McpServerAcpInline `json:"-"`
 	// Stdio transport configuration
@@ -4231,6 +4972,29 @@ type McpServerStdio struct {
 // Unique identifier for a message within a session.
 type MessageId string
 
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// One model's part of the running total in 'cumulativeUsage'.
+//
+// See the [Token Usage RFD](https://agentclientprotocol.com/rfds/token-usage).
+type ModelUsage struct {
+	// The _meta property is reserved by ACP to allow Clients and Agents to attach additional
+	// metadata to their interactions. Omitted and 'null' are equivalent and mean no metadata.
+	// Implementations MUST NOT assign meaning to keys they do not recognize.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta map[string]any `json:"_meta,omitempty"`
+	// The model that processed these tokens.
+	//
+	// Agents SHOULD send the identifier used for the calls, such as the provider's model
+	// ID. A display name or an alias is not that identifier.
+	Model string `json:"model"`
+	// This model's part of the total.
+	Usage Usage `json:"usage"`
+}
+
 // Items for a multi-select (array) property schema.
 // Multi-select string items with plain string values.
 type MultiSelectItemsString struct {
@@ -4398,27 +5162,30 @@ type NewSessionRequest struct {
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
 	Meta map[string]any `json:"_meta,omitempty"`
-	// Additional workspace roots for this session. Each path must be absolute.
+	// Additional workspace roots for this session. Each path MUST be absolute.
 	//
 	// These expand the session's filesystem scope without changing 'cwd', which
 	// remains the base for relative paths. When omitted or empty, no
 	// additional roots are activated for the new session.
 	AdditionalDirectories []string `json:"additionalDirectories,omitempty"`
-	// **UNSTABLE**
+	// Initial values for the new session's configuration options.
 	//
-	// This capability is not part of the spec yet, and may be removed or changed at any point.
+	// Clients MUST NOT send 'configOptions' unless the Agent advertises
+	// 'sessionCapabilities.options'. When they include the field, they MUST send an
+	// array. Omit it or send '[]' to use the Agent's defaults for the new session.
 	//
-	// Initial values for the session's config options.
+	// The Agent applies the entries in order, as if the Client had called
+	// 'session/set_config_option' once per entry after setup.
 	//
-	// Optional. Omitted and 'null' are equivalent to an empty list. Clients MUST only send
-	// this when the Agent advertises 'sessionCapabilities.options'.
+	// The Agent MUST reject the request with '-32602' (Invalid params) if an entry does not
+	// match the schema or two entries have the same 'configId'. It MUST ignore an entry if
+	// the 'configId' is unknown, the 'type' does not match the option, or the option does
+	// not accept the value at that point.
 	//
-	// The Agent applies the entries in list order, as if the Client had called
-	// 'session/set_config_option' for each entry after the session was set up. Malformed
-	// entries and duplicate 'configId' values fail the request with '-32602'. The Agent MUST
-	// ignore an entry whose 'configId' is unknown, whose 'type' does not match the option,
-	// or whose value is not allowed when it is applied. The 'configOptions' in the response contain the values the session actually
-	// has. The Agent SHOULD NOT send 'config_option_update' notifications for these entries.
+	// The Agent MUST return the values the session actually has in 'configOptions' in the
+	// response. It SHOULD NOT send 'config_option_update' notifications for these entries.
+	// It SHOULD NOT send other 'session/update' notifications caused by these entries
+	// before it responds.
 	ConfigOptions []InitialSessionConfigOption `json:"configOptions,omitempty"`
 	// The working directory for this session. Must be an absolute path.
 	Cwd string `json:"cwd"`
@@ -4564,11 +5331,7 @@ const (
 	PermissionOptionKindRejectAlways PermissionOptionKind = "reject_always"
 )
 
-// An execution plan for accomplishing complex tasks.
-//
-// Plans consist of multiple entries representing individual tasks or goals.
-// Agents report plans to clients to provide visibility into their execution strategy.
-// Plans can evolve during execution as the agent discovers new requirements or completes tasks.
+// A checklist sent with the 'plan' session update.
 //
 // See protocol docs: [Agent Plan](https://agentclientprotocol.com/protocol/v1/draft/agent-plan)
 type Plan struct {
@@ -4580,15 +5343,11 @@ type Plan struct {
 	Meta map[string]any `json:"_meta,omitempty"`
 	// The list of tasks to be accomplished.
 	//
-	// When updating a plan, the agent must send a complete list of all entries
-	// with their current status. The client replaces the entire plan with each update.
+	// The Agent MUST send all entries with their current status.
+	// The Client MUST replace the entire checklist with each update.
 	Entries []PlanEntry `json:"entries"`
 }
 
-// **UNSTABLE**
-//
-// This capability is not part of the spec yet, and may be removed or changed at any point.
-//
 // Capabilities for receiving 'plan_update' and 'plan_removed' session updates.
 type PlanCapabilities struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -4645,35 +5404,9 @@ const (
 	PlanEntryStatusCompleted  PlanEntryStatus = "completed"
 )
 
-// **UNSTABLE**
-//
-// This capability is not part of the spec yet, and may be removed or changed at any point.
-//
-// A plan represented by a file URI.
-type PlanFile struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
-	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
-	// The plan ID to update.
-	PlanId PlanId `json:"planId"`
-	// The URI of the file containing the plan.
-	Uri string `json:"uri"`
-}
-
-// **UNSTABLE**
-//
-// This capability is not part of the spec yet, and may be removed or changed at any point.
-//
 // Unique identifier for a plan within a session.
 type PlanId string
 
-// **UNSTABLE**
-//
-// This capability is not part of the spec yet, and may be removed or changed at any point.
-//
 // A plan represented as structured entries.
 type PlanItems struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -4684,18 +5417,14 @@ type PlanItems struct {
 	Meta map[string]any `json:"_meta,omitempty"`
 	// The list of tasks to be accomplished.
 	//
-	// When updating an item-based plan, the agent must send a complete list of all entries
-	// with their current status. The client replaces that plan with each update.
+	// The Agent MUST send all entries with their current status.
+	// The Client MUST replace the checklist with this 'planId' on each update.
 	Entries []PlanEntry `json:"entries"`
 	// The plan ID to update.
 	PlanId PlanId `json:"planId"`
 }
 
-// **UNSTABLE**
-//
-// This capability is not part of the spec yet, and may be removed or changed at any point.
-//
-// A plan represented as raw markdown content.
+// A plan represented as Markdown.
 type PlanMarkdown struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
 	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
@@ -4703,16 +5432,18 @@ type PlanMarkdown struct {
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
 	Meta map[string]any `json:"_meta,omitempty"`
-	// Markdown content for the plan.
+	// The complete plan as Markdown, not just the text that changed.
 	Content string `json:"content"`
+	// The absolute path of the file that holds this plan.
+	//
+	// Omitted and 'null' both mean the plan has no file. A supplied path MUST
+	// be absolute. 'content' is the plan to display whether or not 'path' is set.
+	// Clients can use 'path' to open the file.
+	Path *string `json:"path,omitzero"`
 	// The plan ID to update.
 	PlanId PlanId `json:"planId"`
 }
 
-// **UNSTABLE**
-//
-// This capability is not part of the spec yet, and may be removed or changed at any point.
-//
 // Removal notice for a plan identified by ID.
 type PlanRemoved struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -4721,14 +5452,10 @@ type PlanRemoved struct {
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
 	Meta map[string]any `json:"_meta,omitempty"`
-	// The plan ID to remove.
+	// The plan ID to remove. Clients MUST ignore a removal for an unknown ID.
 	PlanId PlanId `json:"planId"`
 }
 
-// **UNSTABLE**
-//
-// This capability is not part of the spec yet, and may be removed or changed at any point.
-//
 // A content update for a plan identified by ID.
 type PlanUpdate struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -4737,14 +5464,10 @@ type PlanUpdate struct {
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
 	Meta map[string]any `json:"_meta,omitempty"`
-	// The updated plan content.
+	// Replaces the whole plan with this 'planId', even if its 'type' changes.
 	Plan PlanUpdateContent `json:"plan"`
 }
 
-// **UNSTABLE**
-//
-// This capability is not part of the spec yet, and may be removed or changed at any point.
-//
 // Updated content for a plan.
 // Structured plan entries.
 type PlanUpdateContentItems struct {
@@ -4756,30 +5479,15 @@ type PlanUpdateContentItems struct {
 	Meta map[string]any `json:"_meta,omitempty"`
 	// The list of tasks to be accomplished.
 	//
-	// When updating an item-based plan, the agent must send a complete list of all entries
-	// with their current status. The client replaces that plan with each update.
+	// The Agent MUST send all entries with their current status.
+	// The Client MUST replace the checklist with this 'planId' on each update.
 	Entries []PlanEntry `json:"entries"`
 	// The plan ID to update.
 	PlanId PlanId `json:"planId"`
 	Type   string `json:"type"`
 }
 
-// A URI pointing to a file containing the plan.
-type PlanUpdateContentFile struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
-	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
-	// The plan ID to update.
-	PlanId PlanId `json:"planId"`
-	Type   string `json:"type"`
-	// The URI of the file containing the plan.
-	Uri string `json:"uri"`
-}
-
-// Raw markdown content for the plan.
+// The complete plan as Markdown.
 type PlanUpdateContentMarkdown struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
 	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
@@ -4787,8 +5495,14 @@ type PlanUpdateContentMarkdown struct {
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
 	Meta map[string]any `json:"_meta,omitempty"`
-	// Markdown content for the plan.
+	// The complete plan as Markdown, not just the text that changed.
 	Content string `json:"content"`
+	// The absolute path of the file that holds this plan.
+	//
+	// Omitted and 'null' both mean the plan has no file. A supplied path MUST
+	// be absolute. 'content' is the plan to display whether or not 'path' is set.
+	// Clients can use 'path' to open the file.
+	Path *string `json:"path,omitzero"`
 	// The plan ID to update.
 	PlanId PlanId `json:"planId"`
 	Type   string `json:"type"`
@@ -4797,9 +5511,7 @@ type PlanUpdateContentMarkdown struct {
 type PlanUpdateContent struct {
 	// Structured plan entries.
 	Items *PlanUpdateContentItems `json:"-"`
-	// A URI pointing to a file containing the plan.
-	File *PlanUpdateContentFile `json:"-"`
-	// Raw markdown content for the plan.
+	// The complete plan as Markdown.
 	Markdown *PlanUpdateContentMarkdown `json:"-"`
 }
 
@@ -4821,13 +5533,6 @@ func (u *PlanUpdateContent) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		u.Items = &v
 		return nil
-	case "file":
-		var v PlanUpdateContentFile
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("PlanUpdateContent: variant File: %w", err)
-		}
-		u.File = &v
-		return nil
 	case "markdown":
 		var v PlanUpdateContentMarkdown
 		if err := json.Unmarshal(b, &v, opts); err != nil {
@@ -4843,14 +5548,6 @@ func (u *PlanUpdateContent) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 				return fmt.Errorf("PlanUpdateContent: variant Items: %w", err)
 			}
 			u.Items = &v
-			return nil
-		}
-		if names.has("type") && names.has("planId") && names.has("uri") {
-			var v PlanUpdateContentFile
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("PlanUpdateContent: variant File: %w", err)
-			}
-			u.File = &v
 			return nil
 		}
 		if names.has("type") && names.has("planId") && names.has("content") {
@@ -4870,13 +5567,6 @@ func (u *PlanUpdateContent) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 	}
 	{
-		var v PlanUpdateContentFile
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.File = &v
-			return nil
-		}
-	}
-	{
 		var v PlanUpdateContentMarkdown
 		if json.Unmarshal(b, &v, opts) == nil {
 			u.Markdown = &v
@@ -4892,11 +5582,6 @@ func (u PlanUpdateContent) MarshalJSONTo(enc *jsontext.Encoder) error {
 		v.Type = "items"
 		return json.MarshalEncode(enc, &v, jsontext.EscapeForHTML(true))
 	}
-	if u.File != nil {
-		v := *u.File
-		v.Type = "file"
-		return json.MarshalEncode(enc, &v, jsontext.EscapeForHTML(true))
-	}
 	if u.Markdown != nil {
 		v := *u.Markdown
 		v.Type = "markdown"
@@ -4908,9 +5593,6 @@ func (u PlanUpdateContent) MarshalJSONTo(enc *jsontext.Encoder) error {
 func (u *PlanUpdateContent) Validate() error {
 	var count int
 	if u.Items != nil {
-		count++
-	}
-	if u.File != nil {
 		count++
 	}
 	if u.Markdown != nil {
@@ -5013,16 +5695,150 @@ type PromptResponse struct {
 	Meta map[string]any `json:"_meta,omitempty"`
 	// Indicates why the agent stopped processing the turn.
 	StopReason StopReason `json:"stopReason"`
-	// **UNSTABLE**
-	//
-	// This capability is not part of the spec yet, and may be removed or changed at any point.
-	//
-	// Token usage for this turn (optional).
-	Usage *Usage `json:"usage,omitzero"`
 }
 
 func (v *PromptResponse) Validate() error {
 	return nil
+}
+
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// A prompt the Agent predicts the user will send next.
+type PromptSuggestion struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
+	// these keys.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta map[string]any `json:"_meta,omitempty"`
+	// The content of the suggested prompt.
+	//
+	// Required and non-null. Must contain at least one content block. This is
+	// the same type as the 'prompt' field of 'session/prompt', and the Client
+	// can send it in that field unchanged.
+	//
+	// Agents MUST only use 'text' and 'resource_link' content blocks, and
+	// other content block types that both the Agent's prompt capabilities
+	// and the Client's 'session.promptSuggestions' capability advertise.
+	// Agents MUST NOT send a prompt whose only content is empty or
+	// whitespace-only text.
+	Prompt []ContentBlock `json:"prompt"`
+}
+
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// Capabilities for audio content in prompt suggestions.
+//
+// Supplying '{}' means the client can offer suggestions that include audio.
+type PromptSuggestionsAudioCapabilities struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
+	// these keys.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta map[string]any `json:"_meta,omitempty"`
+}
+
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// Client support for 'prompt_suggestions_update' session updates.
+//
+// Supplying '{}' means the client can offer prompt suggestions made of 'text'
+// and 'resource_link' content blocks. The client opts in to other content
+// block types with the fields below. They have the same names as the agent's
+// prompt capabilities.
+type PromptSuggestionsCapabilities struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
+	// these keys.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta map[string]any `json:"_meta,omitempty"`
+	// Whether prompt suggestions may include 'audio' content blocks.
+	//
+	// Optional. Omitted or 'null' both mean the client does not advertise support.
+	// Supplying '{}' means the client can offer suggestions that include audio.
+	Audio *PromptSuggestionsAudioCapabilities `json:"audio,omitzero"`
+	// Whether prompt suggestions may include 'resource' content blocks.
+	//
+	// Optional. Omitted or 'null' both mean the client does not advertise support.
+	// Supplying '{}' means the client can offer suggestions that include
+	// embedded resources.
+	EmbeddedContext *PromptSuggestionsEmbeddedContextCapabilities `json:"embeddedContext,omitzero"`
+	// Whether prompt suggestions may include 'image' content blocks.
+	//
+	// Optional. Omitted or 'null' both mean the client does not advertise support.
+	// Supplying '{}' means the client can offer suggestions that include images.
+	Image *PromptSuggestionsImageCapabilities `json:"image,omitzero"`
+}
+
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// Capabilities for embedded resources in prompt suggestions.
+//
+// Supplying '{}' means the client can offer suggestions that include
+// 'resource' content blocks.
+type PromptSuggestionsEmbeddedContextCapabilities struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
+	// these keys.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta map[string]any `json:"_meta,omitempty"`
+}
+
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// Capabilities for image content in prompt suggestions.
+//
+// Supplying '{}' means the client can offer suggestions that include images.
+type PromptSuggestionsImageCapabilities struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
+	// these keys.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta map[string]any `json:"_meta,omitempty"`
+}
+
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// Replaces the session's current list of prompt suggestions.
+//
+// A prompt suggestion is a prompt the Agent predicts the user will send next.
+// The Client offers suggestions where the user writes the next prompt. The
+// list in the most recent update is the current list until the Agent sends
+// another update. A session starts with an empty list.
+//
+// Suggestions are not part of session history. Agents SHOULD NOT include
+// this update when they replay a session.
+//
+// Agents MUST only send this update when the Client advertised
+// the 'session.promptSuggestions' Client capability.
+type PromptSuggestionsUpdate struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
+	// these keys.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta map[string]any `json:"_meta,omitempty"`
+	// The suggestions the Client can offer, ordered most likely first.
+	//
+	// Required and non-null. An empty list withdraws the suggestions the
+	// Client is offering.
+	Suggestions []PromptSuggestion `json:"suggestions"`
 }
 
 // Protocol version identifier.
@@ -5039,6 +5855,23 @@ type ProtocolVersion int
 //
 // Supplying '{}' means the agent supports provider configuration methods.
 type ProvidersCapabilities struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
+	// these keys.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta map[string]any `json:"_meta,omitempty"`
+}
+
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// Quota capabilities supported by the Agent.
+//
+// Supplying '{}' means the Agent supports the 'quota/status' method and can send
+// 'quota/status_update' notifications.
+type QuotaCapabilities struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
 	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
 	// these keys.
@@ -5408,28 +6241,29 @@ type ResumeSessionRequest struct {
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
 	Meta map[string]any `json:"_meta,omitempty"`
-	// Additional workspace roots to activate for this session. Each path must be absolute.
+	// Additional workspace roots to activate for this session. Each path MUST be absolute.
 	//
 	// When omitted or empty, no additional roots are activated. When non-empty,
 	// this is the complete resulting additional-root list for the resumed
-	// session. It may differ from any previously used or reported list as long as
+	// session. It MAY differ from any previously used or reported list as long as
 	// the request 'cwd' matches the session's 'cwd'.
 	AdditionalDirectories []string `json:"additionalDirectories,omitempty"`
-	// **UNSTABLE**
+	// Initial values for the resumed session's configuration options.
 	//
-	// This capability is not part of the spec yet, and may be removed or changed at any point.
+	// Clients MUST NOT send 'configOptions' unless the Agent advertises
+	// 'sessionCapabilities.options'. When they include the field, they MUST send an
+	// array. Omit it or send '[]' to use the session's restored values.
 	//
-	// Initial values for the session's config options.
+	// The Agent applies the entries in order, as if the Client had called
+	// 'session/set_config_option' once per entry after setup.
 	//
-	// Optional. Omitted and 'null' are equivalent to an empty list. Clients MUST only send
-	// this when the Agent advertises 'sessionCapabilities.options'.
+	// The Agent MUST reject the request with '-32602' (Invalid params) if an entry does not
+	// match the schema or two entries have the same 'configId'. It MUST ignore an entry if
+	// the 'configId' is unknown, the 'type' does not match the option, or the option does
+	// not accept the value at that point.
 	//
-	// The Agent applies the entries in list order, as if the Client had called
-	// 'session/set_config_option' for each entry after the session was set up. Malformed
-	// entries and duplicate 'configId' values fail the request with '-32602'. The Agent MUST
-	// ignore an entry whose 'configId' is unknown, whose 'type' does not match the option,
-	// or whose value is not allowed when it is applied. The 'configOptions' in the response contain the values the session actually
-	// has. The Agent SHOULD NOT send 'config_option_update' notifications for these entries.
+	// The Agent MUST return the values the session actually has in 'configOptions' in the
+	// response. It SHOULD NOT send 'config_option_update' notifications for these entries.
 	ConfigOptions []InitialSessionConfigOption `json:"configOptions,omitempty"`
 	// The working directory for this session. Must be an absolute path.
 	Cwd string `json:"cwd"`
@@ -5439,7 +6273,7 @@ type ResumeSessionRequest struct {
 	SessionId SessionId `json:"sessionId"`
 	// System-level instructions for the resumed session.
 	//
-	// Optional. Omitted and 'null' are equivalent. The Agent may then keep a
+	// Optional. Omitted and 'null' are equivalent. The Agent MAY then keep a
 	// system prompt it stored with the session or use its default instructions.
 	// Clients MUST only send this when the Agent advertises
 	// 'sessionCapabilities.systemPrompt', and SHOULD send the same value they used
@@ -5547,10 +6381,6 @@ const (
 	SessionArchiveFilterOnly    SessionArchiveFilter = "only"
 )
 
-// **UNSTABLE**
-//
-// This capability is not part of the spec yet, and may be removed or changed at any point.
-//
 // Capability to cancel work in a subagent session without ending that session.
 //
 // Supplying '{}' advertises support. An omitted or 'null' 'cancel' does not.
@@ -5623,14 +6453,10 @@ type SessionCapabilities struct {
 	// Optional. Omitted or 'null' both mean the agent does not advertise support.
 	// Supplying '{}' means the agent supports listing sessions.
 	List *SessionListCapabilities `json:"list,omitzero"`
-	// **UNSTABLE**
+	// Whether the Agent supports 'session/options'.
 	//
-	// This capability is not part of the spec yet, and may be removed or changed at any point.
-	//
-	// Whether the agent supports 'session/options'.
-	//
-	// Optional. Omitted or 'null' both mean the agent does not advertise support.
-	// Supplying '{}' means the agent supports 'session/options' and accepts initial
+	// Optional. Omitted or 'null' both mean the Agent does not advertise support.
+	// Supplying '{}' means the Agent supports 'session/options' and accepts initial
 	// config option values on session setup requests.
 	Options *SessionOptionsCapabilities `json:"options,omitzero"`
 	// Whether the agent supports 'session/resume'.
@@ -5652,17 +6478,13 @@ type SessionCapabilities struct {
 	// Optional. Omitted or 'null' both mean the agent does not advertise support.
 	// Supplying '{}' means the agent supports 'systemPrompt' in 'append' mode.
 	SystemPrompt *SessionSystemPromptCapabilities `json:"systemPrompt,omitzero"`
-	// **UNSTABLE**
+	// Whether the Agent supports 'session/set_title'.
 	//
-	// This capability is not part of the spec yet, and may be removed or changed at any point.
+	// Optional. Omitted or 'null' both mean the Agent does not advertise support.
+	// Supplying '{}' means Clients can set session titles.
 	//
-	// Whether the agent supports 'session/set_title'.
-	//
-	// Agents report titles through 'session/list' and 'session_info_update' without this
-	// capability. It only advertises that Clients can set titles.
-	//
-	// Optional. Omitted or 'null' both mean the agent does not advertise support.
-	// Supplying '{}' means the agent supports setting session titles.
+	// Agents report titles through 'session/list' and 'session_info_update' whether or not
+	// they advertise this capability.
 	Title *SessionTitleCapabilities `json:"title,omitzero"`
 }
 
@@ -5846,6 +6668,7 @@ const (
 	SessionConfigOptionCategoryMode         SessionConfigOptionCategory = "mode"
 	SessionConfigOptionCategoryModel        SessionConfigOptionCategory = "model"
 	SessionConfigOptionCategoryModelConfig  SessionConfigOptionCategory = "model_config"
+	SessionConfigOptionCategorySpeed        SessionConfigOptionCategory = "speed"
 	SessionConfigOptionCategoryThoughtLevel SessionConfigOptionCategory = "thought_level"
 )
 
@@ -5974,6 +6797,15 @@ func (u SessionConfigSelectOptions) MarshalJSONTo(enc *jsontext.Encoder) error {
 // Unique identifier for a session configuration option value.
 type SessionConfigValueId string
 
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// Client support for 'cursor_update' session updates.
+//
+// See the [Session Cursors RFD](https://agentclientprotocol.com/rfds/session-cursors).
+type SessionCursorsCapabilities struct{}
+
 // Capabilities for the 'session/delete' method.
 //
 // Supplying '{}' means the agent supports deleting sessions from 'session/list'.
@@ -6018,7 +6850,7 @@ type SessionInfo struct {
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
 	Meta map[string]any `json:"_meta,omitempty"`
-	// Additional workspace roots reported for this session. Each path must be absolute.
+	// Additional workspace roots reported for this session. Each path MUST be absolute.
 	//
 	// When present, this is the complete ordered additional-root list reported
 	// by the Agent. Omitted and empty values are equivalent: the response
@@ -6072,10 +6904,6 @@ type SessionListCapabilities struct {
 	Meta map[string]any `json:"_meta,omitempty"`
 }
 
-// **UNSTABLE**
-//
-// This capability is not part of the spec yet, and may be removed or changed at any point.
-//
 // An upsert for an inter-session message.
 type SessionMessage struct {
 	// Omitted leaves metadata unchanged. 'null' removes it.
@@ -6109,10 +6937,6 @@ type SessionMessage struct {
 	SenderSessionId *SessionId `json:"senderSessionId,omitzero"`
 }
 
-// **UNSTABLE**
-//
-// This capability is not part of the spec yet, and may be removed or changed at any point.
-//
 // A streamed content block of an inter-session message.
 //
 // A chunk carries only content. The message's participants and references come from
@@ -6185,14 +7009,12 @@ func (v *SessionNotification) Validate() error {
 	return nil
 }
 
-// **UNSTABLE**
-//
-// This capability is not part of the spec yet, and may be removed or changed at any point.
-//
 // Capabilities for the 'session/options' method.
 //
-// Supplying '{}' means the agent supports 'session/options' and accepts initial config
+// Supplying '{}' means the Agent supports 'session/options' and accepts initial config
 // option values on session setup requests.
+//
+// See protocol docs: [Checking support](https://agentclientprotocol.com/protocol/v1/draft/session-config-options#checking-support)
 type SessionOptionsCapabilities struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
 	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
@@ -6202,10 +7024,78 @@ type SessionOptionsCapabilities struct {
 	Meta map[string]any `json:"_meta,omitempty"`
 }
 
-// **UNSTABLE**
+// Request parameters for 'session/options', which returns the config options a session
+// would start with, without creating or resuming it.
 //
-// This capability is not part of the spec yet, and may be removed or changed at any point.
+// Only available if the Agent supports the 'sessionCapabilities.options' capability.
 //
+// When it answers 'session/options', the Agent MUST NOT create or resume a session, send
+// 'session/update' notifications, add an entry to 'session/list', or change an existing
+// session. It SHOULD NOT connect to MCP servers. It MAY start a process to learn its
+// options, and the same rules apply to that process.
+//
+// See protocol docs: [Querying options](https://agentclientprotocol.com/protocol/v1/draft/session-config-options#querying-options)
+type SessionOptionsRequest struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
+	// these keys.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta map[string]any `json:"_meta,omitempty"`
+	// Additional workspace roots the session would use alongside 'cwd'.
+	//
+	// If a Client includes 'additionalDirectories', it MUST send an array of absolute
+	// paths. Omit the field or send '[]' to use 'cwd' as the only workspace root.
+	AdditionalDirectories []string `json:"additionalDirectories,omitempty"`
+	// The working directory the session would use. Must be an absolute path.
+	Cwd string `json:"cwd"`
+	// An existing session to get options for.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean a new session. When present,
+	// the Agent returns what 'session/load' or 'session/resume' with the same 'cwd' and
+	// 'additionalDirectories' would return, with the same 'cwd' rules. If the session
+	// does not exist, the Agent MUST respond with '-32002'. Clients MUST NOT send this
+	// unless the Agent supports 'session/load' ('loadSession') or 'session/resume'
+	// ('sessionCapabilities.resume').
+	// Support for 'session/fork' ('sessionCapabilities.fork') also allows it.
+	SessionId *SessionId `json:"sessionId,omitzero"`
+}
+
+func (v *SessionOptionsRequest) Validate() error {
+	return nil
+}
+
+// Response from 'session/options'.
+//
+// The response is a snapshot. The options a session actually starts with are the ones
+// in the session setup response.
+//
+// Agents MUST NOT return 'type: "boolean"' options unless the Client advertised
+// 'clientCapabilities.session.configOptions.boolean'.
+//
+// See protocol docs: [Querying options](https://agentclientprotocol.com/protocol/v1/draft/session-config-options#querying-options)
+type SessionOptionsResponse struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
+	// these keys.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta map[string]any `json:"_meta,omitempty"`
+	// The config options the session would start with. They follow the same rules as
+	// 'configOptions' in the 'session/new' response.
+	//
+	// Optional. Omitted, 'null', or empty means no config options are advertised.
+	ConfigOptions []SessionConfigOption `json:"configOptions,omitempty"`
+	// The mode state the session would start with, if the Agent supports modes.
+	//
+	// See protocol docs: [Session Modes](https://agentclientprotocol.com/protocol/v1/draft/session-modes)
+	Modes *SessionModeState `json:"modes,omitzero"`
+}
+
+func (v *SessionOptionsResponse) Validate() error {
+	return nil
+}
+
 // A display-only reference to another session that this tool call operates on,
 // such as a subagent it created, delegated to, or is waiting on.
 //
@@ -6301,14 +7191,11 @@ type SessionSystemPromptOverrideCapabilities struct {
 	Meta map[string]any `json:"_meta,omitempty"`
 }
 
-// **UNSTABLE**
+// Capabilities for the 'session/set_title' method.
 //
-// This capability is not part of the spec yet, and may be removed or changed at any point.
+// Supplying '{}' means Clients can set session titles.
 //
-// Capabilities for Client-set session titles.
-//
-// Supplying '{}' means the agent supports 'session/set_title'. Agents report titles
-// through 'session/list' and 'session_info_update' without this capability.
+// See protocol docs: [Checking support](https://agentclientprotocol.com/protocol/v1/draft/session-titles#checking-support)
 type SessionTitleCapabilities struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
 	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
@@ -6454,17 +7341,14 @@ type SessionUpdatePlan struct {
 	Meta map[string]any `json:"_meta,omitempty"`
 	// The list of tasks to be accomplished.
 	//
-	// When updating a plan, the agent must send a complete list of all entries
-	// with their current status. The client replaces the entire plan with each update.
+	// The Agent MUST send all entries with their current status.
+	// The Client MUST replace the entire checklist with each update.
 	Entries       []PlanEntry `json:"entries"`
 	SessionUpdate string      `json:"sessionUpdate"`
 }
 
-// **UNSTABLE**
-//
-// This capability is not part of the spec yet, and may be removed or changed at any point.
-//
-// A content update for a plan identified by ID.
+// Replaces the plan with this ID. Agents MUST NOT send this update unless
+// the Client advertised 'plan'.
 type SessionPlanUpdate struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
 	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
@@ -6472,16 +7356,13 @@ type SessionPlanUpdate struct {
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
 	Meta map[string]any `json:"_meta,omitempty"`
-	// The updated plan content.
+	// Replaces the whole plan with this 'planId', even if its 'type' changes.
 	Plan          PlanUpdateContent `json:"plan"`
 	SessionUpdate string            `json:"sessionUpdate"`
 }
 
-// **UNSTABLE**
-//
-// This capability is not part of the spec yet, and may be removed or changed at any point.
-//
-// Removal notice for a plan identified by ID.
+// Removes the plan with this ID. Agents MUST NOT send this update unless
+// the Client advertised 'plan'.
 type SessionUpdatePlanRemoved struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
 	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
@@ -6489,7 +7370,7 @@ type SessionUpdatePlanRemoved struct {
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
 	Meta map[string]any `json:"_meta,omitempty"`
-	// The plan ID to remove.
+	// The plan ID to remove. Clients MUST ignore a removal for an unknown ID.
 	PlanId        PlanId `json:"planId"`
 	SessionUpdate string `json:"sessionUpdate"`
 }
@@ -6559,8 +7440,17 @@ type SessionUsageUpdate struct {
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
 	Meta map[string]any `json:"_meta,omitempty"`
 	// Cumulative session cost (optional).
-	Cost          *Cost  `json:"cost,omitzero"`
-	SessionUpdate string `json:"sessionUpdate"`
+	Cost *Cost `json:"cost,omitzero"`
+	// **UNSTABLE**
+	//
+	// This capability is not part of the spec yet, and may be removed or changed at any point.
+	//
+	// Running total of tokens for the session and its subagents.
+	//
+	// Omitted leaves the last reported total unchanged. 'null' clears it. A value replaces it
+	// as a whole.
+	CumulativeUsage *CumulativeUsage `json:"cumulativeUsage,omitzero"`
+	SessionUpdate   string           `json:"sessionUpdate"`
 	// Total context window size in tokens.
 	Size int `json:"size"`
 	// Tokens currently in context.
@@ -6623,8 +7513,89 @@ type SessionUpdateCompactionSummaryChunk struct {
 //
 // This capability is not part of the spec yet, and may be removed or changed at any point.
 //
+// Replaces the session's current list of prompt suggestions.
+//
+// Agents MUST only send this update when the Client advertised
+// the 'session.promptSuggestions' Client capability.
+type SessionPromptSuggestionsUpdate struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
+	// these keys.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta          map[string]any `json:"_meta,omitempty"`
+	SessionUpdate string         `json:"sessionUpdate"`
+	// The suggestions the Client can offer, ordered most likely first.
+	//
+	// Required and non-null. An empty list withdraws the suggestions the
+	// Client is offering.
+	Suggestions []PromptSuggestion `json:"suggestions"`
+}
+
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// A session cursor has been announced or its capabilities have changed.
+//
+// Agents MUST only send this update when the Client advertised
+// the 'session.cursors' Client capability.
+type SessionCursorUpdate struct {
+	// Extensible metadata patch for this cursor.
+	Meta map[string]any `json:"_meta,omitempty"`
+	// Where the cursor is, relative to an entity the Client holds.
+	//
+	// Required on the first update for a cursor. The Agent MUST NOT change it afterwards.
+	// A later update can omit it or repeat the same anchor. Omitted and 'null' are
+	// equivalent and leave the stored anchor unchanged.
+	Anchor *CursorAnchor `json:"anchor,omitzero"`
+	// The methods that currently accept this cursor.
+	//
+	// Omission leaves the capabilities unchanged, 'null' clears them, and an object replaces
+	// the whole previous value. A new cursor starts with none.
+	Capabilities *CursorCapabilities `json:"capabilities,omitzero"`
+	// The Agent-owned ID of this cursor, unique within the session.
+	CursorId      CursorId `json:"cursorId"`
+	SessionUpdate string   `json:"sessionUpdate"`
+}
+
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// Reports the tokens that a completed model call used.
+//
+// Agents MUST only send this update when the Client advertised
+// the 'session.tokenUsage' Client capability.
+type SessionUpdateTokenUsage struct {
+	// The _meta property is reserved by ACP to allow Clients and Agents to attach additional
+	// metadata to their interactions. Omitted and 'null' are equivalent and mean no metadata.
+	// Implementations MUST NOT assign meaning to keys they do not recognize.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta map[string]any `json:"_meta,omitempty"`
+	// The model that processed these tokens. An update that has a 'model' covers calls
+	// to that model only.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting the
+	// model. Agents SHOULD send it when they know which model processed the tokens.
+	//
+	// Agents SHOULD send the identifier used for the call, such as the provider's model
+	// ID. A display name or an alias is not that identifier. Clients use 'model' as a
+	// label and do not parse it.
+	Model         *string `json:"model,omitzero"`
+	SessionUpdate string  `json:"sessionUpdate"`
+	// The token counts that this update reports.
+	Usage Usage `json:"usage"`
+}
+
 // Announces a child session created and owned by this session, or updates
 // that ownership association's metadata.
+//
+// Agents MUST only send this update when the Client advertised
+// the 'subagents' Client capability.
+//
+// See protocol docs: [Subagents](https://agentclientprotocol.com/protocol/v1/draft/subagents)
 type SessionSubagentUpdate struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
 	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
@@ -6633,7 +7604,7 @@ type SessionSubagentUpdate struct {
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
 	// Omitted means unchanged. 'null' removes the metadata.
 	Meta map[string]any `json:"_meta,omitempty"`
-	// Additional workspace roots for the child. Each path must be absolute.
+	// Additional workspace roots for the child. Each path MUST be absolute.
 	//
 	// Optional and nullable. Omitted means unchanged. 'null' clears the
 	// reported value. While unset, the child inherits its immediate parent's
@@ -6678,12 +7649,13 @@ type SessionSubagentUpdate struct {
 	Title *string `json:"title,omitzero"`
 }
 
-// **UNSTABLE**
-//
-// This capability is not part of the spec yet, and may be removed or changed at any point.
-//
 // A message upsert observed in this session's transcript, sent to or
 // received from another session.
+//
+// Agents MUST only send this update when the Client advertised
+// the 'subagents' Client capability.
+//
+// See protocol docs: [Session-directed messages](https://agentclientprotocol.com/protocol/v1/draft/prompt-turn#session-directed-messages)
 type SessionUpdateSessionMessage struct {
 	// Omitted leaves metadata unchanged. 'null' removes it.
 	//
@@ -6717,11 +7689,12 @@ type SessionUpdateSessionMessage struct {
 	SessionUpdate   string     `json:"sessionUpdate"`
 }
 
-// **UNSTABLE**
-//
-// This capability is not part of the spec yet, and may be removed or changed at any point.
-//
 // One content block appended to a sent or received session message.
+//
+// Agents MUST only send this update when the Client advertised
+// the 'subagents' Client capability.
+//
+// See protocol docs: [Session-directed messages](https://agentclientprotocol.com/protocol/v1/draft/prompt-turn#session-directed-messages)
 type SessionUpdateSessionMessageChunk struct {
 	// Optional and nullable chunk-scoped metadata. Omitted or 'null' means none.
 	//
@@ -6748,17 +7721,11 @@ type SessionUpdate struct {
 	// The agent's execution plan for complex tasks.
 	// See protocol docs: [Agent Plan](https://agentclientprotocol.com/protocol/v1/draft/agent-plan)
 	Plan *SessionUpdatePlan `json:"-"`
-	// **UNSTABLE**
-	//
-	// This capability is not part of the spec yet, and may be removed or changed at any point.
-	//
-	// A content update for a plan identified by ID.
+	// Replaces the plan with this ID. Agents MUST NOT send this update unless
+	// the Client advertised 'plan'.
 	PlanUpdate *SessionPlanUpdate `json:"-"`
-	// **UNSTABLE**
-	//
-	// This capability is not part of the spec yet, and may be removed or changed at any point.
-	//
-	// Removal notice for a plan identified by ID.
+	// Removes the plan with this ID. Agents MUST NOT send this update unless
+	// the Client advertised 'plan'.
 	PlanRemoved *SessionUpdatePlanRemoved `json:"-"`
 	// Available commands are ready or have changed
 	AvailableCommandsUpdate *SessionAvailableCommandsUpdate `json:"-"`
@@ -6791,21 +7758,51 @@ type SessionUpdate struct {
 	//
 	// This capability is not part of the spec yet, and may be removed or changed at any point.
 	//
+	// Replaces the session's current list of prompt suggestions.
+	//
+	// Agents MUST only send this update when the Client advertised
+	// the 'session.promptSuggestions' Client capability.
+	PromptSuggestionsUpdate *SessionPromptSuggestionsUpdate `json:"-"`
+	// **UNSTABLE**
+	//
+	// This capability is not part of the spec yet, and may be removed or changed at any point.
+	//
+	// A session cursor has been announced or its capabilities have changed.
+	//
+	// Agents MUST only send this update when the Client advertised
+	// the 'session.cursors' Client capability.
+	CursorUpdate *SessionCursorUpdate `json:"-"`
+	// **UNSTABLE**
+	//
+	// This capability is not part of the spec yet, and may be removed or changed at any point.
+	//
+	// Reports the tokens that a completed model call used.
+	//
+	// Agents MUST only send this update when the Client advertised
+	// the 'session.tokenUsage' Client capability.
+	TokenUsage *SessionUpdateTokenUsage `json:"-"`
 	// Announces a child session created and owned by this session, or updates
 	// that ownership association's metadata.
+	//
+	// Agents MUST only send this update when the Client advertised
+	// the 'subagents' Client capability.
+	//
+	// See protocol docs: [Subagents](https://agentclientprotocol.com/protocol/v1/draft/subagents)
 	SubagentUpdate *SessionSubagentUpdate `json:"-"`
-	// **UNSTABLE**
-	//
-	// This capability is not part of the spec yet, and may be removed or changed at any point.
-	//
 	// A message upsert observed in this session's transcript, sent to or
 	// received from another session.
+	//
+	// Agents MUST only send this update when the Client advertised
+	// the 'subagents' Client capability.
+	//
+	// See protocol docs: [Session-directed messages](https://agentclientprotocol.com/protocol/v1/draft/prompt-turn#session-directed-messages)
 	SessionMessage *SessionUpdateSessionMessage `json:"-"`
-	// **UNSTABLE**
-	//
-	// This capability is not part of the spec yet, and may be removed or changed at any point.
-	//
 	// One content block appended to a sent or received session message.
+	//
+	// Agents MUST only send this update when the Client advertised
+	// the 'subagents' Client capability.
+	//
+	// See protocol docs: [Session-directed messages](https://agentclientprotocol.com/protocol/v1/draft/prompt-turn#session-directed-messages)
 	SessionMessageChunk *SessionUpdateSessionMessageChunk `json:"-"`
 }
 
@@ -6931,6 +7928,27 @@ func (u *SessionUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return fmt.Errorf("SessionUpdate: variant CompactionSummaryChunk: %w", err)
 		}
 		u.CompactionSummaryChunk = &v
+		return nil
+	case "prompt_suggestions_update":
+		var v SessionPromptSuggestionsUpdate
+		if err := json.Unmarshal(b, &v, opts); err != nil {
+			return fmt.Errorf("SessionUpdate: variant PromptSuggestionsUpdate: %w", err)
+		}
+		u.PromptSuggestionsUpdate = &v
+		return nil
+	case "cursor_update":
+		var v SessionCursorUpdate
+		if err := json.Unmarshal(b, &v, opts); err != nil {
+			return fmt.Errorf("SessionUpdate: variant CursorUpdate: %w", err)
+		}
+		u.CursorUpdate = &v
+		return nil
+	case "token_usage":
+		var v SessionUpdateTokenUsage
+		if err := json.Unmarshal(b, &v, opts); err != nil {
+			return fmt.Errorf("SessionUpdate: variant TokenUsage: %w", err)
+		}
+		u.TokenUsage = &v
 		return nil
 	case "subagent_update":
 		var v SessionSubagentUpdate
@@ -7083,6 +8101,30 @@ func (u *SessionUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			u.CompactionSummaryChunk = &v
 			return nil
 		}
+		if names.has("sessionUpdate") && names.has("suggestions") {
+			var v SessionPromptSuggestionsUpdate
+			if err := json.Unmarshal(b, &v, opts); err != nil {
+				return fmt.Errorf("SessionUpdate: variant PromptSuggestionsUpdate: %w", err)
+			}
+			u.PromptSuggestionsUpdate = &v
+			return nil
+		}
+		if names.has("sessionUpdate") && names.has("cursorId") {
+			var v SessionCursorUpdate
+			if err := json.Unmarshal(b, &v, opts); err != nil {
+				return fmt.Errorf("SessionUpdate: variant CursorUpdate: %w", err)
+			}
+			u.CursorUpdate = &v
+			return nil
+		}
+		if names.has("sessionUpdate") && names.has("usage") {
+			var v SessionUpdateTokenUsage
+			if err := json.Unmarshal(b, &v, opts); err != nil {
+				return fmt.Errorf("SessionUpdate: variant TokenUsage: %w", err)
+			}
+			u.TokenUsage = &v
+			return nil
+		}
 		if names.has("sessionUpdate") && names.has("sessionId") {
 			var v SessionSubagentUpdate
 			if err := json.Unmarshal(b, &v, opts); err != nil {
@@ -7221,6 +8263,27 @@ func (u *SessionUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 	}
 	{
+		var v SessionPromptSuggestionsUpdate
+		if json.Unmarshal(b, &v, opts) == nil {
+			u.PromptSuggestionsUpdate = &v
+			return nil
+		}
+	}
+	{
+		var v SessionCursorUpdate
+		if json.Unmarshal(b, &v, opts) == nil {
+			u.CursorUpdate = &v
+			return nil
+		}
+	}
+	{
+		var v SessionUpdateTokenUsage
+		if json.Unmarshal(b, &v, opts) == nil {
+			u.TokenUsage = &v
+			return nil
+		}
+	}
+	{
 		var v SessionSubagentUpdate
 		if json.Unmarshal(b, &v, opts) == nil {
 			u.SubagentUpdate = &v
@@ -7325,6 +8388,21 @@ func (u SessionUpdate) MarshalJSONTo(enc *jsontext.Encoder) error {
 		v.SessionUpdate = "compaction_summary_chunk"
 		return json.MarshalEncode(enc, &v, jsontext.EscapeForHTML(true))
 	}
+	if u.PromptSuggestionsUpdate != nil {
+		v := *u.PromptSuggestionsUpdate
+		v.SessionUpdate = "prompt_suggestions_update"
+		return json.MarshalEncode(enc, &v, jsontext.EscapeForHTML(true))
+	}
+	if u.CursorUpdate != nil {
+		v := *u.CursorUpdate
+		v.SessionUpdate = "cursor_update"
+		return json.MarshalEncode(enc, &v, jsontext.EscapeForHTML(true))
+	}
+	if u.TokenUsage != nil {
+		v := *u.TokenUsage
+		v.SessionUpdate = "token_usage"
+		return json.MarshalEncode(enc, &v, jsontext.EscapeForHTML(true))
+	}
 	if u.SubagentUpdate != nil {
 		v := *u.SubagentUpdate
 		v.SessionUpdate = "subagent_update"
@@ -7391,6 +8469,15 @@ func (u *SessionUpdate) Validate() error {
 		count++
 	}
 	if u.CompactionSummaryChunk != nil {
+		count++
+	}
+	if u.PromptSuggestionsUpdate != nil {
+		count++
+	}
+	if u.CursorUpdate != nil {
+		count++
+	}
+	if u.TokenUsage != nil {
 		count++
 	}
 	if u.SubagentUpdate != nil {
@@ -7579,10 +8666,59 @@ func (v *SetSessionModeResponse) Validate() error {
 	return nil
 }
 
-// **UNSTABLE**
+// Request parameters for setting the title of a session.
 //
-// This capability is not part of the spec yet, and may be removed or changed at any point.
+// Only available if the Agent supports the 'sessionCapabilities.title' capability.
 //
+// The session does not need to be active on the connection, so Clients can rename sessions
+// they found through 'session/list'. A session that does not exist gets '-32002'.
+//
+// The Agent responds once it has stored the title. After that, the Agent SHOULD NOT
+// replace the title with one it generates.
+//
+// See protocol docs: [Setting a title](https://agentclientprotocol.com/protocol/v1/draft/session-titles#setting-a-title)
+type SetSessionTitleRequest struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
+	// these keys.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta map[string]any `json:"_meta,omitempty"`
+	// The ID of the session to rename.
+	SessionId SessionId `json:"sessionId"`
+	// The new title for the session.
+	//
+	// Required and non-null. The Agent MAY normalize the title before storing it, for
+	// example by trimming whitespace or truncating it. A title the Agent doesn't accept,
+	// including one that is empty after normalization, gets '-32602'.
+	Title string `json:"title"`
+}
+
+func (v *SetSessionTitleRequest) Validate() error {
+	return nil
+}
+
+// Response from setting the title of a session.
+//
+// See protocol docs: [Setting a title](https://agentclientprotocol.com/protocol/v1/draft/session-titles#setting-a-title)
+type SetSessionTitleResponse struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
+	// these keys.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta map[string]any `json:"_meta,omitempty"`
+	// The title the Agent stored.
+	//
+	// It differs from the requested title if the Agent normalized it. Clients SHOULD
+	// display this value rather than the one they sent.
+	Title string `json:"title"`
+}
+
+func (v *SetSessionTitleResponse) Validate() error {
+	return nil
+}
+
 // Current foreground-work state of a reusable child session.
 //
 // Each update is a whole-object snapshot. Idle does not terminate the child.
@@ -7597,7 +8733,7 @@ type StateUpdateRunning struct {
 	State string         `json:"state"`
 }
 
-// The child is ready to process another prompt.
+// Foreground work is not in progress. The parent can give the child more work.
 type StateUpdateIdle struct {
 	// The _meta property is reserved by ACP for additional metadata.
 	// Implementations MUST NOT make assumptions about values at these keys.
@@ -7611,14 +8747,10 @@ type StateUpdateIdle struct {
 	State string `json:"state"`
 	// Why foreground work stopped. The value selects one of this type's variants, which may add fields of their own.
 	//
-	// Optional. Omitted or 'null' both mean the agent is not reporting a stop reason; a malformed value is treated the same way.
+	// Optional. Omitted or 'null' both mean the agent is not reporting a stop reason.
 	//
-	// See protocol docs: [Current work state](https://agentclientprotocol.com/rfds/subagents#current-work-state)
+	// See protocol docs: [Work state](https://agentclientprotocol.com/protocol/v1/draft/subagents#work-state)
 	StopReason *string `json:"stopReason,omitzero"`
-	// **UNSTABLE** Token usage for completed foreground work.
-	//
-	// Optional. Omitted or 'null' means not reported.
-	Usage *Usage `json:"usage,omitzero"`
 }
 
 // Foreground work is blocked on user action.
@@ -7653,7 +8785,7 @@ type StateUpdateOther struct {
 type StateUpdate struct {
 	// Foreground work is in progress.
 	Running *StateUpdateRunning `json:"-"`
-	// The child is ready to process another prompt.
+	// Foreground work is not in progress. The parent can give the child more work.
 	Idle *StateUpdateIdle `json:"-"`
 	// Foreground work is blocked on user action.
 	RequiresAction *StateUpdateRequiresAction `json:"-"`
@@ -7904,10 +9036,6 @@ type StringPropertySchema struct {
 	Title *string `json:"title,omitzero"`
 }
 
-// **UNSTABLE**
-//
-// This capability is not part of the spec yet, and may be removed or changed at any point.
-//
 // Capability marker for exposing reusable child sessions as restricted ACP sessions.
 //
 // Supplying '{}' advertises support for child association and state updates,
@@ -7921,10 +9049,6 @@ type SubagentCapabilities struct {
 	Meta map[string]any `json:"_meta,omitempty"`
 }
 
-// **UNSTABLE**
-//
-// This capability is not part of the spec yet, and may be removed or changed at any point.
-//
 // Client-initiated session mutations permitted for a specific subagent session.
 //
 // A mutation requires an explicit per-child capability. Support for the method
@@ -7940,10 +9064,6 @@ type SubagentSessionCapabilities struct {
 	Cancel *SessionCancelCapabilities `json:"cancel,omitzero"`
 }
 
-// **UNSTABLE**
-//
-// This capability is not part of the spec yet, and may be removed or changed at any point.
-//
 // Notification that the enclosing parent session created and owns a child session.
 //
 // Later updates modify the existing association's metadata, not its ownership.
@@ -7973,7 +9093,7 @@ type SubagentUpdate struct {
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
 	// Omitted means unchanged. 'null' removes the metadata.
 	Meta map[string]any `json:"_meta,omitempty"`
-	// Additional workspace roots for the child. Each path must be absolute.
+	// Additional workspace roots for the child. Each path MUST be absolute.
 	//
 	// Optional and nullable. Omitted means unchanged. 'null' clears the
 	// reported value. While unset, the child inherits its immediate parent's
@@ -8061,7 +9181,7 @@ const (
 
 // Embed a terminal created with 'terminal/create' by its id.
 //
-// The terminal must be added before calling 'terminal/release'.
+// The terminal MUST be added before calling 'terminal/release'.
 //
 // See protocol docs: [Terminal](https://agentclientprotocol.com/protocol/v1/draft/terminals)
 type Terminal struct {
@@ -8174,6 +9294,59 @@ type TitledMultiSelectItems struct {
 	AnyOf []EnumOption `json:"anyOf"`
 }
 
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// Reports the tokens that a completed model call used.
+//
+// Each update reports new usage. Agents MUST NOT report the same tokens in more than
+// one update, and MUST NOT include estimates. Agents SHOULD send one update for each
+// model call. An Agent that only knows the combined usage of several calls MAY report
+// them in one update.
+//
+// An Agent reports a model call on the session that made it. A child session's calls
+// are sent with the child's 'sessionId' and are not repeated on its parent.
+//
+// This update is not part of the conversation history. Agents SHOULD NOT send it
+// again when 'session/load' replays the conversation.
+//
+// Agents MUST only send this update when the Client advertised
+// the 'session.tokenUsage' Client capability.
+//
+// See the [Token Usage RFD](https://agentclientprotocol.com/rfds/token-usage).
+type TokenUsage struct {
+	// The _meta property is reserved by ACP to allow Clients and Agents to attach additional
+	// metadata to their interactions. Omitted and 'null' are equivalent and mean no metadata.
+	// Implementations MUST NOT assign meaning to keys they do not recognize.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta map[string]any `json:"_meta,omitempty"`
+	// The model that processed these tokens. An update that has a 'model' covers calls
+	// to that model only.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting the
+	// model. Agents SHOULD send it when they know which model processed the tokens.
+	//
+	// Agents SHOULD send the identifier used for the call, such as the provider's model
+	// ID. A display name or an alias is not that identifier. Clients use 'model' as a
+	// label and do not parse it.
+	Model *string `json:"model,omitzero"`
+	// The token counts that this update reports.
+	Usage Usage `json:"usage"`
+}
+
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// Client support for 'token_usage' session updates.
+//
+// Agents MUST only send 'token_usage' to a Client that advertised this capability.
+//
+// See the [Token Usage RFD](https://agentclientprotocol.com/rfds/token-usage).
+type TokenUsageCapabilities struct{}
+
 // Represents a tool call that the language model has requested.
 //
 // Tool calls are actions that the agent executes on behalf of the language model,
@@ -8250,7 +9423,7 @@ type ToolCallContentDiff struct {
 
 // Embed a terminal created with 'terminal/create' by its id.
 //
-// The terminal must be added before calling 'terminal/release'.
+// The terminal MUST be added before calling 'terminal/release'.
 //
 // See protocol docs: [Terminal](https://agentclientprotocol.com/protocol/v1/draft/terminals)
 type ToolCallContentTerminal struct {
@@ -8265,11 +9438,12 @@ type ToolCallContentTerminal struct {
 	Type       string     `json:"type"`
 }
 
-// **UNSTABLE**
-//
-// This capability is not part of the spec yet, and may be removed or changed at any point.
-//
 // A display-only reference to another session, such as a subagent.
+//
+// Agents send it only when the Client advertised the 'subagents' Client
+// capability.
+//
+// See protocol docs: [Sessions](https://agentclientprotocol.com/protocol/v1/draft/tool-calls#sessions)
 type ToolCallContentSession struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
 	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
@@ -8289,15 +9463,16 @@ type ToolCallContent struct {
 	Diff *ToolCallContentDiff `json:"-"`
 	// Embed a terminal created with 'terminal/create' by its id.
 	//
-	// The terminal must be added before calling 'terminal/release'.
+	// The terminal MUST be added before calling 'terminal/release'.
 	//
 	// See protocol docs: [Terminal](https://agentclientprotocol.com/protocol/v1/draft/terminals)
 	Terminal *ToolCallContentTerminal `json:"-"`
-	// **UNSTABLE**
-	//
-	// This capability is not part of the spec yet, and may be removed or changed at any point.
-	//
 	// A display-only reference to another session, such as a subagent.
+	//
+	// Agents send it only when the Client advertised the 'subagents' Client
+	// capability.
+	//
+	// See protocol docs: [Sessions](https://agentclientprotocol.com/protocol/v1/draft/tool-calls#sessions)
 	Session *ToolCallContentSession `json:"-"`
 }
 
@@ -8550,10 +9725,6 @@ const (
 	ToolKindOther      ToolKind = "other"
 )
 
-// **UNSTABLE**
-//
-// This capability is not part of the spec yet, and may be removed or changed at any point.
-//
 // The Agent cannot currently determine foreground activity.
 //
 // Report this when activity becomes unobservable, not merely because the child
@@ -8562,7 +9733,10 @@ const (
 // snapshot normally.
 //
 // This is not a task outcome or session closure. It does not cancel work, resolve
-// pending requests, or revoke capabilities. Capabilities are updated separately.
+// pending requests, or revoke capabilities. If a control is no longer available,
+// the Agent updates the capabilities explicitly. Unfinished tool calls and
+// terminals stay as last reported. The Agent does not invent a final status
+// for them, and Clients do not present them as confirmed live activity.
 type UnknownStateUpdate struct {
 	// The _meta property is reserved by ACP for additional metadata.
 	// Implementations MUST NOT make assumptions about values at these keys.
@@ -8645,150 +9819,6 @@ type UnstableAudioContent struct {
 	Data string `json:"data"`
 	// MIME type describing the encoded media payload.
 	MimeType string `json:"mimeType"`
-}
-
-// **UNSTABLE**
-//
-// This capability is not part of the spec yet, and may be removed or changed at any point.
-//
-// An account or credential the agent has configured, such as a signed-in user
-// account or an API key.
-//
-// All fields are display information only. Clients MUST NOT use them as stable
-// account identifiers, and SHOULD NOT log them or send them elsewhere, such as to
-// telemetry.
-type UnstableAuthAccount struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
-	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
-	// Whether the agent currently uses this account by default.
-	//
-	// Several accounts MAY be active, for example one per provider.
-	//
-	// Optional. Omitted and 'null' are equivalent and mean the agent does not indicate whether this account is in effect.
-	Active *bool `json:"active,omitzero"`
-	// Short text shown with the label, such as the credential source, for example
-	// 'API key helper'. MUST NOT contain credentials.
-	//
-	// Optional. Omitted and 'null' are equivalent and mean no description is reported.
-	Description *string `json:"description,omitzero"`
-	// Email address of the user.
-	//
-	// Optional. Omitted and 'null' are equivalent and mean no email is reported.
-	Email *string `json:"email,omitzero"`
-	// Human-readable name for the account, suitable for display on its own,
-	// for example 'Claude Max', 'OpenAI API key', or 'Vertex AI'.
-	Label string `json:"label"`
-	// Display name of the user, such as a username or full name.
-	//
-	// Optional. Omitted and 'null' are equivalent and mean no name is reported.
-	Name *string `json:"name,omitzero"`
-	// Display name of the organization, team, or workspace the account is using.
-	//
-	// Optional. Omitted and 'null' are equivalent and mean no organization is reported.
-	Organization *string `json:"organization,omitzero"`
-}
-
-// **UNSTABLE**
-//
-// This capability is not part of the spec yet, and may be removed or changed at any point.
-//
-// The agent's overall authentication state.
-type UnstableAuthState string
-
-const (
-	UnstableAuthStateAuthenticated   UnstableAuthState = "authenticated"
-	UnstableAuthStateUnauthenticated UnstableAuthState = "unauthenticated"
-	UnstableAuthStateNotRequired     UnstableAuthState = "not_required"
-	UnstableAuthStateUnknown         UnstableAuthState = "unknown"
-)
-
-// **UNSTABLE**
-//
-// This capability is not part of the spec yet, and may be removed or changed at any point.
-//
-// Request parameters for the 'auth/status' method.
-//
-// Queries the agent's current authentication state without changing it.
-//
-// Agents MUST NOT reject it with 'auth_required' ('-32000'), since Clients call it to learn
-// whether authentication is required.
-type UnstableAuthStatusRequest struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
-	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
-}
-
-func (v *UnstableAuthStatusRequest) Validate() error {
-	return nil
-}
-
-// **UNSTABLE**
-//
-// This capability is not part of the spec yet, and may be removed or changed at any point.
-//
-// Response to the 'auth/status' method.
-type UnstableAuthStatusResponse struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
-	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
-	// The accounts the agent has configured, for display.
-	//
-	// Optional. Omitted and empty are equivalent and mean no accounts are reported.
-	// Agents that hold credentials for several providers or accounts SHOULD list each
-	// of them and mark the ones in effect with 'active'.
-	Accounts []UnstableAuthAccount `json:"accounts,omitempty"`
-	// Whether the agent can start sessions without the user signing in first.
-	//
-	// Clients use this field to decide whether sign-in is needed. Clients MUST treat
-	// values they do not recognize as 'unknown'.
-	State UnstableAuthState `json:"state"`
-}
-
-func (v *UnstableAuthStatusResponse) Validate() error {
-	return nil
-}
-
-// **UNSTABLE**
-//
-// This capability is not part of the spec yet, and may be removed or changed at any point.
-//
-// Notification sent by the agent when its authentication status changes.
-//
-// Carries the same fields as the 'auth/status' response. Agents that advertise the
-// 'auth.status' capability MAY send it at any time after 'initialize', and SHOULD only
-// send it when the reported status differs from the last one sent on the connection.
-type UnstableAuthStatusUpdateNotification struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
-	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
-	// The accounts the agent has configured, for display.
-	//
-	// Optional. Omitted and empty are equivalent and mean no accounts are reported.
-	// Agents that hold credentials for several providers or accounts SHOULD list each
-	// of them and mark the ones in effect with 'active'.
-	Accounts []UnstableAuthAccount `json:"accounts,omitempty"`
-	// Whether the agent can start sessions without the user signing in first.
-	//
-	// Clients use this field to decide whether sign-in is needed. Clients MUST treat
-	// values they do not recognize as 'unknown'.
-	State UnstableAuthState `json:"state"`
-}
-
-func (v *UnstableAuthStatusUpdateNotification) Validate() error {
-	return nil
 }
 
 // Binary resource contents.
@@ -9131,6 +10161,18 @@ func (u *UnstableContentBlock) Validate() error {
 //
 // This capability is not part of the spec yet, and may be removed or changed at any point.
 //
+// Unique identifier for a session cursor within a session.
+//
+// The Agent generates it, and it is never reused for another position in the
+// session. Clients MUST NOT parse, change, or construct it.
+//
+// See the [Session Cursors RFD](https://agentclientprotocol.com/rfds/session-cursors).
+type UnstableCursorId string
+
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
 // Request parameters for 'providers/disable'.
 type UnstableDisableProviderRequest struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -9260,10 +10302,10 @@ type UnstableEnvVariable struct {
 //
 // Request parameters for forking an existing session.
 //
-// Creates a new session based on the context of an existing one, allowing
-// operations like generating summaries without affecting the original session's history.
+// Creates a new session from the history of an existing one. The source session
+// does not change.
 //
-// Only available if the Agent supports the 'session.fork' capability.
+// Only available if the Agent supports the 'sessionCapabilities.fork' capability.
 type UnstableForkSessionRequest struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
 	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
@@ -9271,12 +10313,49 @@ type UnstableForkSessionRequest struct {
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
 	Meta map[string]any `json:"_meta,omitempty"`
-	// Additional workspace roots to activate for this session. Each path must be absolute.
+	// Additional workspace roots to activate for this session. Each path MUST be absolute.
 	//
 	// When omitted or empty, no additional roots are activated. When non-empty,
 	// this is the complete resulting additional-root list for the forked
 	// session.
 	AdditionalDirectories []string `json:"additionalDirectories,omitempty"`
+	// Initial values for the forked session's configuration options.
+	//
+	// Clients MUST NOT send 'configOptions' unless the Agent advertises
+	// 'sessionCapabilities.options'. When they include the field, they MUST send an
+	// array. Omit it or send '[]' to use the configuration the fork would otherwise start
+	// with.
+	//
+	// The Agent applies the entries in order to the fork's starting configuration, as if
+	// the Client had called 'session/set_config_option' once per entry after setup.
+	//
+	// The Agent MUST reject the request with '-32602' (Invalid params) if an entry does not
+	// match the schema or two entries have the same 'configId'. It MUST ignore an entry if
+	// the 'configId' is unknown, the 'type' does not match the option, or the option does
+	// not accept the value at that point.
+	//
+	// The Agent MUST return the values the session actually has in 'configOptions' in the
+	// response. It SHOULD NOT send 'config_option_update' notifications for these entries.
+	// It SHOULD NOT send other 'session/update' notifications caused by these entries
+	// before it responds.
+	ConfigOptions []UnstableInitialSessionConfigOption `json:"configOptions,omitempty"`
+	// **UNSTABLE**
+	//
+	// This capability is not part of the spec yet, and may be removed or changed at any point.
+	//
+	// The session cursor to fork at. The new session's history is the source
+	// session's history before the cursor.
+	//
+	// Optional. Omitted and 'null' are equivalent. Without it, the Agent chooses
+	// the position to fork at. The Agent MUST NOT reject the request only
+	// because it has no 'cursorId', and SHOULD fork at the latest position it
+	// can. Clients SHOULD send it when they hold a cursor that advertises
+	// 'capabilities.fork' for the position they want.
+	//
+	// Clients MUST only send the ID of a cursor that the Agent announced on the
+	// source session and that currently advertises 'capabilities.fork'. The Agent
+	// rejects any other ID with '-32602'.
+	CursorId *UnstableCursorId `json:"cursorId,omitzero"`
 	// The working directory for this session. Must be an absolute path.
 	Cwd string `json:"cwd"`
 	// List of MCP servers to connect to for this session.
@@ -9285,7 +10364,7 @@ type UnstableForkSessionRequest struct {
 	SessionId UnstableSessionId `json:"sessionId"`
 	// System-level instructions for the forked session.
 	//
-	// Optional. Omitted and 'null' are equivalent. The Agent may then keep a
+	// Optional. Omitted and 'null' are equivalent. The Agent MAY then keep a
 	// system prompt it stored with the source session or use its default
 	// instructions. Clients MUST only send this when the Agent advertises
 	// 'sessionCapabilities.systemPrompt', and SHOULD send the same value they used
@@ -9302,6 +10381,9 @@ func (v *UnstableForkSessionRequest) Validate() error {
 // This capability is not part of the spec yet, and may be removed or changed at any point.
 //
 // Response from forking an existing session.
+//
+// The new session is active once the Agent responds. The response carries none
+// of the copied history. A Client that shows it calls 'session/load' for the new session.
 type UnstableForkSessionResponse struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
 	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
@@ -9353,6 +10435,128 @@ type UnstableImageContent struct {
 	MimeType string `json:"mimeType"`
 	// URI associated with this resource or media payload.
 	Uri *string `json:"uri,omitzero"`
+}
+
+// An initial value for a config option, sent in 'configOptions' on a session setup request.
+//
+// An entry has the parameters of 'session/set_config_option' without 'sessionId'. The Agent
+// MUST ignore an entry with an unknown 'configId', a 'type' that does not match the option,
+// or a value that is not allowed. Unlike 'session/set_config_option', it does not reject the
+// request.
+//
+// Clients MUST NOT send 'type: "boolean"' entries unless they advertised
+// 'clientCapabilities.session.configOptions.boolean'.
+//
+// See protocol docs: [Initial values](https://agentclientprotocol.com/protocol/v1/draft/session-config-options#initial-values)
+// A boolean value ('type: "boolean"').
+type UnstableInitialSessionConfigOptionBoolean struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
+	// these keys.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta map[string]any `json:"_meta,omitempty"`
+	// The ID of the configuration option to set.
+	ConfigId SessionConfigId `json:"configId"`
+	Type     string          `json:"type"`
+	// The boolean value.
+	Value bool `json:"value"`
+}
+
+// A 'SessionConfigValueId' string value.
+//
+// This is the default when 'type' is absent on the wire. Unknown 'type'
+// values with string payloads also gracefully deserialize into this
+// variant.
+type UnstableInitialSessionConfigOptionValueId struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
+	// these keys.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta map[string]any `json:"_meta,omitempty"`
+	// The ID of the configuration option to set.
+	ConfigId SessionConfigId `json:"configId"`
+	// The value ID.
+	Value SessionConfigValueId `json:"value"`
+}
+
+type UnstableInitialSessionConfigOption struct {
+	// A boolean value ('type: "boolean"').
+	Boolean *UnstableInitialSessionConfigOptionBoolean `json:"-"`
+	// A 'SessionConfigValueId' string value.
+	//
+	// This is the default when 'type' is absent on the wire. Unknown 'type'
+	// values with string payloads also gracefully deserialize into this
+	// variant.
+	ValueId *UnstableInitialSessionConfigOptionValueId `json:"-"`
+}
+
+func (u *UnstableInitialSessionConfigOption) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	b, err := dec.ReadValue()
+	if err != nil {
+		return err
+	}
+	opts := dec.Options()
+	var disc struct {
+		Value string `json:"type"`
+	}
+	_ = json.Unmarshal(b, &disc)
+	switch disc.Value {
+	case "boolean":
+		var v UnstableInitialSessionConfigOptionBoolean
+		if err := json.Unmarshal(b, &v, opts); err != nil {
+			return fmt.Errorf("UnstableInitialSessionConfigOption: variant Boolean: %w", err)
+		}
+		u.Boolean = &v
+		return nil
+	}
+	if names, ok := objectMembers(b); ok {
+		if names.has("type") && names.has("value") {
+			var v UnstableInitialSessionConfigOptionBoolean
+			if err := json.Unmarshal(b, &v, opts); err != nil {
+				return fmt.Errorf("UnstableInitialSessionConfigOption: variant Boolean: %w", err)
+			}
+			u.Boolean = &v
+			return nil
+		}
+		if names.has("value") {
+			var v UnstableInitialSessionConfigOptionValueId
+			if err := json.Unmarshal(b, &v, opts); err != nil {
+				return fmt.Errorf("UnstableInitialSessionConfigOption: variant ValueId: %w", err)
+			}
+			u.ValueId = &v
+			return nil
+		}
+	}
+	{
+		var v UnstableInitialSessionConfigOptionBoolean
+		if json.Unmarshal(b, &v, opts) == nil {
+			u.Boolean = &v
+			return nil
+		}
+	}
+	{
+		var v UnstableInitialSessionConfigOptionValueId
+		if json.Unmarshal(b, &v, opts) == nil {
+			u.ValueId = &v
+			return nil
+		}
+	}
+	return errors.New("UnstableInitialSessionConfigOption: no matching variant")
+}
+
+func (u UnstableInitialSessionConfigOption) MarshalJSONTo(enc *jsontext.Encoder) error {
+	if u.Boolean != nil {
+		v := *u.Boolean
+		v.Type = "boolean"
+		return json.MarshalEncode(enc, &v, jsontext.EscapeForHTML(true))
+	}
+	if u.ValueId != nil {
+		v := *u.ValueId
+		return json.MarshalEncode(enc, &v, jsontext.EscapeForHTML(true))
+	}
+	return errors.New("UnstableInitialSessionConfigOption: no variant is set")
 }
 
 // **UNSTABLE**
@@ -9449,7 +10653,7 @@ type UnstableMcpRequestId string
 // See protocol docs: [MCP Servers](https://agentclientprotocol.com/protocol/v1/draft/session-setup#mcp-servers)
 // HTTP transport configuration
 //
-// Only available when the Agent capabilities indicate 'mcp_capabilities.http' is 'true'.
+// Only available when the Agent capabilities indicate 'mcpCapabilities.http' is 'true'.
 type UnstableMcpServerHttpInline struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
 	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
@@ -9468,7 +10672,7 @@ type UnstableMcpServerHttpInline struct {
 
 // SSE transport configuration
 //
-// Only available when the Agent capabilities indicate 'mcp_capabilities.sse' is 'true'.
+// Only available when the Agent capabilities indicate 'mcpCapabilities.sse' is 'true'.
 type UnstableMcpServerSseInline struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
 	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
@@ -9491,7 +10695,7 @@ type UnstableMcpServerSseInline struct {
 //
 // # ACP transport configuration
 //
-// Only available when the Agent capabilities indicate 'mcp_capabilities.acp' is 'true'.
+// Only available when the Agent capabilities indicate 'mcpCapabilities.acp' is 'true'.
 // The MCP server is provided by an ACP component and communicates over the ACP channel.
 type UnstableMcpServerAcpInline struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -9513,11 +10717,11 @@ type UnstableMcpServerAcpInline struct {
 type UnstableMcpServer struct {
 	// HTTP transport configuration
 	//
-	// Only available when the Agent capabilities indicate 'mcp_capabilities.http' is 'true'.
+	// Only available when the Agent capabilities indicate 'mcpCapabilities.http' is 'true'.
 	Http *UnstableMcpServerHttpInline `json:"-"`
 	// SSE transport configuration
 	//
-	// Only available when the Agent capabilities indicate 'mcp_capabilities.sse' is 'true'.
+	// Only available when the Agent capabilities indicate 'mcpCapabilities.sse' is 'true'.
 	Sse *UnstableMcpServerSseInline `json:"-"`
 	// **UNSTABLE**
 	//
@@ -9525,7 +10729,7 @@ type UnstableMcpServer struct {
 	//
 	// ACP transport configuration
 	//
-	// Only available when the Agent capabilities indicate 'mcp_capabilities.acp' is 'true'.
+	// Only available when the Agent capabilities indicate 'mcpCapabilities.acp' is 'true'.
 	// The MCP server is provided by an ACP component and communicates over the ACP channel.
 	Acp *UnstableMcpServerAcpInline `json:"-"`
 	// Stdio transport configuration
@@ -9775,6 +10979,14 @@ func (v *UnstableMessageMcpNotification) Validate() error {
 // This capability is not part of the spec yet, and may be removed or changed at any point.
 //
 // Request parameters for 'mcp/message'.
+//
+// 'sessionId' and 'toolCallId' name the session and tool call the request was
+// sent for. Both are optional. The provider can use 'sessionId' to choose
+// which session the request runs for, and 'toolCallId' to show the request
+// with the tool call that the Agent reports. Neither field grants
+// permission to run the request.
+//
+// See RFD: [MCP-over-ACP](https://agentclientprotocol.com/rfds/mcp-over-acp#session-and-tool-call-attribution)
 type UnstableMessageMcpRequest struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
 	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
@@ -9792,6 +11004,23 @@ type UnstableMessageMcpRequest struct {
 	RequestId UnstableMcpRequestId `json:"requestId"`
 	// The declared ACP MCP server receiving this request.
 	ServerId UnstableMcpServerAcpId `json:"serverId"`
+	// The session whose work caused this request. It is the 'sessionId' the
+	// Agent uses on 'session/update' for that work. For a child session's work,
+	// that is the child's ID.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean the Agent supplied
+	// no session. The Agent SHOULD include it when it knows the session, and
+	// MUST NOT send another session's ID when it does not. A provider that
+	// needs the session to run the request MAY reject a request without it.
+	SessionId *UnstableSessionId `json:"sessionId,omitzero"`
+	// The tool call in that session that this request is part of. It is the
+	// 'toolCallId' the Agent uses to report the call in 'session/update'. The
+	// Agent SHOULD report the tool call before it sends the request.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean the Agent supplied
+	// no tool call. The Agent MUST NOT send it without 'sessionId'. More than
+	// one request can name the same tool call.
+	ToolCallId *ToolCallId `json:"toolCallId,omitzero"`
 }
 
 func (v *UnstableMessageMcpRequest) Validate() error {
@@ -9804,10 +11033,10 @@ func (v *UnstableMessageMcpRequest) Validate() error {
 // inner MCP outcome: an opaque result (including JSON null), or an MCP error.
 // Outer ACP errors are reserved for binding and runtime failures.
 //
-// Both branches require their carrier key. An error must be a non-null object.
+// Both branches require their carrier key. An error MUST be a non-null object.
 // Unknown outer fields are ignored. Inner result and error fields are preserved.
-// Carrier '_meta' is optional. Null or invalid values are treated as absent.
-// Senders must include exactly one outcome. Receivers prefer 'result' if both are present.
+// Carrier '_meta' is optional. Omitted and 'null' are equivalent.
+// Senders MUST include exactly one outcome.
 // An opaque inner MCP result.
 type UnstableMessageMcpResult struct {
 	// Optional ACP carrier metadata.
@@ -9927,10 +11156,241 @@ type UnstableProviderInfo struct {
 	// Provider identifier, for example "main" or "openai".
 	ProviderId UnstableProviderId `json:"providerId"`
 	// Whether this provider is mandatory and cannot be disabled via 'providers/disable'.
-	// If true, clients must not call 'providers/disable' for this provider ID.
+	// If true, clients MUST NOT call 'providers/disable' for this provider ID.
 	Required bool `json:"required"`
 	// Supported protocol types for this provider.
 	Supported []UnstableLlmProtocol `json:"supported"`
+}
+
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// One measurement of a quota pool, such as a 5-hour window, a weekly window, a balance,
+// or a spend cap.
+//
+// Every value is optional. Agents report what their provider reports, and MUST NOT make
+// up a value that the provider did not report.
+type UnstableQuotaMeter struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
+	// these keys.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta map[string]any `json:"_meta,omitempty"`
+	// Human-readable name for the meter, suitable for display on its own as plain text,
+	// for example '5-hour limit'.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean no label is reported.
+	Label *string `json:"label,omitzero"`
+	// Size of the limit, in 'unit'.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean no limit is reported.
+	// Neither means that the meter is unlimited.
+	Limit *float64 `json:"limit,omitzero"`
+	// Identifies the meter. Unique within its pool.
+	//
+	// The Agent chooses the value and keeps it stable, as it does for the pool
+	// identifier. Clients do not interpret it.
+	MeterId UnstableQuotaMeterId `json:"meterId"`
+	// Amount left, in 'unit', for example a balance.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean no remaining amount is reported.
+	Remaining *float64 `json:"remaining,omitzero"`
+	// RFC 3339 timestamp of when the window or period resets.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean no reset time is reported.
+	ResetsAt *string `json:"resetsAt,omitzero"`
+	// How close the meter is to its limit, as judged by the Agent or its provider.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean no status is reported.
+	Status *UnstableQuotaMeterStatus `json:"status,omitzero"`
+	// Unit of 'used', 'limit', and 'remaining': an ISO 4217 currency code (three uppercase
+	// letters, such as 'USD'), or another unit in lowercase, such as 'requests', 'tokens',
+	// or 'credits'. A currency amount is in the currency's main unit, for example '12.5'
+	// with 'USD'.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean the provider did not report a
+	// unit. Agents MUST NOT guess a unit that the provider did not report.
+	Unit *string `json:"unit,omitzero"`
+	// Amount used in the current window or period, in 'unit'.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean no used amount is reported.
+	Used *float64 `json:"used,omitzero"`
+	// Percentage of the limit that is used, from 0 to 100. The value can be above 100
+	// when the provider reports usage over the limit.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean no percentage is reported.
+	UsedPercent *float64 `json:"usedPercent,omitzero"`
+	// Length of the window or period as an ISO 8601 duration, such as 'PT5H', 'P7D', or
+	// 'P1M'. Agents SHOULD send it whenever the provider reports the length.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean no length is reported.
+	Window *string `json:"window,omitzero"`
+}
+
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// Typed identifier of a quota meter. It is unique within its pool.
+type UnstableQuotaMeterId string
+
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// How close a quota meter is to its limit.
+type UnstableQuotaMeterStatus string
+
+const (
+	UnstableQuotaMeterStatusOk       UnstableQuotaMeterStatus = "ok"
+	UnstableQuotaMeterStatusWarning  UnstableQuotaMeterStatus = "warning"
+	UnstableQuotaMeterStatusExceeded UnstableQuotaMeterStatus = "exceeded"
+)
+
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// An allowance that usage counts against, such as a plan allowance, a per-model
+// allowance, a credit balance, or a budget for extra usage.
+type UnstableQuotaPool struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
+	// these keys.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta map[string]any `json:"_meta,omitempty"`
+	// Short plain-text description shown with the label, for example the reason the pool
+	// is unavailable.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean no description is reported.
+	Description *string `json:"description,omitzero"`
+	// Human-readable name for the pool, suitable for display on its own as plain text,
+	// for example 'Plan usage'.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean no label is reported.
+	Label *string `json:"label,omitzero"`
+	// The measurements of this pool, in display order.
+	//
+	// Required. The list can be empty, for example for a pool that is not enabled.
+	Meters []UnstableQuotaMeter `json:"meters"`
+	// Identifies the pool. Unique within the snapshot.
+	//
+	// The Agent chooses the value and SHOULD keep it the same across snapshots and
+	// connections. Clients do not interpret it.
+	PoolId UnstableQuotaPoolId `json:"poolId"`
+	// Whether the pool can be used now.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean the Agent does not know.
+	// Clients MUST treat values they do not recognize as 'unavailable'.
+	State *UnstableQuotaPoolState `json:"state,omitzero"`
+	// Absolute URL of a page where the user can see the pool's usage or manage its limits,
+	// for example the provider's usage settings.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean no page is reported.
+	Url *string `json:"url,omitzero"`
+}
+
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// Typed identifier of a quota pool.
+type UnstableQuotaPoolId string
+
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// Whether a quota pool can be used.
+type UnstableQuotaPoolState string
+
+const (
+	UnstableQuotaPoolStateAvailable   UnstableQuotaPoolState = "available"
+	UnstableQuotaPoolStateExhausted   UnstableQuotaPoolState = "exhausted"
+	UnstableQuotaPoolStateUnavailable UnstableQuotaPoolState = "unavailable"
+)
+
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// Request parameters for the 'quota/status' method.
+//
+// Asks the Agent for a snapshot of every quota pool it knows about for the accounts it
+// uses. The request names no session, so Clients can send it at any time after
+// 'initialize'.
+type UnstableQuotaStatusRequest struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
+	// these keys.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta map[string]any `json:"_meta,omitempty"`
+}
+
+func (v *UnstableQuotaStatusRequest) Validate() error {
+	return nil
+}
+
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// Response to the 'quota/status' method.
+//
+// A snapshot of the quota of the accounts the Agent uses. It replaces the snapshot the
+// Client holds.
+type UnstableQuotaStatusResponse struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
+	// these keys.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta map[string]any `json:"_meta,omitempty"`
+	// Every quota pool the Agent knows about, in display order.
+	//
+	// Required. An empty list means the Agent has no quota data for the accounts it uses.
+	Pools []UnstableQuotaPool `json:"pools"`
+}
+
+func (v *UnstableQuotaStatusResponse) Validate() error {
+	if v.Pools == nil {
+		return fmt.Errorf("pools is required")
+	}
+	return nil
+}
+
+// **UNSTABLE**
+//
+// This capability is not part of the spec yet, and may be removed or changed at any point.
+//
+// Notification sent by the Agent when the quota data it holds changes.
+//
+// Carries the same fields as the 'quota/status' response. Each notification is a full
+// snapshot that replaces the one the Client holds. Agents that advertise the 'quota'
+// capability MAY send it at any time after 'initialize', and SHOULD NOT send a snapshot
+// that is the same as the last one sent on the connection.
+type UnstableQuotaStatusUpdateNotification struct {
+	// The _meta property is reserved by ACP to allow clients and agents to attach additional
+	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
+	// these keys.
+	//
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta map[string]any `json:"_meta,omitempty"`
+	// Every quota pool the Agent knows about, in display order.
+	//
+	// Required. An empty list means the Agent has no quota data for the accounts it uses.
+	Pools []UnstableQuotaPool `json:"pools"`
+}
+
+func (v *UnstableQuotaStatusUpdateNotification) Validate() error {
+	if v.Pools == nil {
+		return fmt.Errorf("pools is required")
+	}
+	return nil
 }
 
 // A resource that the server is capable of reading, included in a prompt or tool call result.
@@ -10247,79 +11707,6 @@ type UnstableSessionModeState struct {
 //
 // This capability is not part of the spec yet, and may be removed or changed at any point.
 //
-// Request parameters for 'session/options', which returns the config options a session
-// would start with, without creating or resuming a session.
-//
-// Only available if the Agent supports the 'sessionCapabilities.options' capability.
-//
-// 'session/options' MUST NOT create or resume a session, send 'session/update'
-// notifications, add an entry to 'session/list', or change an existing session. Agents
-// SHOULD NOT connect to MCP servers to answer it.
-type UnstableSessionOptionsRequest struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
-	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
-	// Additional workspace roots to resolve options for. Each path must be absolute.
-	//
-	// Optional. Omitted and 'null' are equivalent to an empty list.
-	AdditionalDirectories []string `json:"additionalDirectories,omitempty"`
-	// The working directory to resolve options for. Must be an absolute path.
-	Cwd string `json:"cwd"`
-	// The session to resolve options for.
-	//
-	// Optional. Omitted and 'null' are equivalent and mean a new session. When present,
-	// the Agent returns what 'session/load' or 'session/resume' with the same 'cwd' and
-	// 'additionalDirectories' would return, with the same 'cwd' rules. A session the
-	// Agent does not know gets '-32002'.
-	// Clients MUST only send this when the Agent supports 'session/load' ('loadSession')
-	// or 'session/resume' ('sessionCapabilities.resume').
-	SessionId *UnstableSessionId `json:"sessionId,omitzero"`
-}
-
-func (v *UnstableSessionOptionsRequest) Validate() error {
-	return nil
-}
-
-// **UNSTABLE**
-//
-// This capability is not part of the spec yet, and may be removed or changed at any point.
-//
-// Response from 'session/options'.
-//
-// The result is a snapshot. The options a session actually starts with are the ones in
-// the session setup response.
-//
-// Agents only return 'type: "boolean"' options when the Client advertises
-// 'sessionCapabilities.configOptions.boolean'.
-type UnstableSessionOptionsResponse struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
-	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
-	// The config options the session would start with, with the same rules as on
-	// 'NewSessionResponse'.
-	//
-	// Optional. Omitted, 'null', or empty means no config options are advertised.
-	ConfigOptions []UnstableSessionConfigOption `json:"configOptions,omitempty"`
-	// The mode state the session would start with, if the Agent supports modes.
-	//
-	// See protocol docs: [Session Modes](https://agentclientprotocol.com/protocol/v1/draft/session-modes)
-	Modes *UnstableSessionModeState `json:"modes,omitzero"`
-}
-
-func (v *UnstableSessionOptionsResponse) Validate() error {
-	return nil
-}
-
-// **UNSTABLE**
-//
-// This capability is not part of the spec yet, and may be removed or changed at any point.
-//
 // Whether the Agent has a session in memory, as reported by 'session/status'.
 type UnstableSessionStatus string
 
@@ -10423,64 +11810,6 @@ type UnstableSetProviderResponse struct {
 }
 
 func (v *UnstableSetProviderResponse) Validate() error {
-	return nil
-}
-
-// **UNSTABLE**
-//
-// This capability is not part of the spec yet, and may be removed or changed at any point.
-//
-// Request parameters for setting the title of a session.
-//
-// Only available if the Agent supports the 'sessionCapabilities.title' capability.
-//
-// The session does not need to be active on the connection. Any session the Agent would
-// return from 'session/list' can be retitled. A session that does not exist gets '-32002'.
-//
-// The Agent responds only after it has stored the title. After a successful response, the
-// Agent SHOULD NOT replace the title with one it generates automatically.
-type UnstableSetSessionTitleRequest struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
-	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
-	// The ID of the session to retitle.
-	SessionId UnstableSessionId `json:"sessionId"`
-	// The new title for the session.
-	//
-	// Required and non-null. Omission and explicit 'null' are both invalid. The Agent MAY
-	// normalize the title before storing it, for example by trimming whitespace or
-	// truncating it. The Agent rejects a title that fails its validation, including one
-	// that is empty after normalization, with '-32602'.
-	Title string `json:"title"`
-}
-
-func (v *UnstableSetSessionTitleRequest) Validate() error {
-	return nil
-}
-
-// **UNSTABLE**
-//
-// This capability is not part of the spec yet, and may be removed or changed at any point.
-//
-// Response from setting the title of a session.
-type UnstableSetSessionTitleResponse struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
-	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
-	// The title the Agent stored.
-	//
-	// This differs from the requested title if the Agent normalized it. Clients SHOULD
-	// display this value rather than the one they sent.
-	Title string `json:"title"`
-}
-
-func (v *UnstableSetSessionTitleResponse) Validate() error {
 	return nil
 }
 
@@ -10606,25 +11935,49 @@ type UnstructuredCommandInput struct {
 //
 // This capability is not part of the spec yet, and may be removed or changed at any point.
 //
-// Token usage information for a prompt turn.
+// Token counts.
+//
+// 'totalTokens' is the only required count. Every other count is a part of a larger
+// one. 'inputTokens' and 'outputTokens' are parts of 'totalTokens', the two cache
+// counts are parts of 'inputTokens', and 'thoughtTokens' is a part of 'outputTokens'.
+// A count includes its parts whether or not the Agent sends them.
+//
+// Tokens of every kind count toward these fields, including image and audio tokens.
+//
+// See the [Token Usage RFD](https://agentclientprotocol.com/rfds/token-usage).
 type Usage struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
+	// The _meta property is reserved by ACP to allow Clients and Agents to attach additional
+	// metadata to their interactions. Omitted and 'null' are equivalent and mean no metadata.
+	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
 	Meta map[string]any `json:"_meta,omitempty"`
-	// Total cache read tokens.
+	// Input tokens read from the prompt cache. Part of 'inputTokens'.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting this count.
 	CachedReadTokens *int `json:"cachedReadTokens,omitzero"`
-	// Total cache write tokens.
+	// Input tokens written to the prompt cache. Part of 'inputTokens'.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting this count.
 	CachedWriteTokens *int `json:"cachedWriteTokens,omitzero"`
-	// Total input tokens across all turns.
-	InputTokens int `json:"inputTokens"`
-	// Total output tokens across all turns.
-	OutputTokens int `json:"outputTokens"`
-	// Total thought/reasoning tokens
+	// All input tokens, including cached input. Part of 'totalTokens'.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting this count.
+	// Agents SHOULD send it when they know it.
+	InputTokens *int `json:"inputTokens,omitzero"`
+	// All generated tokens, including reasoning. Part of 'totalTokens'.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting this count.
+	// Agents SHOULD send it when they know it.
+	OutputTokens *int `json:"outputTokens,omitzero"`
+	// Output tokens spent on thoughts or reasoning. Part of 'outputTokens'.
+	//
+	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting this count.
 	ThoughtTokens *int `json:"thoughtTokens,omitzero"`
-	// Sum of all token types across session.
+	// All tokens processed: input plus output.
+	//
+	// Required and non-null. An Agent that sends both 'inputTokens' and 'outputTokens'
+	// MUST send a 'totalTokens' equal to their sum.
 	TotalTokens int `json:"totalTokens"`
 }
 
@@ -10638,6 +11991,15 @@ type UsageUpdate struct {
 	Meta map[string]any `json:"_meta,omitempty"`
 	// Cumulative session cost (optional).
 	Cost *Cost `json:"cost,omitzero"`
+	// **UNSTABLE**
+	//
+	// This capability is not part of the spec yet, and may be removed or changed at any point.
+	//
+	// Running total of tokens for the session and its subagents.
+	//
+	// Omitted leaves the last reported total unchanged. 'null' clears it. A value replaces it
+	// as a whole.
+	CumulativeUsage *CumulativeUsage `json:"cumulativeUsage,omitzero"`
 	// Total context window size in tokens.
 	Size int `json:"size"`
 	// Tokens currently in context.
@@ -10717,6 +12079,18 @@ func (v *WriteTextFileResponse) Validate() error {
 }
 
 type Agent interface {
+	// Request parameters for the 'auth/status' method.
+	//
+	// Asks the Agent for its current authentication status. The request has no
+	// parameters of its own.
+	//
+	// Clients MUST NOT call this method unless the Agent advertises the 'auth.status'
+	// capability. Agents MUST NOT change any state when they handle it, and MUST NOT
+	// reject it with '-32000' (Authentication required), because Clients call it to
+	// learn whether authentication is required.
+	//
+	// See protocol docs: [Querying the status](https://agentclientprotocol.com/protocol/v1/draft/authentication#querying-the-status)
+	AuthStatus(ctx context.Context, params AuthStatusRequest) (AuthStatusResponse, error)
 	// Request parameters for the authenticate method.
 	//
 	// Specifies which authentication method to use.
@@ -10755,6 +12129,18 @@ type Agent interface {
 	//
 	// See protocol docs: [Creating a Session](https://agentclientprotocol.com/protocol/v1/draft/session-setup#creating-a-session)
 	NewSession(ctx context.Context, params NewSessionRequest) (NewSessionResponse, error)
+	// Request parameters for 'session/options', which returns the config options a session
+	// would start with, without creating or resuming it.
+	//
+	// Only available if the Agent supports the 'sessionCapabilities.options' capability.
+	//
+	// When it answers 'session/options', the Agent MUST NOT create or resume a session, send
+	// 'session/update' notifications, add an entry to 'session/list', or change an existing
+	// session. It SHOULD NOT connect to MCP servers. It MAY start a process to learn its
+	// options, and the same rules apply to that process.
+	//
+	// See protocol docs: [Querying options](https://agentclientprotocol.com/protocol/v1/draft/session-config-options#querying-options)
+	SessionOptions(ctx context.Context, params SessionOptionsRequest) (SessionOptionsResponse, error)
 	// Request parameters for sending a user prompt to the agent.
 	//
 	// Contains the user's message and any additional context.
@@ -10772,6 +12158,18 @@ type Agent interface {
 	SetSessionConfigOption(ctx context.Context, params SetSessionConfigOptionRequest) (SetSessionConfigOptionResponse, error)
 	// Request parameters for setting a session mode.
 	SetSessionMode(ctx context.Context, params SetSessionModeRequest) (SetSessionModeResponse, error)
+	// Request parameters for setting the title of a session.
+	//
+	// Only available if the Agent supports the 'sessionCapabilities.title' capability.
+	//
+	// The session does not need to be active on the connection, so Clients can rename sessions
+	// they found through 'session/list'. A session that does not exist gets '-32002'.
+	//
+	// The Agent responds once it has stored the title. After that, the Agent SHOULD NOT
+	// replace the title with one it generates.
+	//
+	// See protocol docs: [Setting a title](https://agentclientprotocol.com/protocol/v1/draft/session-titles#setting-a-title)
+	SetSessionTitle(ctx context.Context, params SetSessionTitleRequest) (SetSessionTitleResponse, error)
 }
 
 // AgentLoader defines optional support for loading sessions. Implement and advertise the capability to enable 'session/load'.
@@ -10786,17 +12184,6 @@ type AgentLoader interface {
 
 // AgentExperimental defines unstable methods that are not part of the official spec. These may change or be removed without notice.
 type AgentExperimental interface {
-	// **UNSTABLE**
-	//
-	// This capability is not part of the spec yet, and may be removed or changed at any point.
-	//
-	// Request parameters for the 'auth/status' method.
-	//
-	// Queries the agent's current authentication state without changing it.
-	//
-	// Agents MUST NOT reject it with 'auth_required' ('-32000'), since Clients call it to learn
-	// whether authentication is required.
-	UnstableAuthStatus(ctx context.Context, params UnstableAuthStatusRequest) (UnstableAuthStatusResponse, error)
 	// **UNSTABLE**
 	//
 	// This capability is not part of the spec yet, and may be removed or changed at any point.
@@ -10830,6 +12217,16 @@ type AgentExperimental interface {
 	//
 	// This capability is not part of the spec yet, and may be removed or changed at any point.
 	//
+	// Request parameters for the 'quota/status' method.
+	//
+	// Asks the Agent for a snapshot of every quota pool it knows about for the accounts it
+	// uses. The request names no session, so Clients can send it at any time after
+	// 'initialize'.
+	UnstableQuotaStatus(ctx context.Context, params UnstableQuotaStatusRequest) (UnstableQuotaStatusResponse, error)
+	// **UNSTABLE**
+	//
+	// This capability is not part of the spec yet, and may be removed or changed at any point.
+	//
 	// Request parameters for archiving a session.
 	//
 	// Only available if the Agent supports the 'sessionCapabilities.archive' capability.
@@ -10845,38 +12242,11 @@ type AgentExperimental interface {
 	//
 	// Request parameters for forking an existing session.
 	//
-	// Creates a new session based on the context of an existing one, allowing
-	// operations like generating summaries without affecting the original session's history.
+	// Creates a new session from the history of an existing one. The source session
+	// does not change.
 	//
-	// Only available if the Agent supports the 'session.fork' capability.
+	// Only available if the Agent supports the 'sessionCapabilities.fork' capability.
 	UnstableForkSession(ctx context.Context, params UnstableForkSessionRequest) (UnstableForkSessionResponse, error)
-	// **UNSTABLE**
-	//
-	// This capability is not part of the spec yet, and may be removed or changed at any point.
-	//
-	// Request parameters for 'session/options', which returns the config options a session
-	// would start with, without creating or resuming a session.
-	//
-	// Only available if the Agent supports the 'sessionCapabilities.options' capability.
-	//
-	// 'session/options' MUST NOT create or resume a session, send 'session/update'
-	// notifications, add an entry to 'session/list', or change an existing session. Agents
-	// SHOULD NOT connect to MCP servers to answer it.
-	UnstableSessionOptions(ctx context.Context, params UnstableSessionOptionsRequest) (UnstableSessionOptionsResponse, error)
-	// **UNSTABLE**
-	//
-	// This capability is not part of the spec yet, and may be removed or changed at any point.
-	//
-	// Request parameters for setting the title of a session.
-	//
-	// Only available if the Agent supports the 'sessionCapabilities.title' capability.
-	//
-	// The session does not need to be active on the connection. Any session the Agent would
-	// return from 'session/list' can be retitled. A session that does not exist gets '-32002'.
-	//
-	// The Agent responds only after it has stored the title. After a successful response, the
-	// Agent SHOULD NOT replace the title with one it generates automatically.
-	UnstableSetSessionTitle(ctx context.Context, params UnstableSetSessionTitleRequest) (UnstableSetSessionTitleResponse, error)
 	// **UNSTABLE**
 	//
 	// This capability is not part of the spec yet, and may be removed or changed at any point.
@@ -10905,6 +12275,18 @@ type AgentExperimental interface {
 	UnstableUnarchiveSession(ctx context.Context, params UnstableUnarchiveSessionRequest) (UnstableUnarchiveSessionResponse, error)
 }
 type Client interface {
+	// Notification the Agent sends when its authentication status changes.
+	//
+	// Carries the same fields as the 'auth/status' response. Each notification is a
+	// complete snapshot that replaces the status the Client holds. It applies to the
+	// whole connection, not to one session.
+	//
+	// Agents that advertise the 'auth.status' capability MAY send it at any time after
+	// 'initialize', and SHOULD only send it when the reported status differs from the
+	// last one sent on the connection.
+	//
+	// See protocol docs: [Status updates](https://agentclientprotocol.com/protocol/v1/draft/authentication#status-updates)
+	AuthStatusUpdate(ctx context.Context, params AuthStatusUpdateNotification) error
 	// Notification sent by the agent when a URL-based elicitation is complete.
 	CompleteElicitation(ctx context.Context, params CompleteElicitationNotification) error
 	// Request from the agent to elicit structured user input.
@@ -10951,16 +12333,25 @@ type ClientExperimental interface {
 	//
 	// This capability is not part of the spec yet, and may be removed or changed at any point.
 	//
-	// Notification sent by the agent when its authentication status changes.
+	// Request parameters for 'mcp/message'.
 	//
-	// Carries the same fields as the 'auth/status' response. Agents that advertise the
-	// 'auth.status' capability MAY send it at any time after 'initialize', and SHOULD only
-	// send it when the reported status differs from the last one sent on the connection.
-	UnstableAuthStatusUpdate(ctx context.Context, params UnstableAuthStatusUpdateNotification) error
+	// 'sessionId' and 'toolCallId' name the session and tool call the request was
+	// sent for. Both are optional. The provider can use 'sessionId' to choose
+	// which session the request runs for, and 'toolCallId' to show the request
+	// with the tool call that the Agent reports. Neither field grants
+	// permission to run the request.
+	//
+	// See RFD: [MCP-over-ACP](https://agentclientprotocol.com/rfds/mcp-over-acp#session-and-tool-call-attribution)
+	UnstableMessageMcp(ctx context.Context, params UnstableMessageMcpRequest) (UnstableMessageMcpResponse, error)
 	// **UNSTABLE**
 	//
 	// This capability is not part of the spec yet, and may be removed or changed at any point.
 	//
-	// Request parameters for 'mcp/message'.
-	UnstableMessageMcp(ctx context.Context, params UnstableMessageMcpRequest) (UnstableMessageMcpResponse, error)
+	// Notification sent by the Agent when the quota data it holds changes.
+	//
+	// Carries the same fields as the 'quota/status' response. Each notification is a full
+	// snapshot that replaces the one the Client holds. Agents that advertise the 'quota'
+	// capability MAY send it at any time after 'initialize', and SHOULD NOT send a snapshot
+	// that is the same as the last one sent on the connection.
+	UnstableQuotaStatusUpdate(ctx context.Context, params UnstableQuotaStatusUpdateNotification) error
 }

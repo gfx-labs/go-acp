@@ -15,6 +15,7 @@ const (
 	AgentMethodProvidersDisable       = "providers/disable"
 	AgentMethodProvidersList          = "providers/list"
 	AgentMethodProvidersSet           = "providers/set"
+	AgentMethodQuotaStatus            = "quota/status"
 	AgentMethodSessionArchive         = "session/archive"
 	AgentMethodSessionCancel          = "session/cancel"
 	AgentMethodSessionClose           = "session/close"
@@ -25,6 +26,7 @@ const (
 	AgentMethodSessionOptions         = "session/options"
 	AgentMethodSessionPrompt          = "session/prompt"
 	AgentMethodSessionResume          = "session/resume"
+	AgentMethodSessionRewind          = "session/rewind"
 	AgentMethodSessionSetConfigOption = "session/set_config_option"
 	AgentMethodSessionSetTitle        = "session/set_title"
 	AgentMethodSessionStatus          = "session/status"
@@ -39,6 +41,7 @@ const (
 	ClientMethodElicitationComplete      = "elicitation/complete"
 	ClientMethodElicitationCreate        = "elicitation/create"
 	ClientMethodMcpMessage               = "mcp/message"
+	ClientMethodQuotaStatusUpdate        = "quota/status_update"
 	ClientMethodSessionRequestPermission = "session/request_permission"
 	ClientMethodSessionUpdate            = "session/update"
 )

@@ -11,15 +11,6 @@ func NewPlanUpdateContentItems(planId PlanId, entries []PlanEntry) PlanUpdateCon
 	}}
 }
 
-// NewPlanUpdateContentFile constructs a PlanUpdateContent using the 'file' variant.
-func NewPlanUpdateContentFile(planId PlanId, uri string) PlanUpdateContent {
-	return PlanUpdateContent{File: &PlanUpdateContentFile{
-		PlanId: planId,
-		Type:   "file",
-		Uri:    uri,
-	}}
-}
-
 // NewPlanUpdateContentMarkdown constructs a PlanUpdateContent using the 'markdown' variant.
 func NewPlanUpdateContentMarkdown(planId PlanId, content string) PlanUpdateContent {
 	return PlanUpdateContent{Markdown: &PlanUpdateContentMarkdown{

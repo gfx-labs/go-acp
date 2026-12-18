@@ -11,20 +11,14 @@ import (
 func (c *ClientSideConnection) handle(ctx context.Context, method string, params jsontext.Value) (any, *RequestError) {
 	switch method {
 	case ClientMethodAuthStatusUpdate:
-		var p UnstableAuthStatusUpdateNotification
+		var p AuthStatusUpdateNotification
 		if err := json.Unmarshal(params, &p); err != nil {
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if err := p.Validate(); err != nil {
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
-		exp, ok := c.client.(interface {
-			UnstableAuthStatusUpdate(context.Context, UnstableAuthStatusUpdateNotification) error
-		})
-		if !ok {
-			return nil, NewMethodNotFound(method)
-		}
-		if err := exp.UnstableAuthStatusUpdate(ctx, p); err != nil {
+		if err := c.client.AuthStatusUpdate(ctx, p); err != nil {
 			return nil, toReqErr(err)
 		}
 		return nil, nil
@@ -72,6 +66,24 @@ func (c *ClientSideConnection) handle(ctx context.Context, method string, params
 			return nil, toReqErr(err)
 		}
 		return resp, nil
+	case ClientMethodQuotaStatusUpdate:
+		var p UnstableQuotaStatusUpdateNotification
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
+		}
+		if err := p.Validate(); err != nil {
+			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
+		}
+		exp, ok := c.client.(interface {
+			UnstableQuotaStatusUpdate(context.Context, UnstableQuotaStatusUpdateNotification) error
+		})
+		if !ok {
+			return nil, NewMethodNotFound(method)
+		}
+		if err := exp.UnstableQuotaStatusUpdate(ctx, p); err != nil {
+			return nil, toReqErr(err)
+		}
+		return nil, nil
 	case ClientMethodSessionRequestPermission:
 		var p RequestPermissionRequest
 		if err := json.Unmarshal(params, &p); err != nil {
@@ -112,8 +124,8 @@ func (c *ClientSideConnection) LogoutAuth(ctx context.Context, params LogoutAuth
 	return resp, err
 }
 
-func (c *ClientSideConnection) UnstableAuthStatus(ctx context.Context, params UnstableAuthStatusRequest) (UnstableAuthStatusResponse, error) {
-	resp, err := SendRequest[UnstableAuthStatusResponse](ctx, c.conn, AgentMethodAuthStatus, &params)
+func (c *ClientSideConnection) AuthStatus(ctx context.Context, params AuthStatusRequest) (AuthStatusResponse, error) {
+	resp, err := SendRequest[AuthStatusResponse](ctx, c.conn, AgentMethodAuthStatus, &params)
 	return resp, err
 }
 
@@ -138,6 +150,11 @@ func (c *ClientSideConnection) UnstableListProviders(ctx context.Context, params
 
 func (c *ClientSideConnection) UnstableSetProvider(ctx context.Context, params UnstableSetProviderRequest) (UnstableSetProviderResponse, error) {
 	resp, err := SendRequest[UnstableSetProviderResponse](ctx, c.conn, AgentMethodProvidersSet, &params)
+	return resp, err
+}
+
+func (c *ClientSideConnection) UnstableQuotaStatus(ctx context.Context, params UnstableQuotaStatusRequest) (UnstableQuotaStatusResponse, error) {
+	resp, err := SendRequest[UnstableQuotaStatusResponse](ctx, c.conn, AgentMethodQuotaStatus, &params)
 	return resp, err
 }
 
@@ -175,8 +192,8 @@ func (c *ClientSideConnection) NewSession(ctx context.Context, params NewSession
 	return resp, err
 }
 
-func (c *ClientSideConnection) UnstableSessionOptions(ctx context.Context, params UnstableSessionOptionsRequest) (UnstableSessionOptionsResponse, error) {
-	resp, err := SendRequest[UnstableSessionOptionsResponse](ctx, c.conn, AgentMethodSessionOptions, &params)
+func (c *ClientSideConnection) SessionOptions(ctx context.Context, params SessionOptionsRequest) (SessionOptionsResponse, error) {
+	resp, err := SendRequest[SessionOptionsResponse](ctx, c.conn, AgentMethodSessionOptions, &params)
 	return resp, err
 }
 
@@ -195,13 +212,18 @@ func (c *ClientSideConnection) ResumeSession(ctx context.Context, params ResumeS
 	return resp, err
 }
 
+func (c *ClientSideConnection) UnstableRewindSession(ctx context.Context, params UnstableRewindSessionRequest) (UnstableRewindSessionResponse, error) {
+	resp, err := SendRequest[UnstableRewindSessionResponse](ctx, c.conn, AgentMethodSessionRewind, &params)
+	return resp, err
+}
+
 func (c *ClientSideConnection) SetSessionConfigOption(ctx context.Context, params SetSessionConfigOptionRequest) (SetSessionConfigOptionResponse, error) {
 	resp, err := SendRequest[SetSessionConfigOptionResponse](ctx, c.conn, AgentMethodSessionSetConfigOption, &params)
 	return resp, err
 }
 
-func (c *ClientSideConnection) UnstableSetSessionTitle(ctx context.Context, params UnstableSetSessionTitleRequest) (UnstableSetSessionTitleResponse, error) {
-	resp, err := SendRequest[UnstableSetSessionTitleResponse](ctx, c.conn, AgentMethodSessionSetTitle, &params)
+func (c *ClientSideConnection) SetSessionTitle(ctx context.Context, params SetSessionTitleRequest) (SetSessionTitleResponse, error) {
+	resp, err := SendRequest[SetSessionTitleResponse](ctx, c.conn, AgentMethodSessionSetTitle, &params)
 	return resp, err
 }
 
