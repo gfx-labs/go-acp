@@ -12,6 +12,8 @@ type (
 	Group = jen.Group
 	// File is jen.File.
 	File = jen.File
+	// Statement is jen.Statement.
+	Statement = jen.Statement
 )
 
 // NewFile and the names below are jennifer's constructors.

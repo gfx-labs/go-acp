@@ -26,6 +26,19 @@ func jUnmarshalValidate(typeName string) []Code {
 	}
 }
 
+// jUnmarshalCheck emits var p T; json.Unmarshal; p.Validate for the client.
+// The client talks to agents it does not control, so params that fail
+// Validate are logged at debug and still handled.
+func jUnmarshalCheck(typeName string) []Code {
+	return []Code{
+		Var().Id("p").Id(typeName),
+		If(List(ID("err")).Op(":=").Qual(jsonPkg, "Unmarshal").Call(ID("params"), Op("&").Id("p")), ID("err").Op("!=").Nil()).
+			Block(jInvInvalid()),
+		If(List(ID("err")).Op(":=").Id("p").Dot("Validate").Call(), ID("err").Op("!=").Nil()).
+			Block(ID("c").Dot("conn").Dot("logger").Dot("Debug").Call(Lit("acp: invalid params"), Lit("method"), ID("method"), Lit("err"), ID("err"))),
+	}
+}
+
 // jAgentAssert returns prelude for interface assertions and the receiver name.
 func jAgentAssert(binding ir.MethodBinding, methodName string) ([]Code, string) {
 	switch binding {

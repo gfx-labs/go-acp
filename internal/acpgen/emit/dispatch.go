@@ -156,7 +156,7 @@ func WriteDispatchJen(outDir string, schema *load.Schema, meta *load.Meta) error
 		}
 		body := []Code{}
 		if mi.Notif != "" {
-			body = append(body, jUnmarshalValidate(mi.Notif)...)
+			body = append(body, jUnmarshalCheck(mi.Notif)...)
 			callName := ir.DispatchMethodNameForNotification(k, mi.Notif)
 			pre, recv := jClientAssert(mi.Binding, callName)
 			if pre != nil {
@@ -166,7 +166,7 @@ func WriteDispatchJen(outDir string, schema *load.Schema, meta *load.Meta) error
 		} else if mi.Req != "" {
 			respName := strings.TrimSuffix(mi.Req, "Request") + "Response"
 			nullResp := ir.IsNullResponse(schema.Defs[respName])
-			body = append(body, jUnmarshalValidate(mi.Req)...)
+			body = append(body, jUnmarshalCheck(mi.Req)...)
 			methodName := strings.TrimSuffix(mi.Req, "Request")
 			pre, recv := jClientAssert(mi.Binding, methodName)
 			if pre != nil {

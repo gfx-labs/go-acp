@@ -16,7 +16,7 @@ func (c *ClientSideConnection) handle(ctx context.Context, method string, params
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if err := p.Validate(); err != nil {
-			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
+			c.conn.logger.Debug("acp: invalid params", "method", method, "err", err)
 		}
 		if err := c.client.AuthStatusUpdate(ctx, p); err != nil {
 			return nil, toReqErr(err)
@@ -28,7 +28,7 @@ func (c *ClientSideConnection) handle(ctx context.Context, method string, params
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if err := p.Validate(); err != nil {
-			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
+			c.conn.logger.Debug("acp: invalid params", "method", method, "err", err)
 		}
 		if err := c.client.CompleteElicitation(ctx, p); err != nil {
 			return nil, toReqErr(err)
@@ -40,7 +40,7 @@ func (c *ClientSideConnection) handle(ctx context.Context, method string, params
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if err := p.Validate(); err != nil {
-			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
+			c.conn.logger.Debug("acp: invalid params", "method", method, "err", err)
 		}
 		resp, err := c.client.CreateElicitation(ctx, p)
 		if err != nil {
@@ -53,7 +53,7 @@ func (c *ClientSideConnection) handle(ctx context.Context, method string, params
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if err := p.Validate(); err != nil {
-			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
+			c.conn.logger.Debug("acp: invalid params", "method", method, "err", err)
 		}
 		resp, err := c.client.ReadTextFile(ctx, p)
 		if err != nil {
@@ -66,7 +66,7 @@ func (c *ClientSideConnection) handle(ctx context.Context, method string, params
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if err := p.Validate(); err != nil {
-			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
+			c.conn.logger.Debug("acp: invalid params", "method", method, "err", err)
 		}
 		resp, err := c.client.WriteTextFile(ctx, p)
 		if err != nil {
@@ -79,7 +79,7 @@ func (c *ClientSideConnection) handle(ctx context.Context, method string, params
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if err := p.Validate(); err != nil {
-			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
+			c.conn.logger.Debug("acp: invalid params", "method", method, "err", err)
 		}
 		exp, ok := c.client.(ClientUnstableMessageMcp)
 		if !ok {
@@ -96,7 +96,7 @@ func (c *ClientSideConnection) handle(ctx context.Context, method string, params
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if err := p.Validate(); err != nil {
-			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
+			c.conn.logger.Debug("acp: invalid params", "method", method, "err", err)
 		}
 		exp, ok := c.client.(ClientUnstableQuotaStatusUpdate)
 		if !ok {
@@ -112,7 +112,7 @@ func (c *ClientSideConnection) handle(ctx context.Context, method string, params
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if err := p.Validate(); err != nil {
-			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
+			c.conn.logger.Debug("acp: invalid params", "method", method, "err", err)
 		}
 		resp, err := c.client.RequestPermission(ctx, p)
 		if err != nil {
@@ -125,7 +125,7 @@ func (c *ClientSideConnection) handle(ctx context.Context, method string, params
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if err := p.Validate(); err != nil {
-			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
+			c.conn.logger.Debug("acp: invalid params", "method", method, "err", err)
 		}
 		if err := c.client.SessionUpdate(ctx, p); err != nil {
 			return nil, toReqErr(err)
@@ -137,7 +137,7 @@ func (c *ClientSideConnection) handle(ctx context.Context, method string, params
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if err := p.Validate(); err != nil {
-			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
+			c.conn.logger.Debug("acp: invalid params", "method", method, "err", err)
 		}
 		resp, err := c.client.CreateTerminal(ctx, p)
 		if err != nil {
@@ -150,7 +150,7 @@ func (c *ClientSideConnection) handle(ctx context.Context, method string, params
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if err := p.Validate(); err != nil {
-			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
+			c.conn.logger.Debug("acp: invalid params", "method", method, "err", err)
 		}
 		resp, err := c.client.KillTerminal(ctx, p)
 		if err != nil {
@@ -163,7 +163,7 @@ func (c *ClientSideConnection) handle(ctx context.Context, method string, params
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if err := p.Validate(); err != nil {
-			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
+			c.conn.logger.Debug("acp: invalid params", "method", method, "err", err)
 		}
 		resp, err := c.client.TerminalOutput(ctx, p)
 		if err != nil {
@@ -176,7 +176,7 @@ func (c *ClientSideConnection) handle(ctx context.Context, method string, params
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if err := p.Validate(); err != nil {
-			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
+			c.conn.logger.Debug("acp: invalid params", "method", method, "err", err)
 		}
 		resp, err := c.client.ReleaseTerminal(ctx, p)
 		if err != nil {
@@ -189,7 +189,7 @@ func (c *ClientSideConnection) handle(ctx context.Context, method string, params
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if err := p.Validate(); err != nil {
-			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
+			c.conn.logger.Debug("acp: invalid params", "method", method, "err", err)
 		}
 		resp, err := c.client.WaitForTerminalExit(ctx, p)
 		if err != nil {

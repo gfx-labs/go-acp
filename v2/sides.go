@@ -22,9 +22,9 @@ type AgentSideConnection struct {
 // against the session's prompts with Arrival. The one exception is
 // initialize: it is handled in order, so it has finished before the agent
 // sees any later message, including one the client sent without waiting.
-func NewAgentSideConnection(agent Agent, w io.Writer, r io.Reader, logger *slog.Logger) *AgentSideConnection {
+func NewAgentSideConnection(agent Agent, w io.Writer, r io.Reader, logger *slog.Logger, opts ...ConnectionOption) *AgentSideConnection {
 	a := &AgentSideConnection{agent: agent}
-	a.conn = NewConnection(a.handle, w, r, logger)
+	a.conn = NewConnection(a.handle, w, r, logger, opts...)
 	a.conn.inOrder = func(method string) bool { return method == AgentMethodInitialize }
 	return a
 }
@@ -47,9 +47,9 @@ type ClientSideConnection struct {
 // NewClientSideConnection returns the client's end of a connection that
 // writes to w and reads from r once Serve is called. A nil logger discards
 // log records.
-func NewClientSideConnection(client Client, w io.Writer, r io.Reader, logger *slog.Logger) *ClientSideConnection {
+func NewClientSideConnection(client Client, w io.Writer, r io.Reader, logger *slog.Logger, opts ...ConnectionOption) *ClientSideConnection {
 	c := &ClientSideConnection{client: client}
-	c.conn = NewConnection(c.handle, w, r, logger)
+	c.conn = NewConnection(c.handle, w, r, logger, opts...)
 	return c
 }
 

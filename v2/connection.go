@@ -24,6 +24,10 @@ const methodCancelRequest = "$/cancel_request"
 // ErrClosed is returned by calls on a connection whose reader has ended.
 var ErrClosed = errors.New("acp: connection closed")
 
+// ErrMessageTooLarge is returned by Serve when the peer sends a message
+// longer than the limit set with WithMaxMessageSize.
+var ErrMessageTooLarge = errors.New("acp: message too large")
+
 // ErrWaitInOrder is returned when a request is sent with the context of a
 // handler that runs in order: a notification handler, or the agent's
 // initialize handler. Those run on the goroutine that runs Serve, which is
@@ -118,6 +122,9 @@ type Connection struct {
 	inOrder func(method string) bool
 	logger  *slog.Logger
 	r       io.Reader
+	// maxMessageSize is the longest message read, in bytes. Zero means no
+	// limit.
+	maxMessageSize int
 
 	writeMu sync.Mutex
 	w       io.Writer
@@ -136,13 +143,25 @@ type Connection struct {
 	handlers sync.WaitGroup
 }
 
+// ConnectionOption configures a Connection, an AgentSideConnection or a
+// ClientSideConnection.
+type ConnectionOption func(*Connection)
+
+// WithMaxMessageSize limits each inbound message to n bytes, not counting
+// the newline. A longer message ends Serve with ErrMessageTooLarge: the
+// connection cannot answer a request whose id it has not read, so it stops
+// rather than leave the peer waiting. n < 1 means no limit, the default.
+func WithMaxMessageSize(n int) ConnectionOption {
+	return func(c *Connection) { c.maxMessageSize = max(n, 0) }
+}
+
 // NewConnection returns a connection that writes to w and reads from r once
 // Serve is called. A nil logger discards log records.
-func NewConnection(handler MethodHandler, w io.Writer, r io.Reader, logger *slog.Logger) *Connection {
+func NewConnection(handler MethodHandler, w io.Writer, r io.Reader, logger *slog.Logger, opts ...ConnectionOption) *Connection {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
-	return &Connection{
+	c := &Connection{
 		handler:  handler,
 		logger:   logger,
 		r:        r,
@@ -151,6 +170,10 @@ func NewConnection(handler MethodHandler, w io.Writer, r io.Reader, logger *slog
 		inflight: map[string]context.CancelFunc{},
 		done:     make(chan struct{}),
 	}
+	for _, opt := range opts {
+		opt(c)
+	}
+	return c
 }
 
 // Done is closed when Serve has stopped reading.
@@ -167,8 +190,9 @@ func (c *Connection) Done() <-chan struct{} { return c.done }
 // goroutine, until the reader returns. Standard input cannot be interrupted,
 // so a process that stops this way exits. Close any other reader.
 //
-// A message is read whole, whatever its length. Prompts carry files and
-// images inline, and the protocol sets no limit.
+// A message is read whole, whatever its length, unless WithMaxMessageSize
+// set a limit. Prompts carry files and images inline, and the protocol sets
+// no limit.
 func (c *Connection) Serve(ctx context.Context) error {
 	if c.served.Swap(true) {
 		return errors.New("acp: Serve called twice")
@@ -213,7 +237,7 @@ func (c *Connection) Serve(ctx context.Context) error {
 func (c *Connection) read(lines chan<- *bytebufferpool.ByteBuffer) error {
 	br := bufio.NewReader(c.r)
 	for {
-		line, err := readLine(br)
+		line, err := readLine(br, c.maxMessageSize)
 		if err != nil {
 			partial := len(bytes.TrimSpace(line.B)) > 0
 			bytebufferpool.Put(line)
@@ -245,11 +269,17 @@ func (c *Connection) dispatchLine(ctx context.Context, line *bytebufferpool.Byte
 	c.dispatch(ctx, bytes.TrimSpace(line.B))
 }
 
-func readLine(br *bufio.Reader) (*bytebufferpool.ByteBuffer, error) {
+// readLine reads up to and including the next newline. A line longer than
+// limit bytes, not counting its line ending, fails with ErrMessageTooLarge
+// as soon as the excess is read. A limit of zero means no limit.
+func readLine(br *bufio.Reader, limit int) (*bytebufferpool.ByteBuffer, error) {
 	line := bytebufferpool.Get()
 	for {
 		part, err := br.ReadSlice('\n')
 		line.B = append(line.B, part...)
+		if limit > 0 && len(bytes.TrimRight(line.B, "\r\n")) > limit {
+			return line, fmt.Errorf("%w: over %d bytes", ErrMessageTooLarge, limit)
+		}
 		if !errors.Is(err, bufio.ErrBufferFull) {
 			return line, err
 		}

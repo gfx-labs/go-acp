@@ -31,6 +31,10 @@ type AgentAuthCapabilities struct {
 	Status *AuthStatusCapabilities `json:"status,omitzero"`
 }
 
+func (v *AgentAuthCapabilities) Validate() error {
+	return nil
+}
+
 // Capabilities supported by the agent.
 //
 // Advertised during initialization to inform the client about
@@ -126,6 +130,10 @@ func (v *AgentCapabilities) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	return nil
 }
 
+func (v *AgentCapabilities) Validate() error {
+	return nil
+}
+
 // A JSON-RPC notification object.
 type AgentNotification struct {
 	// The notification method name.
@@ -149,6 +157,9 @@ type AgentRequest struct {
 }
 
 func (v *AgentRequest) Validate() error {
+	if err := v.Id.Validate(); err != nil {
+		return fmt.Errorf("id: %w", err)
+	}
 	return nil
 }
 
@@ -161,12 +172,29 @@ type AgentResult struct {
 	Result any `json:"result"`
 }
 
+func (v *AgentResult) Validate() error {
+	if err := v.Id.Validate(); err != nil {
+		return fmt.Errorf("id: %w", err)
+	}
+	return nil
+}
+
 // A failed JSON-RPC response.
 type AgentError struct {
 	// Method-specific error data.
 	Error Error `json:"error"`
 	// The id of the request this response answers.
 	Id RequestId `json:"id"`
+}
+
+func (v *AgentError) Validate() error {
+	if err := v.Error.Validate(); err != nil {
+		return fmt.Errorf("error: %w", err)
+	}
+	if err := v.Id.Validate(); err != nil {
+		return fmt.Errorf("id: %w", err)
+	}
+	return nil
 }
 
 type AgentResponse struct {
@@ -229,6 +257,30 @@ func (u AgentResponse) MarshalJSONTo(enc *jsontext.Encoder) error {
 	return errors.New("AgentResponse: no variant is set")
 }
 
+func (u *AgentResponse) Validate() error {
+	var count int
+	if u.Result != nil {
+		count++
+	}
+	if u.Error != nil {
+		count++
+	}
+	if count == 0 {
+		return errors.New("AgentResponse has no variant set")
+	}
+	if u.Result != nil {
+		if err := u.Result.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Error != nil {
+		if err := u.Error.Validate(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Optional annotations for the client. The client can use annotations to inform how objects are used or displayed
 type Annotations struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -245,6 +297,10 @@ type Annotations struct {
 	Priority *float64 `json:"priority,omitzero"`
 }
 
+func (v *Annotations) Validate() error {
+	return nil
+}
+
 // Audio provided to or from an LLM.
 type AudioContent struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -259,6 +315,10 @@ type AudioContent struct {
 	Data string `json:"data"`
 	// MIME type describing the encoded media payload.
 	MimeType string `json:"mimeType"`
+}
+
+func (v *AudioContent) Validate() error {
+	return nil
 }
 
 // An account or credential the Agent has configured, such as a signed-in user
@@ -305,6 +365,10 @@ type AuthAccount struct {
 	Organization *string `json:"organization,omitzero"`
 }
 
+func (v *AuthAccount) Validate() error {
+	return nil
+}
+
 // Authentication capabilities supported by the client.
 //
 // Advertised during initialization to inform the agent which authentication
@@ -333,6 +397,10 @@ func (v AuthCapabilities) MarshalJSONTo(enc *jsontext.Encoder) error {
 	return json.MarshalEncode(enc, &a)
 }
 
+func (v *AuthCapabilities) Validate() error {
+	return nil
+}
+
 // Describes an available authentication method.
 //
 // The 'type' field acts as the discriminator in the serialized JSON form.
@@ -358,6 +426,13 @@ type AuthMethodTerminalInline struct {
 	// Human-readable name of the authentication method.
 	Name string `json:"name"`
 	Type string `json:"type"`
+}
+
+func (v *AuthMethodTerminalInline) Validate() error {
+	if v.Id == "" {
+		return errors.New("id is required")
+	}
+	return nil
 }
 
 type AuthMethod struct {
@@ -437,6 +512,30 @@ func (u AuthMethod) MarshalJSONTo(enc *jsontext.Encoder) error {
 	return errors.New("AuthMethod: no variant is set")
 }
 
+func (u *AuthMethod) Validate() error {
+	var count int
+	if u.Terminal != nil {
+		count++
+	}
+	if u.Agent != nil {
+		count++
+	}
+	if count == 0 {
+		return errors.New("AuthMethod has no variant set")
+	}
+	if u.Terminal != nil {
+		if err := u.Terminal.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Agent != nil {
+		if err := u.Agent.Validate(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Agent handles authentication itself through 'authenticate'.
 //
 // This is the default authentication method type.
@@ -453,6 +552,13 @@ type AuthMethodAgent struct {
 	Id AuthMethodId `json:"id"`
 	// Human-readable name of the authentication method.
 	Name string `json:"name"`
+}
+
+func (v *AuthMethodAgent) Validate() error {
+	if v.Id == "" {
+		return errors.New("id is required")
+	}
+	return nil
 }
 
 // Typed identifier used for auth method values on the wire.
@@ -485,6 +591,13 @@ type AuthMethodTerminal struct {
 	Name string `json:"name"`
 }
 
+func (v *AuthMethodTerminal) Validate() error {
+	if v.Id == "" {
+		return errors.New("id is required")
+	}
+	return nil
+}
+
 // The Agent's authentication state.
 //
 // It says whether the user needs to sign in before the Agent can start a session.
@@ -512,6 +625,10 @@ type AuthStatusCapabilities struct {
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
 	Meta map[string]any `json:"_meta,omitempty"`
+}
+
+func (v *AuthStatusCapabilities) Validate() error {
+	return nil
 }
 
 // Request parameters for the 'auth/status' method.
@@ -564,6 +681,9 @@ type AuthStatusResponse struct {
 }
 
 func (v *AuthStatusResponse) Validate() error {
+	if v.State == "" {
+		return errors.New("state is required")
+	}
 	return nil
 }
 
@@ -599,6 +719,9 @@ type AuthStatusUpdateNotification struct {
 }
 
 func (v *AuthStatusUpdateNotification) Validate() error {
+	if v.State == "" {
+		return errors.New("state is required")
+	}
 	return nil
 }
 
@@ -618,6 +741,9 @@ type AuthenticateRequest struct {
 }
 
 func (v *AuthenticateRequest) Validate() error {
+	if v.MethodId == "" {
+		return errors.New("methodId is required")
+	}
 	return nil
 }
 
@@ -649,6 +775,10 @@ type AvailableCommand struct {
 	Input *AvailableCommandInput `json:"input,omitzero"`
 	// Command name (e.g., 'create_plan', 'research_codebase').
 	Name string `json:"name"`
+}
+
+func (v *AvailableCommand) Validate() error {
+	return nil
 }
 
 // The input specification for a command.
@@ -691,6 +821,22 @@ func (u AvailableCommandInput) MarshalJSONTo(enc *jsontext.Encoder) error {
 	return errors.New("AvailableCommandInput: no variant is set")
 }
 
+func (u *AvailableCommandInput) Validate() error {
+	var count int
+	if u.Unstructured != nil {
+		count++
+	}
+	if count == 0 {
+		return errors.New("AvailableCommandInput has no variant set")
+	}
+	if u.Unstructured != nil {
+		if err := u.Unstructured.Validate(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Available commands are ready or have changed
 type AvailableCommandsUpdate struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -701,6 +847,13 @@ type AvailableCommandsUpdate struct {
 	Meta map[string]any `json:"_meta,omitempty"`
 	// Commands the agent can execute
 	AvailableCommands []AvailableCommand `json:"availableCommands"`
+}
+
+func (v *AvailableCommandsUpdate) Validate() error {
+	if v.AvailableCommands == nil {
+		return errors.New("availableCommands is required")
+	}
+	return nil
 }
 
 // Binary resource contents.
@@ -719,6 +872,10 @@ type BlobResourceContents struct {
 	Uri string `json:"uri"`
 }
 
+func (v *BlobResourceContents) Validate() error {
+	return nil
+}
+
 // Capabilities for boolean session configuration options.
 //
 // Supplying '{}' means the client supports boolean session configuration options.
@@ -729,6 +886,10 @@ type BooleanConfigOptionCapabilities struct {
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
 	Meta map[string]any `json:"_meta,omitempty"`
+}
+
+func (v *BooleanConfigOptionCapabilities) Validate() error {
+	return nil
 }
 
 // Schema for boolean properties in an elicitation form.
@@ -755,6 +916,10 @@ type BooleanPropertySchema struct {
 	Title *string `json:"title,omitzero"`
 }
 
+func (v *BooleanPropertySchema) Validate() error {
+	return nil
+}
+
 // Notification to cancel ongoing operations for a session.
 //
 // See protocol docs: [Cancellation](https://agentclientprotocol.com/protocol/v1/draft/prompt-turn#cancellation)
@@ -770,6 +935,9 @@ type CancelNotification struct {
 }
 
 func (v *CancelNotification) Validate() error {
+	if v.SessionId == "" {
+		return errors.New("sessionId is required")
+	}
 	return nil
 }
 
@@ -788,6 +956,9 @@ type CancelRequestNotification struct {
 }
 
 func (v *CancelRequestNotification) Validate() error {
+	if err := v.RequestId.Validate(); err != nil {
+		return fmt.Errorf("requestId: %w", err)
+	}
 	return nil
 }
 
@@ -877,6 +1048,10 @@ func (v *ClientCapabilities) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	return nil
 }
 
+func (v *ClientCapabilities) Validate() error {
+	return nil
+}
+
 // A JSON-RPC notification object.
 type ClientNotification struct {
 	// The notification method name.
@@ -900,6 +1075,9 @@ type ClientRequest struct {
 }
 
 func (v *ClientRequest) Validate() error {
+	if err := v.Id.Validate(); err != nil {
+		return fmt.Errorf("id: %w", err)
+	}
 	return nil
 }
 
@@ -912,12 +1090,29 @@ type ClientResult struct {
 	Result any `json:"result"`
 }
 
+func (v *ClientResult) Validate() error {
+	if err := v.Id.Validate(); err != nil {
+		return fmt.Errorf("id: %w", err)
+	}
+	return nil
+}
+
 // A failed JSON-RPC response.
 type ClientError struct {
 	// Method-specific error data.
 	Error Error `json:"error"`
 	// The id of the request this response answers.
 	Id RequestId `json:"id"`
+}
+
+func (v *ClientError) Validate() error {
+	if err := v.Error.Validate(); err != nil {
+		return fmt.Errorf("error: %w", err)
+	}
+	if err := v.Id.Validate(); err != nil {
+		return fmt.Errorf("id: %w", err)
+	}
+	return nil
 }
 
 type ClientResponse struct {
@@ -980,6 +1175,30 @@ func (u ClientResponse) MarshalJSONTo(enc *jsontext.Encoder) error {
 	return errors.New("ClientResponse: no variant is set")
 }
 
+func (u *ClientResponse) Validate() error {
+	var count int
+	if u.Result != nil {
+		count++
+	}
+	if u.Error != nil {
+		count++
+	}
+	if count == 0 {
+		return errors.New("ClientResponse has no variant set")
+	}
+	if u.Result != nil {
+		if err := u.Result.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Error != nil {
+		if err := u.Error.Validate(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Session-related capabilities supported by the client.
 type ClientSessionCapabilities struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -1031,6 +1250,10 @@ type ClientSessionCapabilities struct {
 	TokenUsage *TokenUsageCapabilities `json:"tokenUsage,omitzero"`
 }
 
+func (v *ClientSessionCapabilities) Validate() error {
+	return nil
+}
+
 // Request parameters for closing an active session.
 //
 // If supported, the agent **must** cancel any ongoing work related to the session
@@ -1050,6 +1273,9 @@ type CloseSessionRequest struct {
 }
 
 func (v *CloseSessionRequest) Validate() error {
+	if v.SessionId == "" {
+		return errors.New("sessionId is required")
+	}
 	return nil
 }
 
@@ -1069,6 +1295,10 @@ func (v *CloseSessionResponse) Validate() error {
 
 // Client support for ID-addressed context compaction updates.
 type CompactionCapabilities struct{}
+
+func (v *CompactionCapabilities) Validate() error {
+	return nil
+}
 
 // Unique identifier for a context compaction within a session.
 type CompactionId string
@@ -1096,6 +1326,16 @@ type CompactionSummaryChunk struct {
 	Content ContentBlock `json:"content"`
 }
 
+func (v *CompactionSummaryChunk) Validate() error {
+	if v.CompactionId == "" {
+		return errors.New("compactionId is required")
+	}
+	if err := v.Content.Validate(); err != nil {
+		return fmt.Errorf("content: %w", err)
+	}
+	return nil
+}
+
 // A context compaction upsert. The first notification fixes the compaction's
 // timeline position. Later updates with the same ID patch that entity in place.
 // Agents MUST only send this update when the Client advertised
@@ -1117,6 +1357,16 @@ type CompactionUpdate struct {
 	Summary Patch[[]ContentBlock] `json:"summary,omitzero"`
 }
 
+func (v *CompactionUpdate) Validate() error {
+	if v.CompactionId == "" {
+		return errors.New("compactionId is required")
+	}
+	if v.Status == "" {
+		return errors.New("status is required")
+	}
+	return nil
+}
+
 // Notification sent by the agent when a URL-based elicitation is complete.
 type CompleteElicitationNotification struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -1132,6 +1382,9 @@ type CompleteElicitationNotification struct {
 }
 
 func (v *CompleteElicitationNotification) Validate() error {
+	if v.ElicitationId == "" {
+		return errors.New("elicitationId is required")
+	}
 	return nil
 }
 
@@ -1147,6 +1400,13 @@ type ConfigOptionUpdate struct {
 	ConfigOptions []SessionConfigOption `json:"configOptions"`
 }
 
+func (v *ConfigOptionUpdate) Validate() error {
+	if v.ConfigOptions == nil {
+		return errors.New("configOptions is required")
+	}
+	return nil
+}
+
 // Standard content block (text, images, resources).
 type Content struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -1157,6 +1417,13 @@ type Content struct {
 	Meta map[string]any `json:"_meta,omitempty"`
 	// The actual content block.
 	Content ContentBlock `json:"content"`
+}
+
+func (v *Content) Validate() error {
+	if err := v.Content.Validate(); err != nil {
+		return fmt.Errorf("content: %w", err)
+	}
+	return nil
 }
 
 // Content blocks represent displayable information in the Agent Client Protocol.
@@ -1188,6 +1455,10 @@ type ContentBlockText struct {
 	Type string `json:"type"`
 }
 
+func (v *ContentBlockText) Validate() error {
+	return nil
+}
+
 // Images for visual context or analysis.
 //
 // Requires the 'image' prompt capability when included in prompts.
@@ -1209,6 +1480,10 @@ type ContentBlockImage struct {
 	Uri *string `json:"uri,omitzero"`
 }
 
+func (v *ContentBlockImage) Validate() error {
+	return nil
+}
+
 // Audio data for transcription or analysis.
 //
 // Requires the 'audio' prompt capability when included in prompts.
@@ -1226,6 +1501,10 @@ type ContentBlockAudio struct {
 	// MIME type describing the encoded media payload.
 	MimeType string `json:"mimeType"`
 	Type     string `json:"type"`
+}
+
+func (v *ContentBlockAudio) Validate() error {
+	return nil
 }
 
 // References to resources that the agent can access.
@@ -1255,6 +1534,10 @@ type ContentBlockResourceLink struct {
 	Uri string `json:"uri"`
 }
 
+func (v *ContentBlockResourceLink) Validate() error {
+	return nil
+}
+
 // Complete resource contents embedded directly in the message.
 //
 // Preferred for including context as it avoids extra round-trips.
@@ -1272,6 +1555,13 @@ type ContentBlockResource struct {
 	// Embedded resource payload, either text or binary data.
 	Resource EmbeddedResourceResource `json:"resource"`
 	Type     string                   `json:"type"`
+}
+
+func (v *ContentBlockResource) Validate() error {
+	if err := v.Resource.Validate(); err != nil {
+		return fmt.Errorf("resource: %w", err)
+	}
+	return nil
 }
 
 type ContentBlock struct {
@@ -1486,6 +1776,31 @@ func (u *ContentBlock) Validate() error {
 	if count != 1 {
 		return errors.New("ContentBlock must have exactly one variant set")
 	}
+	if u.Text != nil {
+		if err := u.Text.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Image != nil {
+		if err := u.Image.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Audio != nil {
+		if err := u.Audio.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.ResourceLink != nil {
+		if err := u.ResourceLink.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Resource != nil {
+		if err := u.Resource.Validate(); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -1506,6 +1821,13 @@ type ContentChunk struct {
 	MessageId *MessageId `json:"messageId,omitzero"`
 }
 
+func (v *ContentChunk) Validate() error {
+	if err := v.Content.Validate(); err != nil {
+		return fmt.Errorf("content: %w", err)
+	}
+	return nil
+}
+
 // Cost information for a session.
 type Cost struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -1519,6 +1841,10 @@ type Cost struct {
 	// Unit of 'amount': an ISO 4217 currency code (e.g., "USD", "EUR") for money, or another
 	// unit such as "credits".
 	Currency string `json:"currency"`
+}
+
+func (v *Cost) Validate() error {
+	return nil
 }
 
 // Request from the agent to elicit structured user input.
@@ -1552,6 +1878,18 @@ type CreateElicitationForm struct {
 	ToolCallId *ToolCallId `json:"toolCallId,omitzero"`
 }
 
+func (v *CreateElicitationForm) Validate() error {
+	if v.RequestId != nil {
+		if err := v.RequestId.Validate(); err != nil {
+			return fmt.Errorf("requestId: %w", err)
+		}
+	}
+	if err := v.RequestedSchema.Validate(); err != nil {
+		return fmt.Errorf("requestedSchema: %w", err)
+	}
+	return nil
+}
+
 // URL-based elicitation where the client directs the user to a URL.
 type CreateElicitationUrl struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -1578,6 +1916,18 @@ type CreateElicitationUrl struct {
 	ToolCallId *ToolCallId `json:"toolCallId,omitzero"`
 	// The URL to direct the user to.
 	Url string `json:"url"`
+}
+
+func (v *CreateElicitationUrl) Validate() error {
+	if v.ElicitationId == "" {
+		return errors.New("elicitationId is required")
+	}
+	if v.RequestId != nil {
+		if err := v.RequestId.Validate(); err != nil {
+			return fmt.Errorf("requestId: %w", err)
+		}
+	}
+	return nil
 }
 
 // Custom or future elicitation mode.
@@ -1615,6 +1965,15 @@ type CreateElicitationOther struct {
 	// Optional. Omitted and 'null' are equivalent and mean the elicitation is scoped to the
 	// session without a specific tool call.
 	ToolCallId *ToolCallId `json:"toolCallId,omitzero"`
+}
+
+func (v *CreateElicitationOther) Validate() error {
+	if v.RequestId != nil {
+		if err := v.RequestId.Validate(); err != nil {
+			return fmt.Errorf("requestId: %w", err)
+		}
+	}
+	return nil
 }
 
 type CreateElicitationRequest struct {
@@ -1728,7 +2087,35 @@ func (u CreateElicitationRequest) MarshalJSONTo(enc *jsontext.Encoder) error {
 	return errors.New("CreateElicitationRequest: no variant is set")
 }
 
-func (v *CreateElicitationRequest) Validate() error {
+func (u *CreateElicitationRequest) Validate() error {
+	var count int
+	if u.Form != nil {
+		count++
+	}
+	if u.Url != nil {
+		count++
+	}
+	if u.Other != nil {
+		count++
+	}
+	if count == 0 {
+		return errors.New("CreateElicitationRequest has no variant set")
+	}
+	if u.Form != nil {
+		if err := u.Form.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Url != nil {
+		if err := u.Url.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Other != nil {
+		if err := u.Other.Validate(); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -1748,6 +2135,10 @@ type CreateElicitationAccept struct {
 	Content map[string]any `json:"content,omitempty"`
 }
 
+func (v *CreateElicitationAccept) Validate() error {
+	return nil
+}
+
 // The user declined the elicitation.
 type CreateElicitationDecline struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -1761,6 +2152,10 @@ type CreateElicitationDecline struct {
 	Action string         `json:"action"`
 }
 
+func (v *CreateElicitationDecline) Validate() error {
+	return nil
+}
+
 // The elicitation was cancelled.
 type CreateElicitationCancel struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -1772,6 +2167,10 @@ type CreateElicitationCancel struct {
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
 	Meta   map[string]any `json:"_meta,omitempty"`
 	Action string         `json:"action"`
+}
+
+func (v *CreateElicitationCancel) Validate() error {
+	return nil
 }
 
 // Custom or future elicitation action.
@@ -1798,6 +2197,10 @@ type CreateElicitationResponseOther struct {
 	// extensions. Unknown values that do not begin with '_' are reserved for
 	// future ACP variants.
 	Action string `json:"action"`
+}
+
+func (v *CreateElicitationResponseOther) Validate() error {
+	return nil
 }
 
 type CreateElicitationResponse struct {
@@ -1940,7 +2343,43 @@ func (u CreateElicitationResponse) MarshalJSONTo(enc *jsontext.Encoder) error {
 	return errors.New("CreateElicitationResponse: no variant is set")
 }
 
-func (v *CreateElicitationResponse) Validate() error {
+func (u *CreateElicitationResponse) Validate() error {
+	var count int
+	if u.Accept != nil {
+		count++
+	}
+	if u.Decline != nil {
+		count++
+	}
+	if u.Cancel != nil {
+		count++
+	}
+	if u.Other != nil {
+		count++
+	}
+	if count == 0 {
+		return errors.New("CreateElicitationResponse has no variant set")
+	}
+	if u.Accept != nil {
+		if err := u.Accept.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Decline != nil {
+		if err := u.Decline.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Cancel != nil {
+		if err := u.Cancel.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Other != nil {
+		if err := u.Other.Validate(); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -1974,6 +2413,14 @@ type CreateTerminalRequest struct {
 }
 
 func (v *CreateTerminalRequest) Validate() error {
+	for i := range v.Env {
+		if err := v.Env[i].Validate(); err != nil {
+			return fmt.Errorf("env[%d]: %w", i, err)
+		}
+	}
+	if v.SessionId == "" {
+		return errors.New("sessionId is required")
+	}
 	return nil
 }
 
@@ -1990,6 +2437,9 @@ type CreateTerminalResponse struct {
 }
 
 func (v *CreateTerminalResponse) Validate() error {
+	if v.TerminalId == "" {
+		return errors.New("terminalId is required")
+	}
 	return nil
 }
 
@@ -2055,6 +2505,10 @@ type CumulativeUsage struct {
 	TotalTokens int `json:"totalTokens"`
 }
 
+func (v *CumulativeUsage) Validate() error {
+	return nil
+}
+
 // The current mode of the session has changed
 //
 // See protocol docs: [Session Modes](https://agentclientprotocol.com/protocol/v1/draft/session-modes)
@@ -2067,6 +2521,13 @@ type CurrentModeUpdate struct {
 	Meta map[string]any `json:"_meta,omitempty"`
 	// The ID of the current mode
 	CurrentModeId SessionModeId `json:"currentModeId"`
+}
+
+func (v *CurrentModeUpdate) Validate() error {
+	if v.CurrentModeId == "" {
+		return errors.New("currentModeId is required")
+	}
+	return nil
 }
 
 // **UNSTABLE**
@@ -2095,6 +2556,16 @@ type CursorAnchorUserMessage struct {
 	Type     string               `json:"type"`
 }
 
+func (v *CursorAnchorUserMessage) Validate() error {
+	if v.MessageId == "" {
+		return errors.New("messageId is required")
+	}
+	if v.Position == "" {
+		return errors.New("position is required")
+	}
+	return nil
+}
+
 // The cursor is next to an agent message.
 type CursorAnchorAgentMessage struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -2108,6 +2579,16 @@ type CursorAnchorAgentMessage struct {
 	// On which side of the message the cursor is.
 	Position CursorAnchorPosition `json:"position"`
 	Type     string               `json:"type"`
+}
+
+func (v *CursorAnchorAgentMessage) Validate() error {
+	if v.MessageId == "" {
+		return errors.New("messageId is required")
+	}
+	if v.Position == "" {
+		return errors.New("position is required")
+	}
+	return nil
 }
 
 // The cursor is next to an agent thought.
@@ -2125,6 +2606,16 @@ type CursorAnchorAgentThought struct {
 	Type     string               `json:"type"`
 }
 
+func (v *CursorAnchorAgentThought) Validate() error {
+	if v.MessageId == "" {
+		return errors.New("messageId is required")
+	}
+	if v.Position == "" {
+		return errors.New("position is required")
+	}
+	return nil
+}
+
 // The cursor is next to a session-directed message.
 type CursorAnchorSessionMessage struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -2138,6 +2629,16 @@ type CursorAnchorSessionMessage struct {
 	// On which side of the message the cursor is.
 	Position CursorAnchorPosition `json:"position"`
 	Type     string               `json:"type"`
+}
+
+func (v *CursorAnchorSessionMessage) Validate() error {
+	if v.MessageId == "" {
+		return errors.New("messageId is required")
+	}
+	if v.Position == "" {
+		return errors.New("position is required")
+	}
+	return nil
 }
 
 // The cursor is next to a tool call.
@@ -2155,6 +2656,16 @@ type CursorAnchorToolCall struct {
 	Type       string     `json:"type"`
 }
 
+func (v *CursorAnchorToolCall) Validate() error {
+	if v.Position == "" {
+		return errors.New("position is required")
+	}
+	if v.ToolCallId == "" {
+		return errors.New("toolCallId is required")
+	}
+	return nil
+}
+
 // The cursor is next to a compaction.
 type CursorAnchorCompaction struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -2168,6 +2679,16 @@ type CursorAnchorCompaction struct {
 	// On which side of the compaction the cursor is.
 	Position CursorAnchorPosition `json:"position"`
 	Type     string               `json:"type"`
+}
+
+func (v *CursorAnchorCompaction) Validate() error {
+	if v.CompactionId == "" {
+		return errors.New("compactionId is required")
+	}
+	if v.Position == "" {
+		return errors.New("position is required")
+	}
+	return nil
 }
 
 // Custom or future anchor type.
@@ -2185,6 +2706,10 @@ type CursorAnchorOther struct {
 	// extensions. Unknown values that do not begin with '_' are reserved for
 	// future ACP variants.
 	Type string `json:"type"`
+}
+
+func (v *CursorAnchorOther) Validate() error {
+	return nil
 }
 
 type CursorAnchor struct {
@@ -2413,6 +2938,70 @@ func (u CursorAnchor) MarshalJSONTo(enc *jsontext.Encoder) error {
 	return errors.New("CursorAnchor: no variant is set")
 }
 
+func (u *CursorAnchor) Validate() error {
+	var count int
+	if u.UserMessage != nil {
+		count++
+	}
+	if u.AgentMessage != nil {
+		count++
+	}
+	if u.AgentThought != nil {
+		count++
+	}
+	if u.SessionMessage != nil {
+		count++
+	}
+	if u.ToolCall != nil {
+		count++
+	}
+	if u.Compaction != nil {
+		count++
+	}
+	if u.Other != nil {
+		count++
+	}
+	if count == 0 {
+		return errors.New("CursorAnchor has no variant set")
+	}
+	if u.UserMessage != nil {
+		if err := u.UserMessage.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.AgentMessage != nil {
+		if err := u.AgentMessage.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.AgentThought != nil {
+		if err := u.AgentThought.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.SessionMessage != nil {
+		if err := u.SessionMessage.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.ToolCall != nil {
+		if err := u.ToolCall.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Compaction != nil {
+		if err := u.Compaction.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Other != nil {
+		if err := u.Other.Validate(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // **UNSTABLE**
 //
 // This capability is not part of the spec yet, and may be removed or changed at any point.
@@ -2446,6 +3035,10 @@ type CursorCapabilities struct {
 	Fork *CursorForkCapabilities `json:"fork,omitzero"`
 }
 
+func (v *CursorCapabilities) Validate() error {
+	return nil
+}
+
 // **UNSTABLE**
 //
 // This capability is not part of the spec yet, and may be removed or changed at any point.
@@ -2464,6 +3057,16 @@ type CursorCompactionAnchor struct {
 	Position CursorAnchorPosition `json:"position"`
 }
 
+func (v *CursorCompactionAnchor) Validate() error {
+	if v.CompactionId == "" {
+		return errors.New("compactionId is required")
+	}
+	if v.Position == "" {
+		return errors.New("position is required")
+	}
+	return nil
+}
+
 // **UNSTABLE**
 //
 // This capability is not part of the spec yet, and may be removed or changed at any point.
@@ -2478,6 +3081,10 @@ type CursorForkCapabilities struct {
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
 	Meta map[string]any `json:"_meta,omitempty"`
+}
+
+func (v *CursorForkCapabilities) Validate() error {
+	return nil
 }
 
 // **UNSTABLE**
@@ -2510,6 +3117,16 @@ type CursorMessageAnchor struct {
 	Position CursorAnchorPosition `json:"position"`
 }
 
+func (v *CursorMessageAnchor) Validate() error {
+	if v.MessageId == "" {
+		return errors.New("messageId is required")
+	}
+	if v.Position == "" {
+		return errors.New("position is required")
+	}
+	return nil
+}
+
 // **UNSTABLE**
 //
 // This capability is not part of the spec yet, and may be removed or changed at any point.
@@ -2526,6 +3143,16 @@ type CursorToolCallAnchor struct {
 	Position CursorAnchorPosition `json:"position"`
 	// The ID of the anchored tool call.
 	ToolCallId ToolCallId `json:"toolCallId"`
+}
+
+func (v *CursorToolCallAnchor) Validate() error {
+	if v.Position == "" {
+		return errors.New("position is required")
+	}
+	if v.ToolCallId == "" {
+		return errors.New("toolCallId is required")
+	}
+	return nil
 }
 
 // **UNSTABLE**
@@ -2562,6 +3189,18 @@ type CursorUpdate struct {
 	CursorId CursorId `json:"cursorId"`
 }
 
+func (v *CursorUpdate) Validate() error {
+	if v.Anchor != nil {
+		if err := v.Anchor.Validate(); err != nil {
+			return fmt.Errorf("anchor: %w", err)
+		}
+	}
+	if v.CursorId == "" {
+		return errors.New("cursorId is required")
+	}
+	return nil
+}
+
 // Request parameters for deleting an existing session from 'session/list'.
 //
 // Only available if the Agent supports the 'sessionCapabilities.delete' capability.
@@ -2577,6 +3216,9 @@ type DeleteSessionRequest struct {
 }
 
 func (v *DeleteSessionRequest) Validate() error {
+	if v.SessionId == "" {
+		return errors.New("sessionId is required")
+	}
 	return nil
 }
 
@@ -2614,10 +3256,18 @@ type Diff struct {
 	Path string `json:"path"`
 }
 
+func (v *Diff) Validate() error {
+	return nil
+}
+
 // The user accepted the elicitation and provided content.
 type ElicitationAcceptAction struct {
 	// The user-provided content, if any, as an object matching the requested schema.
 	Content map[string]any `json:"content,omitempty"`
+}
+
+func (v *ElicitationAcceptAction) Validate() error {
+	return nil
 }
 
 // Elicitation capabilities supported by the client.
@@ -2640,6 +3290,10 @@ type ElicitationCapabilities struct {
 	// Optional. Omitted or 'null' both mean the client does not advertise support.
 	// Supplying '{}' means the client supports URL-based elicitation.
 	Url *ElicitationUrlCapabilities `json:"url,omitzero"`
+}
+
+func (v *ElicitationCapabilities) Validate() error {
+	return nil
 }
 
 // Allowed wire representations for 'ElicitationContentValue'.
@@ -2734,6 +3388,29 @@ func (u ElicitationContentValue) MarshalJSONTo(enc *jsontext.Encoder) error {
 	return errors.New("ElicitationContentValue: no variant is set")
 }
 
+func (u *ElicitationContentValue) Validate() error {
+	var count int
+	if u.String != nil {
+		count++
+	}
+	if u.Integer != nil {
+		count++
+	}
+	if u.Number != nil {
+		count++
+	}
+	if u.Boolean != nil {
+		count++
+	}
+	if u.StringArray != nil {
+		count++
+	}
+	if count == 0 {
+		return errors.New("ElicitationContentValue has no variant set")
+	}
+	return nil
+}
+
 // Form-based elicitation capabilities.
 //
 // Supplying '{}' means the client supports form-based elicitation.
@@ -2746,6 +3423,10 @@ type ElicitationFormCapabilities struct {
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
 	Meta map[string]any `json:"_meta,omitempty"`
+}
+
+func (v *ElicitationFormCapabilities) Validate() error {
+	return nil
 }
 
 // Form-based elicitation mode where the client renders a form from the provided schema.
@@ -2810,6 +3491,30 @@ func (u ElicitationFormMode) MarshalJSONTo(enc *jsontext.Encoder) error {
 	return errors.New("ElicitationFormMode: no variant is set")
 }
 
+func (u *ElicitationFormMode) Validate() error {
+	var count int
+	if u.Session != nil {
+		count++
+	}
+	if u.Request != nil {
+		count++
+	}
+	if count == 0 {
+		return errors.New("ElicitationFormMode has no variant set")
+	}
+	if u.Session != nil {
+		if err := u.Session.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Request != nil {
+		if err := u.Request.Validate(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Unique identifier for an elicitation.
 type ElicitationId string
 
@@ -2867,6 +3572,15 @@ type ElicitationPropertySchemaString struct {
 	Type  string  `json:"type"`
 }
 
+func (v *ElicitationPropertySchemaString) Validate() error {
+	for i := range v.OneOf {
+		if err := v.OneOf[i].Validate(); err != nil {
+			return fmt.Errorf("oneOf[%d]: %w", i, err)
+		}
+	}
+	return nil
+}
+
 // Number (floating-point) property.
 type ElicitationPropertySchemaNumber struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -2898,6 +3612,10 @@ type ElicitationPropertySchemaNumber struct {
 	// Optional. Omitted and 'null' are equivalent and mean no title is provided.
 	Title *string `json:"title,omitzero"`
 	Type  string  `json:"type"`
+}
+
+func (v *ElicitationPropertySchemaNumber) Validate() error {
+	return nil
 }
 
 // Integer property.
@@ -2933,6 +3651,10 @@ type ElicitationPropertySchemaInteger struct {
 	Type  string  `json:"type"`
 }
 
+func (v *ElicitationPropertySchemaInteger) Validate() error {
+	return nil
+}
+
 // Boolean property.
 type ElicitationPropertySchemaBoolean struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -2956,6 +3678,10 @@ type ElicitationPropertySchemaBoolean struct {
 	// Optional. Omitted and 'null' are equivalent and mean no title is provided.
 	Title *string `json:"title,omitzero"`
 	Type  string  `json:"type"`
+}
+
+func (v *ElicitationPropertySchemaBoolean) Validate() error {
+	return nil
 }
 
 // Multi-select array property.
@@ -2993,6 +3719,13 @@ type ElicitationPropertySchemaArray struct {
 	Type  string  `json:"type"`
 }
 
+func (v *ElicitationPropertySchemaArray) Validate() error {
+	if err := v.Items.Validate(); err != nil {
+		return fmt.Errorf("items: %w", err)
+	}
+	return nil
+}
+
 // Custom or future elicitation property schema.
 //
 // Values beginning with '_' are reserved for implementation-specific
@@ -3009,6 +3742,10 @@ type ElicitationPropertySchemaOther struct {
 	// extensions. Unknown values that do not begin with '_' are reserved for
 	// future ACP variants.
 	Type string `json:"type"`
+}
+
+func (v *ElicitationPropertySchemaOther) Validate() error {
+	return nil
 }
 
 type ElicitationPropertySchema struct {
@@ -3209,11 +3946,74 @@ func (u ElicitationPropertySchema) MarshalJSONTo(enc *jsontext.Encoder) error {
 	return errors.New("ElicitationPropertySchema: no variant is set")
 }
 
+func (u *ElicitationPropertySchema) Validate() error {
+	var count int
+	if u.String != nil {
+		count++
+	}
+	if u.Number != nil {
+		count++
+	}
+	if u.Integer != nil {
+		count++
+	}
+	if u.Boolean != nil {
+		count++
+	}
+	if u.Array != nil {
+		count++
+	}
+	if u.Other != nil {
+		count++
+	}
+	if count == 0 {
+		return errors.New("ElicitationPropertySchema has no variant set")
+	}
+	if u.String != nil {
+		if err := u.String.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Number != nil {
+		if err := u.Number.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Integer != nil {
+		if err := u.Integer.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Boolean != nil {
+		if err := u.Boolean.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Array != nil {
+		if err := u.Array.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Other != nil {
+		if err := u.Other.Validate(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Request-scoped elicitation, tied to a specific JSON-RPC request outside of a session
 // (e.g., during auth/configuration phases before any session is started).
 type ElicitationRequestScope struct {
 	// The request this elicitation is tied to.
 	RequestId RequestId `json:"requestId"`
+}
+
+func (v *ElicitationRequestScope) Validate() error {
+	if err := v.RequestId.Validate(); err != nil {
+		return fmt.Errorf("requestId: %w", err)
+	}
+	return nil
 }
 
 // Type-safe elicitation schema for requesting structured user input.
@@ -3287,6 +4087,10 @@ func (v *ElicitationSchema) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	return nil
 }
 
+func (v *ElicitationSchema) Validate() error {
+	return nil
+}
+
 // Type discriminator for elicitation schemas.
 type ElicitationSchemaType string
 
@@ -3309,6 +4113,13 @@ type ElicitationSessionScope struct {
 	ToolCallId *ToolCallId `json:"toolCallId,omitzero"`
 }
 
+func (v *ElicitationSessionScope) Validate() error {
+	if v.SessionId == "" {
+		return errors.New("sessionId is required")
+	}
+	return nil
+}
+
 // URL-based elicitation capabilities.
 //
 // Supplying '{}' means the client supports URL-based elicitation.
@@ -3321,6 +4132,10 @@ type ElicitationUrlCapabilities struct {
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
 	Meta map[string]any `json:"_meta,omitempty"`
+}
+
+func (v *ElicitationUrlCapabilities) Validate() error {
+	return nil
 }
 
 // URL-based elicitation mode where the client directs the user to a URL.
@@ -3385,6 +4200,30 @@ func (u ElicitationUrlMode) MarshalJSONTo(enc *jsontext.Encoder) error {
 	return errors.New("ElicitationUrlMode: no variant is set")
 }
 
+func (u *ElicitationUrlMode) Validate() error {
+	var count int
+	if u.Session != nil {
+		count++
+	}
+	if u.Request != nil {
+		count++
+	}
+	if count == 0 {
+		return errors.New("ElicitationUrlMode has no variant set")
+	}
+	if u.Session != nil {
+		if err := u.Session.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Request != nil {
+		if err := u.Request.Validate(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // The contents of a resource, embedded into a prompt or tool call result.
 type EmbeddedResource struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -3397,6 +4236,13 @@ type EmbeddedResource struct {
 	Annotations *Annotations `json:"annotations,omitzero"`
 	// Embedded resource payload, either text or binary data.
 	Resource EmbeddedResourceResource `json:"resource"`
+}
+
+func (v *EmbeddedResource) Validate() error {
+	if err := v.Resource.Validate(); err != nil {
+		return fmt.Errorf("resource: %w", err)
+	}
+	return nil
 }
 
 // Resource content that can be embedded in a message.
@@ -3460,6 +4306,30 @@ func (u EmbeddedResourceResource) MarshalJSONTo(enc *jsontext.Encoder) error {
 	return errors.New("EmbeddedResourceResource: no variant is set")
 }
 
+func (u *EmbeddedResourceResource) Validate() error {
+	var count int
+	if u.TextResourceContents != nil {
+		count++
+	}
+	if u.BlobResourceContents != nil {
+		count++
+	}
+	if count == 0 {
+		return errors.New("EmbeddedResourceResource has no variant set")
+	}
+	if u.TextResourceContents != nil {
+		if err := u.TextResourceContents.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.BlobResourceContents != nil {
+		if err := u.BlobResourceContents.Validate(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // A titled enum option with a const value, human-readable title, and optional description.
 type EnumOption struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -3480,6 +4350,10 @@ type EnumOption struct {
 	Title string `json:"title"`
 }
 
+func (v *EnumOption) Validate() error {
+	return nil
+}
+
 // An environment variable to set when launching an MCP server.
 type EnvVariable struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -3492,6 +4366,10 @@ type EnvVariable struct {
 	Name string `json:"name"`
 	// The value to set for the environment variable.
 	Value string `json:"value"`
+}
+
+func (v *EnvVariable) Validate() error {
+	return nil
 }
 
 // JSON-RPC error object.
@@ -3510,6 +4388,13 @@ type Error struct {
 	// A string providing a short description of the error.
 	// The message SHOULD be limited to a concise single sentence.
 	Message string `json:"message"`
+}
+
+func (v *Error) Validate() error {
+	if err := v.Code.Validate(); err != nil {
+		return fmt.Errorf("code: %w", err)
+	}
+	return nil
 }
 
 // Predefined error codes for common JSON-RPC and ACP-specific errors.
@@ -3720,6 +4605,47 @@ func (u ErrorCode) MarshalJSONTo(enc *jsontext.Encoder) error {
 	return errors.New("ErrorCode: no variant is set")
 }
 
+func (u *ErrorCode) Validate() error {
+	var count int
+	if u.ParseError != nil {
+		count++
+	}
+	if u.InvalidRequest != nil {
+		count++
+	}
+	if u.MethodNotFound != nil {
+		count++
+	}
+	if u.InvalidParams != nil {
+		count++
+	}
+	if u.InternalError != nil {
+		count++
+	}
+	if u.RequestCancelled != nil {
+		count++
+	}
+	if u.AuthenticationRequired != nil {
+		count++
+	}
+	if u.ResourceNotFound != nil {
+		count++
+	}
+	if u.QuotaExceeded != nil {
+		count++
+	}
+	if u.Overloaded != nil {
+		count++
+	}
+	if u.Other != nil {
+		count++
+	}
+	if count == 0 {
+		return errors.New("ErrorCode has no variant set")
+	}
+	return nil
+}
+
 // Details of a failure that ended a child's foreground work.
 type ErrorStopReason struct {
 	// The failure, as a JSON-RPC error object.
@@ -3727,6 +4653,10 @@ type ErrorStopReason struct {
 	// Optional. Omitted or 'null' both mean the agent is not reporting failure details.
 	// Agents SHOULD include it.
 	Error *Error `json:"error,omitzero"`
+}
+
+func (v *ErrorStopReason) Validate() error {
+	return nil
 }
 
 // Allows either side to send an arbitrary notification that is not part of the ACP spec.
@@ -3779,6 +4709,10 @@ func (v FileSystemCapabilities) MarshalJSONTo(enc *jsontext.Encoder) error {
 	return json.MarshalEncode(enc, &a)
 }
 
+func (v *FileSystemCapabilities) Validate() error {
+	return nil
+}
+
 // An HTTP header to set when making requests to the MCP server.
 type HttpHeader struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -3793,6 +4727,10 @@ type HttpHeader struct {
 	Value string `json:"value"`
 }
 
+func (v *HttpHeader) Validate() error {
+	return nil
+}
+
 // Foreground work is not in progress. The parent can give the child more work.
 //
 // An omitted or 'null' 'stopReason' means not reported.
@@ -3805,6 +4743,10 @@ type IdleStateUpdateEndTurn struct {
 	StopReason string         `json:"stopReason"`
 }
 
+func (v *IdleStateUpdateEndTurn) Validate() error {
+	return nil
+}
+
 // The work ended because the agent reached the maximum number of tokens.
 type IdleStateUpdateMaxTokens struct {
 	// The _meta property is reserved by ACP for additional metadata.
@@ -3812,6 +4754,10 @@ type IdleStateUpdateMaxTokens struct {
 	// Optional. Omitted and 'null' mean no metadata for this state snapshot.
 	Meta       map[string]any `json:"_meta,omitempty"`
 	StopReason string         `json:"stopReason"`
+}
+
+func (v *IdleStateUpdateMaxTokens) Validate() error {
+	return nil
 }
 
 // The work ended because the agent reached the maximum number of allowed
@@ -3824,6 +4770,10 @@ type IdleStateUpdateMaxTurnRequests struct {
 	StopReason string         `json:"stopReason"`
 }
 
+func (v *IdleStateUpdateMaxTurnRequests) Validate() error {
+	return nil
+}
+
 // The work ended because the agent refused to continue.
 type IdleStateUpdateRefusal struct {
 	// The _meta property is reserved by ACP for additional metadata.
@@ -3833,6 +4783,10 @@ type IdleStateUpdateRefusal struct {
 	StopReason string         `json:"stopReason"`
 }
 
+func (v *IdleStateUpdateRefusal) Validate() error {
+	return nil
+}
+
 // The work was cancelled.
 type IdleStateUpdateCancelled struct {
 	// The _meta property is reserved by ACP for additional metadata.
@@ -3840,6 +4794,10 @@ type IdleStateUpdateCancelled struct {
 	// Optional. Omitted and 'null' mean no metadata for this state snapshot.
 	Meta       map[string]any `json:"_meta,omitempty"`
 	StopReason string         `json:"stopReason"`
+}
+
+func (v *IdleStateUpdateCancelled) Validate() error {
+	return nil
 }
 
 // The work ended because something failed.
@@ -3856,6 +4814,10 @@ type IdleStateUpdateError struct {
 	StopReason string `json:"stopReason"`
 }
 
+func (v *IdleStateUpdateError) Validate() error {
+	return nil
+}
+
 // Custom or future stop reason.
 //
 // Values beginning with '_' are reserved for implementation-specific
@@ -3869,6 +4831,10 @@ type IdleStateUpdateOther struct {
 	StopReason string `json:"stopReason"`
 }
 
+func (v *IdleStateUpdateOther) Validate() error {
+	return nil
+}
+
 // No stop reason: 'stopReason' is omitted or 'null'.
 type IdleStateUpdateNone struct {
 	// The _meta property is reserved by ACP for additional metadata.
@@ -3876,6 +4842,10 @@ type IdleStateUpdateNone struct {
 	// Optional. Omitted and 'null' mean no metadata for this state snapshot.
 	Meta       map[string]any `json:"_meta,omitempty"`
 	StopReason any            `json:"stopReason,omitzero"`
+}
+
+func (v *IdleStateUpdateNone) Validate() error {
+	return nil
 }
 
 type IdleStateUpdate struct {
@@ -4114,6 +5084,78 @@ func (u IdleStateUpdate) MarshalJSONTo(enc *jsontext.Encoder) error {
 	return errors.New("IdleStateUpdate: no variant is set")
 }
 
+func (u *IdleStateUpdate) Validate() error {
+	var count int
+	if u.EndTurn != nil {
+		count++
+	}
+	if u.MaxTokens != nil {
+		count++
+	}
+	if u.MaxTurnRequests != nil {
+		count++
+	}
+	if u.Refusal != nil {
+		count++
+	}
+	if u.Cancelled != nil {
+		count++
+	}
+	if u.Error != nil {
+		count++
+	}
+	if u.Other != nil {
+		count++
+	}
+	if u.None != nil {
+		count++
+	}
+	if count == 0 {
+		return errors.New("IdleStateUpdate has no variant set")
+	}
+	if u.EndTurn != nil {
+		if err := u.EndTurn.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.MaxTokens != nil {
+		if err := u.MaxTokens.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.MaxTurnRequests != nil {
+		if err := u.MaxTurnRequests.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Refusal != nil {
+		if err := u.Refusal.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Cancelled != nil {
+		if err := u.Cancelled.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Error != nil {
+		if err := u.Error.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Other != nil {
+		if err := u.Other.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.None != nil {
+		if err := u.None.Validate(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // An image provided to or from an LLM.
 type ImageContent struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -4130,6 +5172,10 @@ type ImageContent struct {
 	MimeType string `json:"mimeType"`
 	// URI associated with this resource or media payload.
 	Uri *string `json:"uri,omitzero"`
+}
+
+func (v *ImageContent) Validate() error {
+	return nil
 }
 
 // Metadata about the implementation of the client or agent.
@@ -4153,6 +5199,10 @@ type Implementation struct {
 	// Version of the implementation. Can be displayed to the user or used
 	// for debugging or metrics purposes. (e.g. "1.0.0").
 	Version string `json:"version"`
+}
+
+func (v *Implementation) Validate() error {
+	return nil
 }
 
 // An initial value for a config option, sent in 'configOptions' on a session setup request.
@@ -4181,6 +5231,13 @@ type InitialSessionConfigOptionBoolean struct {
 	Value bool `json:"value"`
 }
 
+func (v *InitialSessionConfigOptionBoolean) Validate() error {
+	if v.ConfigId == "" {
+		return errors.New("configId is required")
+	}
+	return nil
+}
+
 // A 'SessionConfigValueId' string value.
 //
 // This is the default when 'type' is absent on the wire. Unknown 'type'
@@ -4197,6 +5254,16 @@ type InitialSessionConfigOptionValueId struct {
 	ConfigId SessionConfigId `json:"configId"`
 	// The value ID.
 	Value SessionConfigValueId `json:"value"`
+}
+
+func (v *InitialSessionConfigOptionValueId) Validate() error {
+	if v.ConfigId == "" {
+		return errors.New("configId is required")
+	}
+	if v.Value == "" {
+		return errors.New("value is required")
+	}
+	return nil
 }
 
 type InitialSessionConfigOption struct {
@@ -4275,6 +5342,30 @@ func (u InitialSessionConfigOption) MarshalJSONTo(enc *jsontext.Encoder) error {
 		return json.MarshalEncode(enc, &v)
 	}
 	return errors.New("InitialSessionConfigOption: no variant is set")
+}
+
+func (u *InitialSessionConfigOption) Validate() error {
+	var count int
+	if u.Boolean != nil {
+		count++
+	}
+	if u.ValueId != nil {
+		count++
+	}
+	if count == 0 {
+		return errors.New("InitialSessionConfigOption has no variant set")
+	}
+	if u.Boolean != nil {
+		if err := u.Boolean.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.ValueId != nil {
+		if err := u.ValueId.Validate(); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Request parameters for the initialize method.
@@ -4434,6 +5525,10 @@ type IntegerPropertySchema struct {
 	Title *string `json:"title,omitzero"`
 }
 
+func (v *IntegerPropertySchema) Validate() error {
+	return nil
+}
+
 // Request to kill a terminal without releasing it.
 type KillTerminalRequest struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -4449,6 +5544,12 @@ type KillTerminalRequest struct {
 }
 
 func (v *KillTerminalRequest) Validate() error {
+	if v.SessionId == "" {
+		return errors.New("sessionId is required")
+	}
+	if v.TerminalId == "" {
+		return errors.New("terminalId is required")
+	}
 	return nil
 }
 
@@ -4513,7 +5614,7 @@ type ListSessionsResponse struct {
 
 func (v *ListSessionsResponse) Validate() error {
 	if v.Sessions == nil {
-		return fmt.Errorf("sessions is required")
+		return errors.New("sessions is required")
 	}
 	return nil
 }
@@ -4571,8 +5672,26 @@ type LoadSessionRequest struct {
 }
 
 func (v *LoadSessionRequest) Validate() error {
+	for i := range v.ConfigOptions {
+		if err := v.ConfigOptions[i].Validate(); err != nil {
+			return fmt.Errorf("configOptions[%d]: %w", i, err)
+		}
+	}
 	if v.McpServers == nil {
-		return fmt.Errorf("mcpServers is required")
+		return errors.New("mcpServers is required")
+	}
+	for i := range v.McpServers {
+		if err := v.McpServers[i].Validate(); err != nil {
+			return fmt.Errorf("mcpServers[%d]: %w", i, err)
+		}
+	}
+	if v.SessionId == "" {
+		return errors.New("sessionId is required")
+	}
+	if v.SystemPrompt != nil {
+		if err := v.SystemPrompt.Validate(); err != nil {
+			return fmt.Errorf("systemPrompt: %w", err)
+		}
 	}
 	return nil
 }
@@ -4607,6 +5726,10 @@ type LogoutCapabilities struct {
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
 	Meta map[string]any `json:"_meta,omitempty"`
+}
+
+func (v *LogoutCapabilities) Validate() error {
+	return nil
 }
 
 // Request parameters for the logout method.
@@ -4671,6 +5794,10 @@ func (v McpCapabilities) MarshalJSONTo(enc *jsontext.Encoder) error {
 	return json.MarshalEncode(enc, &a)
 }
 
+func (v *McpCapabilities) Validate() error {
+	return nil
+}
+
 // Configuration for connecting to an MCP (Model Context Protocol) server.
 //
 // MCP servers provide tools and context that the agent can use when
@@ -4696,6 +5823,18 @@ type McpServerHttpInline struct {
 	Url string `json:"url"`
 }
 
+func (v *McpServerHttpInline) Validate() error {
+	if v.Headers == nil {
+		return errors.New("headers is required")
+	}
+	for i := range v.Headers {
+		if err := v.Headers[i].Validate(); err != nil {
+			return fmt.Errorf("headers[%d]: %w", i, err)
+		}
+	}
+	return nil
+}
+
 // SSE transport configuration
 //
 // Only available when the Agent capabilities indicate 'mcpCapabilities.sse' is 'true'.
@@ -4713,6 +5852,18 @@ type McpServerSseInline struct {
 	Type string `json:"type"`
 	// URL to the MCP server.
 	Url string `json:"url"`
+}
+
+func (v *McpServerSseInline) Validate() error {
+	if v.Headers == nil {
+		return errors.New("headers is required")
+	}
+	for i := range v.Headers {
+		if err := v.Headers[i].Validate(); err != nil {
+			return fmt.Errorf("headers[%d]: %w", i, err)
+		}
+	}
+	return nil
 }
 
 // **UNSTABLE**
@@ -4738,6 +5889,13 @@ type McpServerAcpInline struct {
 	// on the same ACP connection.
 	ServerId McpServerAcpId `json:"serverId"`
 	Type     string         `json:"type"`
+}
+
+func (v *McpServerAcpInline) Validate() error {
+	if v.ServerId == "" {
+		return errors.New("serverId is required")
+	}
+	return nil
 }
 
 type McpServer struct {
@@ -4885,6 +6043,46 @@ func (u McpServer) MarshalJSONTo(enc *jsontext.Encoder) error {
 	return errors.New("McpServer: no variant is set")
 }
 
+func (u *McpServer) Validate() error {
+	var count int
+	if u.Http != nil {
+		count++
+	}
+	if u.Sse != nil {
+		count++
+	}
+	if u.Acp != nil {
+		count++
+	}
+	if u.Stdio != nil {
+		count++
+	}
+	if count == 0 {
+		return errors.New("McpServer has no variant set")
+	}
+	if u.Http != nil {
+		if err := u.Http.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Sse != nil {
+		if err := u.Sse.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Acp != nil {
+		if err := u.Acp.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Stdio != nil {
+		if err := u.Stdio.Validate(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // **UNSTABLE**
 //
 // This capability is not part of the spec yet, and may be removed or changed at any point.
@@ -4907,6 +6105,13 @@ type McpServerAcp struct {
 	// Providers MUST NOT reuse an ID for multiple ACP-transport MCP servers that are visible
 	// on the same ACP connection.
 	ServerId McpServerAcpId `json:"serverId"`
+}
+
+func (v *McpServerAcp) Validate() error {
+	if v.ServerId == "" {
+		return errors.New("serverId is required")
+	}
+	return nil
 }
 
 // **UNSTABLE**
@@ -4935,6 +6140,18 @@ type McpServerHttp struct {
 	Url string `json:"url"`
 }
 
+func (v *McpServerHttp) Validate() error {
+	if v.Headers == nil {
+		return errors.New("headers is required")
+	}
+	for i := range v.Headers {
+		if err := v.Headers[i].Validate(); err != nil {
+			return fmt.Errorf("headers[%d]: %w", i, err)
+		}
+	}
+	return nil
+}
+
 // SSE transport configuration for MCP.
 type McpServerSse struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -4949,6 +6166,18 @@ type McpServerSse struct {
 	Name string `json:"name"`
 	// URL to the MCP server.
 	Url string `json:"url"`
+}
+
+func (v *McpServerSse) Validate() error {
+	if v.Headers == nil {
+		return errors.New("headers is required")
+	}
+	for i := range v.Headers {
+		if err := v.Headers[i].Validate(); err != nil {
+			return fmt.Errorf("headers[%d]: %w", i, err)
+		}
+	}
+	return nil
 }
 
 // Stdio transport configuration for MCP.
@@ -4967,6 +6196,21 @@ type McpServerStdio struct {
 	Env []EnvVariable `json:"env"`
 	// Human-readable name identifying this MCP server.
 	Name string `json:"name"`
+}
+
+func (v *McpServerStdio) Validate() error {
+	if v.Args == nil {
+		return errors.New("args is required")
+	}
+	if v.Env == nil {
+		return errors.New("env is required")
+	}
+	for i := range v.Env {
+		if err := v.Env[i].Validate(); err != nil {
+			return fmt.Errorf("env[%d]: %w", i, err)
+		}
+	}
+	return nil
 }
 
 // Unique identifier for a message within a session.
@@ -4995,6 +6239,13 @@ type ModelUsage struct {
 	Usage Usage `json:"usage"`
 }
 
+func (v *ModelUsage) Validate() error {
+	if err := v.Usage.Validate(); err != nil {
+		return fmt.Errorf("usage: %w", err)
+	}
+	return nil
+}
+
 // Items for a multi-select (array) property schema.
 // Multi-select string items with plain string values.
 type MultiSelectItemsString struct {
@@ -5011,6 +6262,13 @@ type MultiSelectItemsString struct {
 	Type string   `json:"type"`
 }
 
+func (v *MultiSelectItemsString) Validate() error {
+	if v.Enum == nil {
+		return errors.New("enum is required")
+	}
+	return nil
+}
+
 // Custom or future typed multi-select items.
 type MultiSelectItemsOther struct {
 	// Custom or future multi-select item type.
@@ -5019,6 +6277,10 @@ type MultiSelectItemsOther struct {
 	// extensions. Unknown values that do not begin with '_' are reserved for
 	// future ACP variants.
 	Type string `json:"type"`
+}
+
+func (v *MultiSelectItemsOther) Validate() error {
+	return nil
 }
 
 type MultiSelectItems struct {
@@ -5118,6 +6380,38 @@ func (u MultiSelectItems) MarshalJSONTo(enc *jsontext.Encoder) error {
 	return errors.New("MultiSelectItems: no variant is set")
 }
 
+func (u *MultiSelectItems) Validate() error {
+	var count int
+	if u.String != nil {
+		count++
+	}
+	if u.Other != nil {
+		count++
+	}
+	if u.Titled != nil {
+		count++
+	}
+	if count == 0 {
+		return errors.New("MultiSelectItems has no variant set")
+	}
+	if u.String != nil {
+		if err := u.String.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Other != nil {
+		if err := u.Other.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Titled != nil {
+		if err := u.Titled.Validate(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Schema for multi-select (array) properties in an elicitation form.
 type MultiSelectPropertySchema struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -5150,6 +6444,13 @@ type MultiSelectPropertySchema struct {
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no title is provided.
 	Title *string `json:"title,omitzero"`
+}
+
+func (v *MultiSelectPropertySchema) Validate() error {
+	if err := v.Items.Validate(); err != nil {
+		return fmt.Errorf("items: %w", err)
+	}
+	return nil
 }
 
 // Request parameters for creating a new session.
@@ -5200,8 +6501,23 @@ type NewSessionRequest struct {
 }
 
 func (v *NewSessionRequest) Validate() error {
+	for i := range v.ConfigOptions {
+		if err := v.ConfigOptions[i].Validate(); err != nil {
+			return fmt.Errorf("configOptions[%d]: %w", i, err)
+		}
+	}
 	if v.McpServers == nil {
-		return fmt.Errorf("mcpServers is required")
+		return errors.New("mcpServers is required")
+	}
+	for i := range v.McpServers {
+		if err := v.McpServers[i].Validate(); err != nil {
+			return fmt.Errorf("mcpServers[%d]: %w", i, err)
+		}
+	}
+	if v.SystemPrompt != nil {
+		if err := v.SystemPrompt.Validate(); err != nil {
+			return fmt.Errorf("systemPrompt: %w", err)
+		}
 	}
 	return nil
 }
@@ -5229,6 +6545,9 @@ type NewSessionResponse struct {
 }
 
 func (v *NewSessionResponse) Validate() error {
+	if v.SessionId == "" {
+		return errors.New("sessionId is required")
+	}
 	return nil
 }
 
@@ -5256,8 +6575,22 @@ type Notice struct {
 	Title string `json:"title"`
 }
 
+func (v *Notice) Validate() error {
+	if v.Severity == "" {
+		return errors.New("severity is required")
+	}
+	if v.Title == "" {
+		return errors.New("title is required")
+	}
+	return nil
+}
+
 // Client support for presenting live notices to the user.
 type NoticeCapabilities struct{}
+
+func (v *NoticeCapabilities) Validate() error {
+	return nil
+}
 
 // Severity hint for a session notice.
 type NoticeSeverity string
@@ -5300,6 +6633,10 @@ type NumberPropertySchema struct {
 	Title *string `json:"title,omitzero"`
 }
 
+func (v *NumberPropertySchema) Validate() error {
+	return nil
+}
+
 // An option presented to the user when requesting permission.
 type PermissionOption struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -5314,6 +6651,16 @@ type PermissionOption struct {
 	Name string `json:"name"`
 	// Unique identifier for this permission option.
 	OptionId PermissionOptionId `json:"optionId"`
+}
+
+func (v *PermissionOption) Validate() error {
+	if v.Kind == "" {
+		return errors.New("kind is required")
+	}
+	if v.OptionId == "" {
+		return errors.New("optionId is required")
+	}
+	return nil
 }
 
 // Unique identifier for a permission option.
@@ -5348,6 +6695,13 @@ type Plan struct {
 	Entries []PlanEntry `json:"entries"`
 }
 
+func (v *Plan) Validate() error {
+	if v.Entries == nil {
+		return errors.New("entries is required")
+	}
+	return nil
+}
+
 // Capabilities for receiving 'plan_update' and 'plan_removed' session updates.
 type PlanCapabilities struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -5356,6 +6710,10 @@ type PlanCapabilities struct {
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
 	Meta map[string]any `json:"_meta,omitempty"`
+}
+
+func (v *PlanCapabilities) Validate() error {
+	return nil
 }
 
 // A single entry in the execution plan.
@@ -5377,6 +6735,16 @@ type PlanEntry struct {
 	Priority PlanEntryPriority `json:"priority"`
 	// Current execution status of this task.
 	Status PlanEntryStatus `json:"status"`
+}
+
+func (v *PlanEntry) Validate() error {
+	if v.Priority == "" {
+		return errors.New("priority is required")
+	}
+	if v.Status == "" {
+		return errors.New("status is required")
+	}
+	return nil
 }
 
 // Priority levels for plan entries.
@@ -5424,6 +6792,16 @@ type PlanItems struct {
 	PlanId PlanId `json:"planId"`
 }
 
+func (v *PlanItems) Validate() error {
+	if v.Entries == nil {
+		return errors.New("entries is required")
+	}
+	if v.PlanId == "" {
+		return errors.New("planId is required")
+	}
+	return nil
+}
+
 // A plan represented as Markdown.
 type PlanMarkdown struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -5444,6 +6822,13 @@ type PlanMarkdown struct {
 	PlanId PlanId `json:"planId"`
 }
 
+func (v *PlanMarkdown) Validate() error {
+	if v.PlanId == "" {
+		return errors.New("planId is required")
+	}
+	return nil
+}
+
 // Removal notice for a plan identified by ID.
 type PlanRemoved struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -5456,6 +6841,13 @@ type PlanRemoved struct {
 	PlanId PlanId `json:"planId"`
 }
 
+func (v *PlanRemoved) Validate() error {
+	if v.PlanId == "" {
+		return errors.New("planId is required")
+	}
+	return nil
+}
+
 // A content update for a plan identified by ID.
 type PlanUpdate struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -5466,6 +6858,13 @@ type PlanUpdate struct {
 	Meta map[string]any `json:"_meta,omitempty"`
 	// Replaces the whole plan with this 'planId', even if its 'type' changes.
 	Plan PlanUpdateContent `json:"plan"`
+}
+
+func (v *PlanUpdate) Validate() error {
+	if err := v.Plan.Validate(); err != nil {
+		return fmt.Errorf("plan: %w", err)
+	}
+	return nil
 }
 
 // Updated content for a plan.
@@ -5487,6 +6886,16 @@ type PlanUpdateContentItems struct {
 	Type   string `json:"type"`
 }
 
+func (v *PlanUpdateContentItems) Validate() error {
+	if v.Entries == nil {
+		return errors.New("entries is required")
+	}
+	if v.PlanId == "" {
+		return errors.New("planId is required")
+	}
+	return nil
+}
+
 // The complete plan as Markdown.
 type PlanUpdateContentMarkdown struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -5506,6 +6915,13 @@ type PlanUpdateContentMarkdown struct {
 	// The plan ID to update.
 	PlanId PlanId `json:"planId"`
 	Type   string `json:"type"`
+}
+
+func (v *PlanUpdateContentMarkdown) Validate() error {
+	if v.PlanId == "" {
+		return errors.New("planId is required")
+	}
+	return nil
 }
 
 type PlanUpdateContent struct {
@@ -5601,6 +7017,16 @@ func (u *PlanUpdateContent) Validate() error {
 	if count != 1 {
 		return errors.New("PlanUpdateContent must have exactly one variant set")
 	}
+	if u.Items != nil {
+		if err := u.Items.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Markdown != nil {
+		if err := u.Markdown.Validate(); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -5646,6 +7072,10 @@ func (v PromptCapabilities) MarshalJSONTo(enc *jsontext.Encoder) error {
 	return json.MarshalEncode(enc, &a)
 }
 
+func (v *PromptCapabilities) Validate() error {
+	return nil
+}
+
 // Request parameters for sending a user prompt to the agent.
 //
 // Contains the user's message and any additional context.
@@ -5678,7 +7108,15 @@ type PromptRequest struct {
 
 func (v *PromptRequest) Validate() error {
 	if v.Prompt == nil {
-		return fmt.Errorf("prompt is required")
+		return errors.New("prompt is required")
+	}
+	for i := range v.Prompt {
+		if err := v.Prompt[i].Validate(); err != nil {
+			return fmt.Errorf("prompt[%d]: %w", i, err)
+		}
+	}
+	if v.SessionId == "" {
+		return errors.New("sessionId is required")
 	}
 	return nil
 }
@@ -5698,6 +7136,9 @@ type PromptResponse struct {
 }
 
 func (v *PromptResponse) Validate() error {
+	if v.StopReason == "" {
+		return errors.New("stopReason is required")
+	}
 	return nil
 }
 
@@ -5727,6 +7168,18 @@ type PromptSuggestion struct {
 	Prompt []ContentBlock `json:"prompt"`
 }
 
+func (v *PromptSuggestion) Validate() error {
+	if v.Prompt == nil {
+		return errors.New("prompt is required")
+	}
+	for i := range v.Prompt {
+		if err := v.Prompt[i].Validate(); err != nil {
+			return fmt.Errorf("prompt[%d]: %w", i, err)
+		}
+	}
+	return nil
+}
+
 // **UNSTABLE**
 //
 // This capability is not part of the spec yet, and may be removed or changed at any point.
@@ -5741,6 +7194,10 @@ type PromptSuggestionsAudioCapabilities struct {
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
 	Meta map[string]any `json:"_meta,omitempty"`
+}
+
+func (v *PromptSuggestionsAudioCapabilities) Validate() error {
+	return nil
 }
 
 // **UNSTABLE**
@@ -5778,6 +7235,10 @@ type PromptSuggestionsCapabilities struct {
 	Image *PromptSuggestionsImageCapabilities `json:"image,omitzero"`
 }
 
+func (v *PromptSuggestionsCapabilities) Validate() error {
+	return nil
+}
+
 // **UNSTABLE**
 //
 // This capability is not part of the spec yet, and may be removed or changed at any point.
@@ -5795,6 +7256,10 @@ type PromptSuggestionsEmbeddedContextCapabilities struct {
 	Meta map[string]any `json:"_meta,omitempty"`
 }
 
+func (v *PromptSuggestionsEmbeddedContextCapabilities) Validate() error {
+	return nil
+}
+
 // **UNSTABLE**
 //
 // This capability is not part of the spec yet, and may be removed or changed at any point.
@@ -5809,6 +7274,10 @@ type PromptSuggestionsImageCapabilities struct {
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
 	Meta map[string]any `json:"_meta,omitempty"`
+}
+
+func (v *PromptSuggestionsImageCapabilities) Validate() error {
+	return nil
 }
 
 // **UNSTABLE**
@@ -5841,6 +7310,13 @@ type PromptSuggestionsUpdate struct {
 	Suggestions []PromptSuggestion `json:"suggestions"`
 }
 
+func (v *PromptSuggestionsUpdate) Validate() error {
+	if v.Suggestions == nil {
+		return errors.New("suggestions is required")
+	}
+	return nil
+}
+
 // Protocol version identifier.
 //
 // This version is only bumped for breaking changes.
@@ -5863,6 +7339,10 @@ type ProvidersCapabilities struct {
 	Meta map[string]any `json:"_meta,omitempty"`
 }
 
+func (v *ProvidersCapabilities) Validate() error {
+	return nil
+}
+
 // **UNSTABLE**
 //
 // This capability is not part of the spec yet, and may be removed or changed at any point.
@@ -5878,6 +7358,10 @@ type QuotaCapabilities struct {
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
 	Meta map[string]any `json:"_meta,omitempty"`
+}
+
+func (v *QuotaCapabilities) Validate() error {
+	return nil
 }
 
 // Request to read content from a text file.
@@ -5901,6 +7385,9 @@ type ReadTextFileRequest struct {
 }
 
 func (v *ReadTextFileRequest) Validate() error {
+	if v.SessionId == "" {
+		return errors.New("sessionId is required")
+	}
 	return nil
 }
 
@@ -5935,6 +7422,12 @@ type ReleaseTerminalRequest struct {
 }
 
 func (v *ReleaseTerminalRequest) Validate() error {
+	if v.SessionId == "" {
+		return errors.New("sessionId is required")
+	}
+	if v.TerminalId == "" {
+		return errors.New("terminalId is required")
+	}
 	return nil
 }
 
@@ -6026,6 +7519,23 @@ func (u RequestId) MarshalJSONTo(enc *jsontext.Encoder) error {
 	return errors.New("RequestId: no variant is set")
 }
 
+func (u *RequestId) Validate() error {
+	var count int
+	if u.Null != nil {
+		count++
+	}
+	if u.Number != nil {
+		count++
+	}
+	if u.Str != nil {
+		count++
+	}
+	if count == 0 {
+		return errors.New("RequestId has no variant set")
+	}
+	return nil
+}
+
 // The outcome of a permission request.
 // The prompt turn was cancelled before the user responded.
 //
@@ -6036,6 +7546,10 @@ func (u RequestId) MarshalJSONTo(enc *jsontext.Encoder) error {
 // See protocol docs: [Cancellation](https://agentclientprotocol.com/protocol/v1/draft/prompt-turn#cancellation)
 type RequestPermissionOutcomeCancelled struct {
 	Outcome string `json:"outcome"`
+}
+
+func (v *RequestPermissionOutcomeCancelled) Validate() error {
+	return nil
 }
 
 // The user selected one of the provided options.
@@ -6049,6 +7563,13 @@ type RequestPermissionOutcomeSelected struct {
 	// The ID of the option the user selected.
 	OptionId PermissionOptionId `json:"optionId"`
 	Outcome  string             `json:"outcome"`
+}
+
+func (v *RequestPermissionOutcomeSelected) Validate() error {
+	if v.OptionId == "" {
+		return errors.New("optionId is required")
+	}
+	return nil
 }
 
 type RequestPermissionOutcome struct {
@@ -6150,6 +7671,16 @@ func (u *RequestPermissionOutcome) Validate() error {
 	if count != 1 {
 		return errors.New("RequestPermissionOutcome must have exactly one variant set")
 	}
+	if u.Cancelled != nil {
+		if err := u.Cancelled.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Selected != nil {
+		if err := u.Selected.Validate(); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -6175,7 +7706,18 @@ type RequestPermissionRequest struct {
 
 func (v *RequestPermissionRequest) Validate() error {
 	if v.Options == nil {
-		return fmt.Errorf("options is required")
+		return errors.New("options is required")
+	}
+	for i := range v.Options {
+		if err := v.Options[i].Validate(); err != nil {
+			return fmt.Errorf("options[%d]: %w", i, err)
+		}
+	}
+	if v.SessionId == "" {
+		return errors.New("sessionId is required")
+	}
+	if err := v.ToolCall.Validate(); err != nil {
+		return fmt.Errorf("toolCall: %w", err)
 	}
 	return nil
 }
@@ -6193,6 +7735,9 @@ type RequestPermissionResponse struct {
 }
 
 func (v *RequestPermissionResponse) Validate() error {
+	if err := v.Outcome.Validate(); err != nil {
+		return fmt.Errorf("outcome: %w", err)
+	}
 	return nil
 }
 
@@ -6202,6 +7747,10 @@ type RequiresActionStateUpdate struct {
 	// Implementations MUST NOT make assumptions about values at these keys.
 	// Optional. Omitted and 'null' mean no metadata for this state snapshot.
 	Meta map[string]any `json:"_meta,omitempty"`
+}
+
+func (v *RequiresActionStateUpdate) Validate() error {
+	return nil
 }
 
 // A resource that the server is capable of reading, included in a prompt or tool call result.
@@ -6226,6 +7775,10 @@ type ResourceLink struct {
 	Title *string `json:"title,omitzero"`
 	// URI associated with this resource or media payload.
 	Uri string `json:"uri"`
+}
+
+func (v *ResourceLink) Validate() error {
+	return nil
 }
 
 // Request parameters for resuming an existing session.
@@ -6282,6 +7835,24 @@ type ResumeSessionRequest struct {
 }
 
 func (v *ResumeSessionRequest) Validate() error {
+	for i := range v.ConfigOptions {
+		if err := v.ConfigOptions[i].Validate(); err != nil {
+			return fmt.Errorf("configOptions[%d]: %w", i, err)
+		}
+	}
+	for i := range v.McpServers {
+		if err := v.McpServers[i].Validate(); err != nil {
+			return fmt.Errorf("mcpServers[%d]: %w", i, err)
+		}
+	}
+	if v.SessionId == "" {
+		return errors.New("sessionId is required")
+	}
+	if v.SystemPrompt != nil {
+		if err := v.SystemPrompt.Validate(); err != nil {
+			return fmt.Errorf("systemPrompt: %w", err)
+		}
+	}
 	return nil
 }
 
@@ -6321,6 +7892,10 @@ type RunningStateUpdate struct {
 	Meta map[string]any `json:"_meta,omitempty"`
 }
 
+func (v *RunningStateUpdate) Validate() error {
+	return nil
+}
+
 // The user selected one of the provided options.
 type SelectedPermissionOutcome struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -6331,6 +7906,13 @@ type SelectedPermissionOutcome struct {
 	Meta map[string]any `json:"_meta,omitempty"`
 	// The ID of the option the user selected.
 	OptionId PermissionOptionId `json:"optionId"`
+}
+
+func (v *SelectedPermissionOutcome) Validate() error {
+	if v.OptionId == "" {
+		return errors.New("optionId is required")
+	}
+	return nil
 }
 
 // Capabilities for additional session directories support.
@@ -6348,6 +7930,10 @@ type SessionAdditionalDirectoriesCapabilities struct {
 	Meta map[string]any `json:"_meta,omitempty"`
 }
 
+func (v *SessionAdditionalDirectoriesCapabilities) Validate() error {
+	return nil
+}
+
 // **UNSTABLE**
 //
 // This capability is not part of the spec yet, and may be removed or changed at any point.
@@ -6363,6 +7949,10 @@ type SessionArchiveCapabilities struct {
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
 	Meta map[string]any `json:"_meta,omitempty"`
+}
+
+func (v *SessionArchiveCapabilities) Validate() error {
+	return nil
 }
 
 // **UNSTABLE**
@@ -6391,6 +7981,10 @@ type SessionCancelCapabilities struct {
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
 	Meta map[string]any `json:"_meta,omitempty"`
+}
+
+func (v *SessionCancelCapabilities) Validate() error {
+	return nil
 }
 
 // Session capabilities supported by the agent.
@@ -6488,6 +8082,10 @@ type SessionCapabilities struct {
 	Title *SessionTitleCapabilities `json:"title,omitzero"`
 }
 
+func (v *SessionCapabilities) Validate() error {
+	return nil
+}
+
 // Capabilities for the 'session/close' method.
 //
 // Supplying '{}' means the agent supports closing sessions.
@@ -6500,10 +8098,18 @@ type SessionCloseCapabilities struct {
 	Meta map[string]any `json:"_meta,omitempty"`
 }
 
+func (v *SessionCloseCapabilities) Validate() error {
+	return nil
+}
+
 // A boolean on/off toggle session configuration option payload.
 type SessionConfigBoolean struct {
 	// The current value of the boolean option.
 	CurrentValue bool `json:"currentValue"`
+}
+
+func (v *SessionConfigBoolean) Validate() error {
+	return nil
 }
 
 // Unique identifier for a session configuration option value group.
@@ -6536,6 +8142,19 @@ type SessionConfigOptionSelect struct {
 	Type    string                     `json:"type"`
 }
 
+func (v *SessionConfigOptionSelect) Validate() error {
+	if v.CurrentValue == "" {
+		return errors.New("currentValue is required")
+	}
+	if v.Id == "" {
+		return errors.New("id is required")
+	}
+	if err := v.Options.Validate(); err != nil {
+		return fmt.Errorf("options: %w", err)
+	}
+	return nil
+}
+
 // Boolean on/off toggle.
 type SessionConfigOptionBoolean struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -6555,6 +8174,13 @@ type SessionConfigOptionBoolean struct {
 	// Human-readable label for the option.
 	Name string `json:"name"`
 	Type string `json:"type"`
+}
+
+func (v *SessionConfigOptionBoolean) Validate() error {
+	if v.Id == "" {
+		return errors.New("id is required")
+	}
+	return nil
 }
 
 type SessionConfigOption struct {
@@ -6650,6 +8276,16 @@ func (u *SessionConfigOption) Validate() error {
 	if count != 1 {
 		return errors.New("SessionConfigOption must have exactly one variant set")
 	}
+	if u.Select != nil {
+		if err := u.Select.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Boolean != nil {
+		if err := u.Boolean.Validate(); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -6689,12 +8325,26 @@ type SessionConfigOptionsCapabilities struct {
 	Boolean *BooleanConfigOptionCapabilities `json:"boolean,omitzero"`
 }
 
+func (v *SessionConfigOptionsCapabilities) Validate() error {
+	return nil
+}
+
 // A single-value selector (dropdown) session configuration option payload.
 type SessionConfigSelect struct {
 	// The currently selected value.
 	CurrentValue SessionConfigValueId `json:"currentValue"`
 	// The set of selectable options.
 	Options SessionConfigSelectOptions `json:"options"`
+}
+
+func (v *SessionConfigSelect) Validate() error {
+	if v.CurrentValue == "" {
+		return errors.New("currentValue is required")
+	}
+	if err := v.Options.Validate(); err != nil {
+		return fmt.Errorf("options: %w", err)
+	}
+	return nil
 }
 
 // A group of possible values for a session configuration option.
@@ -6713,6 +8363,16 @@ type SessionConfigSelectGroup struct {
 	Options []SessionConfigSelectOption `json:"options"`
 }
 
+func (v *SessionConfigSelectGroup) Validate() error {
+	if v.Group == "" {
+		return errors.New("group is required")
+	}
+	if v.Options == nil {
+		return errors.New("options is required")
+	}
+	return nil
+}
+
 // A possible value for a session configuration option.
 type SessionConfigSelectOption struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -6727,6 +8387,13 @@ type SessionConfigSelectOption struct {
 	Name string `json:"name"`
 	// Unique identifier for this option value.
 	Value SessionConfigValueId `json:"value"`
+}
+
+func (v *SessionConfigSelectOption) Validate() error {
+	if v.Value == "" {
+		return errors.New("value is required")
+	}
+	return nil
 }
 
 // Possible values for a session configuration option.
@@ -6794,6 +8461,20 @@ func (u SessionConfigSelectOptions) MarshalJSONTo(enc *jsontext.Encoder) error {
 	return errors.New("SessionConfigSelectOptions: no variant is set")
 }
 
+func (u *SessionConfigSelectOptions) Validate() error {
+	var count int
+	if u.Ungrouped != nil {
+		count++
+	}
+	if u.Grouped != nil {
+		count++
+	}
+	if count == 0 {
+		return errors.New("SessionConfigSelectOptions has no variant set")
+	}
+	return nil
+}
+
 // Unique identifier for a session configuration option value.
 type SessionConfigValueId string
 
@@ -6806,6 +8487,10 @@ type SessionConfigValueId string
 // See the [Session Cursors RFD](https://agentclientprotocol.com/rfds/session-cursors).
 type SessionCursorsCapabilities struct{}
 
+func (v *SessionCursorsCapabilities) Validate() error {
+	return nil
+}
+
 // Capabilities for the 'session/delete' method.
 //
 // Supplying '{}' means the agent supports deleting sessions from 'session/list'.
@@ -6816,6 +8501,10 @@ type SessionDeleteCapabilities struct {
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
 	Meta map[string]any `json:"_meta,omitempty"`
+}
+
+func (v *SessionDeleteCapabilities) Validate() error {
+	return nil
 }
 
 // **UNSTABLE**
@@ -6832,6 +8521,10 @@ type SessionForkCapabilities struct {
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
 	Meta map[string]any `json:"_meta,omitempty"`
+}
+
+func (v *SessionForkCapabilities) Validate() error {
+	return nil
 }
 
 // A unique identifier for a conversation session between a client and agent.
@@ -6875,6 +8568,13 @@ type SessionInfo struct {
 	UpdatedAt *string `json:"updatedAt,omitzero"`
 }
 
+func (v *SessionInfo) Validate() error {
+	if v.SessionId == "" {
+		return errors.New("sessionId is required")
+	}
+	return nil
+}
+
 // Update to session metadata. All fields are optional to support partial updates.
 //
 // Agents send this notification to update session information like title or custom metadata.
@@ -6892,6 +8592,10 @@ type SessionInfoUpdate struct {
 	UpdatedAt Patch[string] `json:"updatedAt,omitzero"`
 }
 
+func (v *SessionInfoUpdate) Validate() error {
+	return nil
+}
+
 // Capabilities for the 'session/list' method.
 //
 // Supplying '{}' means the agent supports listing sessions.
@@ -6902,6 +8606,10 @@ type SessionListCapabilities struct {
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
 	Meta map[string]any `json:"_meta,omitempty"`
+}
+
+func (v *SessionListCapabilities) Validate() error {
+	return nil
 }
 
 // An upsert for an inter-session message.
@@ -6937,6 +8645,13 @@ type SessionMessage struct {
 	SenderSessionId Patch[SessionId] `json:"senderSessionId,omitzero"`
 }
 
+func (v *SessionMessage) Validate() error {
+	if v.MessageId == "" {
+		return errors.New("messageId is required")
+	}
+	return nil
+}
+
 // A streamed content block of an inter-session message.
 //
 // A chunk carries only content. The message's participants and references come from
@@ -6950,6 +8665,16 @@ type SessionMessageChunk struct {
 	Content ContentBlock `json:"content"`
 	// Identifier of this message within the enclosing session's transcript.
 	MessageId MessageId `json:"messageId"`
+}
+
+func (v *SessionMessageChunk) Validate() error {
+	if err := v.Content.Validate(); err != nil {
+		return fmt.Errorf("content: %w", err)
+	}
+	if v.MessageId == "" {
+		return errors.New("messageId is required")
+	}
+	return nil
 }
 
 // A mode the agent can operate in.
@@ -6970,6 +8695,13 @@ type SessionMode struct {
 	Name string `json:"name"`
 }
 
+func (v *SessionMode) Validate() error {
+	if v.Id == "" {
+		return errors.New("id is required")
+	}
+	return nil
+}
+
 // Unique identifier for a Session Mode.
 type SessionModeId string
 
@@ -6985,6 +8717,16 @@ type SessionModeState struct {
 	AvailableModes []SessionMode `json:"availableModes"`
 	// The current mode the Agent is in.
 	CurrentModeId SessionModeId `json:"currentModeId"`
+}
+
+func (v *SessionModeState) Validate() error {
+	if v.AvailableModes == nil {
+		return errors.New("availableModes is required")
+	}
+	if v.CurrentModeId == "" {
+		return errors.New("currentModeId is required")
+	}
+	return nil
 }
 
 // Notification containing a session update from the agent.
@@ -7006,6 +8748,12 @@ type SessionNotification struct {
 }
 
 func (v *SessionNotification) Validate() error {
+	if v.SessionId == "" {
+		return errors.New("sessionId is required")
+	}
+	if err := v.Update.Validate(); err != nil {
+		return fmt.Errorf("update: %w", err)
+	}
 	return nil
 }
 
@@ -7022,6 +8770,10 @@ type SessionOptionsCapabilities struct {
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
 	Meta map[string]any `json:"_meta,omitempty"`
+}
+
+func (v *SessionOptionsCapabilities) Validate() error {
+	return nil
 }
 
 // Request parameters for 'session/options', which returns the config options a session
@@ -7114,6 +8866,13 @@ type SessionReference struct {
 	SessionId SessionId `json:"sessionId"`
 }
 
+func (v *SessionReference) Validate() error {
+	if v.SessionId == "" {
+		return errors.New("sessionId is required")
+	}
+	return nil
+}
+
 // Capabilities for the 'session/resume' method.
 //
 // Supplying '{}' means the agent supports resuming sessions.
@@ -7124,6 +8883,10 @@ type SessionResumeCapabilities struct {
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
 	Meta map[string]any `json:"_meta,omitempty"`
+}
+
+func (v *SessionResumeCapabilities) Validate() error {
+	return nil
 }
 
 // **UNSTABLE**
@@ -7142,6 +8905,10 @@ type SessionStatusCapabilities struct {
 	Meta map[string]any `json:"_meta,omitempty"`
 }
 
+func (v *SessionStatusCapabilities) Validate() error {
+	return nil
+}
+
 // Capabilities for client-provided system prompts.
 //
 // Supplying '{}' means the agent supports 'systemPrompt' on session lifecycle
@@ -7157,6 +8924,10 @@ type SessionSystemPromptCapabilities struct {
 	//
 	// Optional. Omitted or 'null' both mean the agent supports only 'append'.
 	Mode *SessionSystemPromptModeCapabilities `json:"mode,omitzero"`
+}
+
+func (v *SessionSystemPromptCapabilities) Validate() error {
+	return nil
 }
 
 // System prompt delivery modes the agent supports in addition to 'append'.
@@ -7178,6 +8949,10 @@ type SessionSystemPromptModeCapabilities struct {
 	Override *SessionSystemPromptOverrideCapabilities `json:"override,omitzero"`
 }
 
+func (v *SessionSystemPromptModeCapabilities) Validate() error {
+	return nil
+}
+
 // Capabilities for the 'override' system prompt mode.
 //
 // Supplying '{}' means the agent supports replacing its built-in default
@@ -7189,6 +8964,10 @@ type SessionSystemPromptOverrideCapabilities struct {
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
 	Meta map[string]any `json:"_meta,omitempty"`
+}
+
+func (v *SessionSystemPromptOverrideCapabilities) Validate() error {
+	return nil
 }
 
 // Capabilities for the 'session/set_title' method.
@@ -7203,6 +8982,10 @@ type SessionTitleCapabilities struct {
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
 	Meta map[string]any `json:"_meta,omitempty"`
+}
+
+func (v *SessionTitleCapabilities) Validate() error {
+	return nil
 }
 
 // Different types of updates that can be sent during session processing.
@@ -7228,6 +9011,13 @@ type SessionUpdateUserMessageChunk struct {
 	SessionUpdate string     `json:"sessionUpdate"`
 }
 
+func (v *SessionUpdateUserMessageChunk) Validate() error {
+	if err := v.Content.Validate(); err != nil {
+		return fmt.Errorf("content: %w", err)
+	}
+	return nil
+}
+
 // A chunk of the agent's response being streamed.
 type SessionUpdateAgentMessageChunk struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -7246,6 +9036,13 @@ type SessionUpdateAgentMessageChunk struct {
 	SessionUpdate string     `json:"sessionUpdate"`
 }
 
+func (v *SessionUpdateAgentMessageChunk) Validate() error {
+	if err := v.Content.Validate(); err != nil {
+		return fmt.Errorf("content: %w", err)
+	}
+	return nil
+}
+
 // A chunk of the agent's internal reasoning being streamed.
 type SessionUpdateAgentThoughtChunk struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -7262,6 +9059,13 @@ type SessionUpdateAgentThoughtChunk struct {
 	// A change in 'messageId' indicates a new message has started.
 	MessageId     *MessageId `json:"messageId,omitzero"`
 	SessionUpdate string     `json:"sessionUpdate"`
+}
+
+func (v *SessionUpdateAgentThoughtChunk) Validate() error {
+	if err := v.Content.Validate(); err != nil {
+		return fmt.Errorf("content: %w", err)
+	}
+	return nil
 }
 
 // Notification that a new tool call has been initiated.
@@ -7298,6 +9102,13 @@ type SessionUpdateToolCall struct {
 	ToolCallId ToolCallId `json:"toolCallId"`
 }
 
+func (v *SessionUpdateToolCall) Validate() error {
+	if v.ToolCallId == "" {
+		return errors.New("toolCallId is required")
+	}
+	return nil
+}
+
 // Update on the status or results of a tool call.
 type SessionToolCallUpdate struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -7330,6 +9141,13 @@ type SessionToolCallUpdate struct {
 	ToolCallId ToolCallId `json:"toolCallId"`
 }
 
+func (v *SessionToolCallUpdate) Validate() error {
+	if v.ToolCallId == "" {
+		return errors.New("toolCallId is required")
+	}
+	return nil
+}
+
 // The agent's execution plan for complex tasks.
 // See protocol docs: [Agent Plan](https://agentclientprotocol.com/protocol/v1/draft/agent-plan)
 type SessionUpdatePlan struct {
@@ -7347,6 +9165,13 @@ type SessionUpdatePlan struct {
 	SessionUpdate string      `json:"sessionUpdate"`
 }
 
+func (v *SessionUpdatePlan) Validate() error {
+	if v.Entries == nil {
+		return errors.New("entries is required")
+	}
+	return nil
+}
+
 // Replaces the plan with this ID. Agents MUST NOT send this update unless
 // the Client advertised 'plan'.
 type SessionPlanUpdate struct {
@@ -7359,6 +9184,13 @@ type SessionPlanUpdate struct {
 	// Replaces the whole plan with this 'planId', even if its 'type' changes.
 	Plan          PlanUpdateContent `json:"plan"`
 	SessionUpdate string            `json:"sessionUpdate"`
+}
+
+func (v *SessionPlanUpdate) Validate() error {
+	if err := v.Plan.Validate(); err != nil {
+		return fmt.Errorf("plan: %w", err)
+	}
+	return nil
 }
 
 // Removes the plan with this ID. Agents MUST NOT send this update unless
@@ -7375,6 +9207,13 @@ type SessionUpdatePlanRemoved struct {
 	SessionUpdate string `json:"sessionUpdate"`
 }
 
+func (v *SessionUpdatePlanRemoved) Validate() error {
+	if v.PlanId == "" {
+		return errors.New("planId is required")
+	}
+	return nil
+}
+
 // Available commands are ready or have changed
 type SessionAvailableCommandsUpdate struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -7386,6 +9225,13 @@ type SessionAvailableCommandsUpdate struct {
 	// Commands the agent can execute
 	AvailableCommands []AvailableCommand `json:"availableCommands"`
 	SessionUpdate     string             `json:"sessionUpdate"`
+}
+
+func (v *SessionAvailableCommandsUpdate) Validate() error {
+	if v.AvailableCommands == nil {
+		return errors.New("availableCommands is required")
+	}
+	return nil
 }
 
 // The current mode of the session has changed
@@ -7403,6 +9249,13 @@ type SessionCurrentModeUpdate struct {
 	SessionUpdate string        `json:"sessionUpdate"`
 }
 
+func (v *SessionCurrentModeUpdate) Validate() error {
+	if v.CurrentModeId == "" {
+		return errors.New("currentModeId is required")
+	}
+	return nil
+}
+
 // Session configuration options have been updated.
 type SessionConfigOptionUpdate struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -7414,6 +9267,13 @@ type SessionConfigOptionUpdate struct {
 	// The full set of configuration options and their current values.
 	ConfigOptions []SessionConfigOption `json:"configOptions"`
 	SessionUpdate string                `json:"sessionUpdate"`
+}
+
+func (v *SessionConfigOptionUpdate) Validate() error {
+	if v.ConfigOptions == nil {
+		return errors.New("configOptions is required")
+	}
+	return nil
 }
 
 // Session metadata has been updated (title, timestamps, custom metadata)
@@ -7429,6 +9289,10 @@ type SessionSessionInfoUpdate struct {
 	Title Patch[string] `json:"title,omitzero"`
 	// ISO 8601 timestamp of last activity. Set to null to clear.
 	UpdatedAt Patch[string] `json:"updatedAt,omitzero"`
+}
+
+func (v *SessionSessionInfoUpdate) Validate() error {
+	return nil
 }
 
 // Context window and cost update for the session.
@@ -7457,6 +9321,10 @@ type SessionUsageUpdate struct {
 	Used int `json:"used"`
 }
 
+func (v *SessionUsageUpdate) Validate() error {
+	return nil
+}
+
 // Information for the user that is not part of session history.
 //
 // Agents MUST only send this update when the Client advertised
@@ -7477,6 +9345,16 @@ type SessionUpdateNotice struct {
 	Title string `json:"title"`
 }
 
+func (v *SessionUpdateNotice) Validate() error {
+	if v.Severity == "" {
+		return errors.New("severity is required")
+	}
+	if v.Title == "" {
+		return errors.New("title is required")
+	}
+	return nil
+}
+
 // A context compaction has been created or updated.
 //
 // Agents MUST only send this update when the Client advertised
@@ -7495,6 +9373,16 @@ type SessionCompactionUpdate struct {
 	Summary Patch[[]ContentBlock] `json:"summary,omitzero"`
 }
 
+func (v *SessionCompactionUpdate) Validate() error {
+	if v.CompactionId == "" {
+		return errors.New("compactionId is required")
+	}
+	if v.Status == "" {
+		return errors.New("status is required")
+	}
+	return nil
+}
+
 // A content block appended to a context compaction's retained summary.
 //
 // Agents MUST only send this update when the Client advertised
@@ -7507,6 +9395,16 @@ type SessionUpdateCompactionSummaryChunk struct {
 	// One content block to append.
 	Content       ContentBlock `json:"content"`
 	SessionUpdate string       `json:"sessionUpdate"`
+}
+
+func (v *SessionUpdateCompactionSummaryChunk) Validate() error {
+	if v.CompactionId == "" {
+		return errors.New("compactionId is required")
+	}
+	if err := v.Content.Validate(); err != nil {
+		return fmt.Errorf("content: %w", err)
+	}
+	return nil
 }
 
 // **UNSTABLE**
@@ -7530,6 +9428,13 @@ type SessionPromptSuggestionsUpdate struct {
 	// Required and non-null. An empty list withdraws the suggestions the
 	// Client is offering.
 	Suggestions []PromptSuggestion `json:"suggestions"`
+}
+
+func (v *SessionPromptSuggestionsUpdate) Validate() error {
+	if v.Suggestions == nil {
+		return errors.New("suggestions is required")
+	}
+	return nil
 }
 
 // **UNSTABLE**
@@ -7557,6 +9462,18 @@ type SessionCursorUpdate struct {
 	// The Agent-owned ID of this cursor, unique within the session.
 	CursorId      CursorId `json:"cursorId"`
 	SessionUpdate string   `json:"sessionUpdate"`
+}
+
+func (v *SessionCursorUpdate) Validate() error {
+	if v.Anchor != nil {
+		if err := v.Anchor.Validate(); err != nil {
+			return fmt.Errorf("anchor: %w", err)
+		}
+	}
+	if v.CursorId == "" {
+		return errors.New("cursorId is required")
+	}
+	return nil
 }
 
 // **UNSTABLE**
@@ -7587,6 +9504,13 @@ type SessionUpdateTokenUsage struct {
 	SessionUpdate string  `json:"sessionUpdate"`
 	// The token counts that this update reports.
 	Usage Usage `json:"usage"`
+}
+
+func (v *SessionUpdateTokenUsage) Validate() error {
+	if err := v.Usage.Validate(); err != nil {
+		return fmt.Errorf("usage: %w", err)
+	}
+	return nil
 }
 
 // Announces a child session created and owned by this session, or updates
@@ -7649,6 +9573,13 @@ type SessionSubagentUpdate struct {
 	Title Patch[string] `json:"title,omitzero"`
 }
 
+func (v *SessionSubagentUpdate) Validate() error {
+	if v.SessionId == "" {
+		return errors.New("sessionId is required")
+	}
+	return nil
+}
+
 // A message upsert observed in this session's transcript, sent to or
 // received from another session.
 //
@@ -7689,6 +9620,13 @@ type SessionUpdateSessionMessage struct {
 	SessionUpdate   string           `json:"sessionUpdate"`
 }
 
+func (v *SessionUpdateSessionMessage) Validate() error {
+	if v.MessageId == "" {
+		return errors.New("messageId is required")
+	}
+	return nil
+}
+
 // One content block appended to a sent or received session message.
 //
 // Agents MUST only send this update when the Client advertised
@@ -7705,6 +9643,16 @@ type SessionUpdateSessionMessageChunk struct {
 	// Identifier of this message within the enclosing session's transcript.
 	MessageId     MessageId `json:"messageId"`
 	SessionUpdate string    `json:"sessionUpdate"`
+}
+
+func (v *SessionUpdateSessionMessageChunk) Validate() error {
+	if err := v.Content.Validate(); err != nil {
+		return fmt.Errorf("content: %w", err)
+	}
+	if v.MessageId == "" {
+		return errors.New("messageId is required")
+	}
+	return nil
 }
 
 type SessionUpdate struct {
@@ -8492,6 +10440,116 @@ func (u *SessionUpdate) Validate() error {
 	if count != 1 {
 		return errors.New("SessionUpdate must have exactly one variant set")
 	}
+	if u.UserMessageChunk != nil {
+		if err := u.UserMessageChunk.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.AgentMessageChunk != nil {
+		if err := u.AgentMessageChunk.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.AgentThoughtChunk != nil {
+		if err := u.AgentThoughtChunk.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.ToolCall != nil {
+		if err := u.ToolCall.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.ToolCallUpdate != nil {
+		if err := u.ToolCallUpdate.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Plan != nil {
+		if err := u.Plan.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.PlanUpdate != nil {
+		if err := u.PlanUpdate.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.PlanRemoved != nil {
+		if err := u.PlanRemoved.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.AvailableCommandsUpdate != nil {
+		if err := u.AvailableCommandsUpdate.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.CurrentModeUpdate != nil {
+		if err := u.CurrentModeUpdate.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.ConfigOptionUpdate != nil {
+		if err := u.ConfigOptionUpdate.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.SessionInfoUpdate != nil {
+		if err := u.SessionInfoUpdate.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.UsageUpdate != nil {
+		if err := u.UsageUpdate.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Notice != nil {
+		if err := u.Notice.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.CompactionUpdate != nil {
+		if err := u.CompactionUpdate.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.CompactionSummaryChunk != nil {
+		if err := u.CompactionSummaryChunk.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.PromptSuggestionsUpdate != nil {
+		if err := u.PromptSuggestionsUpdate.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.CursorUpdate != nil {
+		if err := u.CursorUpdate.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.TokenUsage != nil {
+		if err := u.TokenUsage.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.SubagentUpdate != nil {
+		if err := u.SubagentUpdate.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.SessionMessage != nil {
+		if err := u.SessionMessage.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.SessionMessageChunk != nil {
+		if err := u.SessionMessageChunk.Validate(); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -8513,6 +10571,16 @@ type SetSessionConfigOptionBoolean struct {
 	Value bool `json:"value"`
 }
 
+func (v *SetSessionConfigOptionBoolean) Validate() error {
+	if v.ConfigId == "" {
+		return errors.New("configId is required")
+	}
+	if v.SessionId == "" {
+		return errors.New("sessionId is required")
+	}
+	return nil
+}
+
 // A 'SessionConfigValueId' string value.
 //
 // This is the default when 'type' is absent on the wire. Unknown 'type'
@@ -8531,6 +10599,19 @@ type SetSessionConfigOptionValueId struct {
 	SessionId SessionId `json:"sessionId"`
 	// The value ID.
 	Value SessionConfigValueId `json:"value"`
+}
+
+func (v *SetSessionConfigOptionValueId) Validate() error {
+	if v.ConfigId == "" {
+		return errors.New("configId is required")
+	}
+	if v.SessionId == "" {
+		return errors.New("sessionId is required")
+	}
+	if v.Value == "" {
+		return errors.New("value is required")
+	}
+	return nil
 }
 
 type SetSessionConfigOptionRequest struct {
@@ -8611,7 +10692,27 @@ func (u SetSessionConfigOptionRequest) MarshalJSONTo(enc *jsontext.Encoder) erro
 	return errors.New("SetSessionConfigOptionRequest: no variant is set")
 }
 
-func (v *SetSessionConfigOptionRequest) Validate() error {
+func (u *SetSessionConfigOptionRequest) Validate() error {
+	var count int
+	if u.Boolean != nil {
+		count++
+	}
+	if u.ValueId != nil {
+		count++
+	}
+	if count == 0 {
+		return errors.New("SetSessionConfigOptionRequest has no variant set")
+	}
+	if u.Boolean != nil {
+		if err := u.Boolean.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.ValueId != nil {
+		if err := u.ValueId.Validate(); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -8629,7 +10730,7 @@ type SetSessionConfigOptionResponse struct {
 
 func (v *SetSessionConfigOptionResponse) Validate() error {
 	if v.ConfigOptions == nil {
-		return fmt.Errorf("configOptions is required")
+		return errors.New("configOptions is required")
 	}
 	return nil
 }
@@ -8649,6 +10750,12 @@ type SetSessionModeRequest struct {
 }
 
 func (v *SetSessionModeRequest) Validate() error {
+	if v.ModeId == "" {
+		return errors.New("modeId is required")
+	}
+	if v.SessionId == "" {
+		return errors.New("sessionId is required")
+	}
 	return nil
 }
 
@@ -8695,6 +10802,9 @@ type SetSessionTitleRequest struct {
 }
 
 func (v *SetSessionTitleRequest) Validate() error {
+	if v.SessionId == "" {
+		return errors.New("sessionId is required")
+	}
 	return nil
 }
 
@@ -8733,6 +10843,10 @@ type StateUpdateRunning struct {
 	State string         `json:"state"`
 }
 
+func (v *StateUpdateRunning) Validate() error {
+	return nil
+}
+
 // Foreground work is not in progress. The parent can give the child more work.
 type StateUpdateIdle struct {
 	// The _meta property is reserved by ACP for additional metadata.
@@ -8753,6 +10867,10 @@ type StateUpdateIdle struct {
 	StopReason *string `json:"stopReason,omitzero"`
 }
 
+func (v *StateUpdateIdle) Validate() error {
+	return nil
+}
+
 // Foreground work is blocked on user action.
 type StateUpdateRequiresAction struct {
 	// The _meta property is reserved by ACP for additional metadata.
@@ -8760,6 +10878,10 @@ type StateUpdateRequiresAction struct {
 	// Optional. Omitted and 'null' mean no metadata for this state snapshot.
 	Meta  map[string]any `json:"_meta,omitempty"`
 	State string         `json:"state"`
+}
+
+func (v *StateUpdateRequiresAction) Validate() error {
+	return nil
 }
 
 // The Agent cannot currently determine foreground activity.
@@ -8773,6 +10895,10 @@ type StateUpdateUnknown struct {
 	State string         `json:"state"`
 }
 
+func (v *StateUpdateUnknown) Validate() error {
+	return nil
+}
+
 // Custom or future state.
 //
 // Values beginning with '_' are reserved for implementation-specific
@@ -8780,6 +10906,10 @@ type StateUpdateUnknown struct {
 type StateUpdateOther struct {
 	// Unrecognized state discriminator.
 	State string `json:"state"`
+}
+
+func (v *StateUpdateOther) Validate() error {
+	return nil
 }
 
 type StateUpdate struct {
@@ -8948,6 +11078,54 @@ func (u StateUpdate) MarshalJSONTo(enc *jsontext.Encoder) error {
 	return errors.New("StateUpdate: no variant is set")
 }
 
+func (u *StateUpdate) Validate() error {
+	var count int
+	if u.Running != nil {
+		count++
+	}
+	if u.Idle != nil {
+		count++
+	}
+	if u.RequiresAction != nil {
+		count++
+	}
+	if u.Unknown != nil {
+		count++
+	}
+	if u.Other != nil {
+		count++
+	}
+	if count == 0 {
+		return errors.New("StateUpdate has no variant set")
+	}
+	if u.Running != nil {
+		if err := u.Running.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Idle != nil {
+		if err := u.Idle.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.RequiresAction != nil {
+		if err := u.RequiresAction.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Unknown != nil {
+		if err := u.Unknown.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Other != nil {
+		if err := u.Other.Validate(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Reasons why an agent stops processing a prompt turn.
 //
 // See protocol docs: [Stop Reasons](https://agentclientprotocol.com/protocol/v1/draft/prompt-turn#stop-reasons)
@@ -8983,6 +11161,13 @@ type StringMultiSelectItems struct {
 	Meta map[string]any `json:"_meta,omitempty"`
 	// Allowed enum values.
 	Enum []string `json:"enum"`
+}
+
+func (v *StringMultiSelectItems) Validate() error {
+	if v.Enum == nil {
+		return errors.New("enum is required")
+	}
+	return nil
 }
 
 // Schema for string properties in an elicitation form.
@@ -9036,6 +11221,15 @@ type StringPropertySchema struct {
 	Title *string `json:"title,omitzero"`
 }
 
+func (v *StringPropertySchema) Validate() error {
+	for i := range v.OneOf {
+		if err := v.OneOf[i].Validate(); err != nil {
+			return fmt.Errorf("oneOf[%d]: %w", i, err)
+		}
+	}
+	return nil
+}
+
 // Capability marker for exposing reusable child sessions as restricted ACP sessions.
 //
 // Supplying '{}' advertises support for child association and state updates,
@@ -9047,6 +11241,10 @@ type SubagentCapabilities struct {
 	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
 	// these keys.
 	Meta map[string]any `json:"_meta,omitempty"`
+}
+
+func (v *SubagentCapabilities) Validate() error {
+	return nil
 }
 
 // Client-initiated session mutations permitted for a specific subagent session.
@@ -9062,6 +11260,10 @@ type SubagentSessionCapabilities struct {
 	// the session. Omitted or 'null' means unsupported. An object (including
 	// '{}') means supported.
 	Cancel *SessionCancelCapabilities `json:"cancel,omitzero"`
+}
+
+func (v *SubagentSessionCapabilities) Validate() error {
+	return nil
 }
 
 // Notification that the enclosing parent session created and owns a child session.
@@ -9137,6 +11339,13 @@ type SubagentUpdate struct {
 	Title Patch[string] `json:"title,omitzero"`
 }
 
+func (v *SubagentUpdate) Validate() error {
+	if v.SessionId == "" {
+		return errors.New("sessionId is required")
+	}
+	return nil
+}
+
 // Client-provided system-level instructions for a session.
 //
 // Clients MUST only send this when the Agent advertises
@@ -9167,6 +11376,21 @@ type SystemPrompt struct {
 	Mode SystemPromptMode `json:"mode"`
 }
 
+func (v *SystemPrompt) Validate() error {
+	if v.Content == nil {
+		return errors.New("content is required")
+	}
+	for i := range v.Content {
+		if err := v.Content[i].Validate(); err != nil {
+			return fmt.Errorf("content[%d]: %w", i, err)
+		}
+	}
+	if v.Mode == "" {
+		return errors.New("mode is required")
+	}
+	return nil
+}
+
 // How the Agent combines a client-provided system prompt with its own instructions.
 //
 // Unknown modes are preserved so they can be stored,
@@ -9195,6 +11419,13 @@ type Terminal struct {
 	TerminalId TerminalId `json:"terminalId"`
 }
 
+func (v *Terminal) Validate() error {
+	if v.TerminalId == "" {
+		return errors.New("terminalId is required")
+	}
+	return nil
+}
+
 // Exit status of a terminal command.
 type TerminalExitStatus struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -9207,6 +11438,10 @@ type TerminalExitStatus struct {
 	ExitCode *int `json:"exitCode,omitzero"`
 	// The signal that terminated the process (may be null if exited normally).
 	Signal *string `json:"signal,omitzero"`
+}
+
+func (v *TerminalExitStatus) Validate() error {
+	return nil
 }
 
 // Typed identifier used for terminal values on the wire.
@@ -9227,6 +11462,12 @@ type TerminalOutputRequest struct {
 }
 
 func (v *TerminalOutputRequest) Validate() error {
+	if v.SessionId == "" {
+		return errors.New("sessionId is required")
+	}
+	if v.TerminalId == "" {
+		return errors.New("terminalId is required")
+	}
 	return nil
 }
 
@@ -9264,6 +11505,10 @@ type TextContent struct {
 	Text string `json:"text"`
 }
 
+func (v *TextContent) Validate() error {
+	return nil
+}
+
 // Text-based resource contents.
 type TextResourceContents struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -9280,6 +11525,10 @@ type TextResourceContents struct {
 	Uri string `json:"uri"`
 }
 
+func (v *TextResourceContents) Validate() error {
+	return nil
+}
+
 // Items definition for titled multi-select enum properties.
 type TitledMultiSelectItems struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -9292,6 +11541,18 @@ type TitledMultiSelectItems struct {
 	Meta map[string]any `json:"_meta,omitempty"`
 	// Titled enum options.
 	AnyOf []EnumOption `json:"anyOf"`
+}
+
+func (v *TitledMultiSelectItems) Validate() error {
+	if v.AnyOf == nil {
+		return errors.New("anyOf is required")
+	}
+	for i := range v.AnyOf {
+		if err := v.AnyOf[i].Validate(); err != nil {
+			return fmt.Errorf("anyOf[%d]: %w", i, err)
+		}
+	}
+	return nil
 }
 
 // **UNSTABLE**
@@ -9336,6 +11597,13 @@ type TokenUsage struct {
 	Usage Usage `json:"usage"`
 }
 
+func (v *TokenUsage) Validate() error {
+	if err := v.Usage.Validate(); err != nil {
+		return fmt.Errorf("usage: %w", err)
+	}
+	return nil
+}
+
 // **UNSTABLE**
 //
 // This capability is not part of the spec yet, and may be removed or changed at any point.
@@ -9346,6 +11614,10 @@ type TokenUsage struct {
 //
 // See the [Token Usage RFD](https://agentclientprotocol.com/rfds/token-usage).
 type TokenUsageCapabilities struct{}
+
+func (v *TokenUsageCapabilities) Validate() error {
+	return nil
+}
 
 // Represents a tool call that the language model has requested.
 //
@@ -9385,6 +11657,13 @@ type ToolCall struct {
 	ToolCallId ToolCallId `json:"toolCallId"`
 }
 
+func (v *ToolCall) Validate() error {
+	if v.ToolCallId == "" {
+		return errors.New("toolCallId is required")
+	}
+	return nil
+}
+
 // Content produced by a tool call.
 //
 // Tool calls can produce different types of content including
@@ -9404,6 +11683,13 @@ type ToolCallContentContent struct {
 	Type    string       `json:"type"`
 }
 
+func (v *ToolCallContentContent) Validate() error {
+	if err := v.Content.Validate(); err != nil {
+		return fmt.Errorf("content: %w", err)
+	}
+	return nil
+}
+
 // File modification shown as a diff.
 type ToolCallContentDiff struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -9419,6 +11705,10 @@ type ToolCallContentDiff struct {
 	// The absolute file path being modified.
 	Path string `json:"path"`
 	Type string `json:"type"`
+}
+
+func (v *ToolCallContentDiff) Validate() error {
+	return nil
 }
 
 // Embed a terminal created with 'terminal/create' by its id.
@@ -9438,6 +11728,13 @@ type ToolCallContentTerminal struct {
 	Type       string     `json:"type"`
 }
 
+func (v *ToolCallContentTerminal) Validate() error {
+	if v.TerminalId == "" {
+		return errors.New("terminalId is required")
+	}
+	return nil
+}
+
 // A display-only reference to another session, such as a subagent.
 //
 // Agents send it only when the Client advertised the 'subagents' Client
@@ -9454,6 +11751,13 @@ type ToolCallContentSession struct {
 	// The referenced session.
 	SessionId SessionId `json:"sessionId"`
 	Type      string    `json:"type"`
+}
+
+func (v *ToolCallContentSession) Validate() error {
+	if v.SessionId == "" {
+		return errors.New("sessionId is required")
+	}
+	return nil
 }
 
 type ToolCallContent struct {
@@ -9622,6 +11926,26 @@ func (u *ToolCallContent) Validate() error {
 	if count != 1 {
 		return errors.New("ToolCallContent must have exactly one variant set")
 	}
+	if u.Content != nil {
+		if err := u.Content.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Diff != nil {
+		if err := u.Diff.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Terminal != nil {
+		if err := u.Terminal.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Session != nil {
+		if err := u.Session.Validate(); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -9645,6 +11969,10 @@ type ToolCallLocation struct {
 	Line *int `json:"line,omitzero"`
 	// The absolute file path being accessed or modified.
 	Path string `json:"path"`
+}
+
+func (v *ToolCallLocation) Validate() error {
+	return nil
 }
 
 // Execution status of a tool call.
@@ -9697,9 +12025,9 @@ type ToolCallUpdate struct {
 	ToolCallId ToolCallId `json:"toolCallId"`
 }
 
-func (t *ToolCallUpdate) Validate() error {
-	if t.ToolCallId == "" {
-		return fmt.Errorf("toolCallId is required")
+func (v *ToolCallUpdate) Validate() error {
+	if v.ToolCallId == "" {
+		return errors.New("toolCallId is required")
 	}
 	return nil
 }
@@ -9744,6 +12072,10 @@ type UnknownStateUpdate struct {
 	Meta map[string]any `json:"_meta,omitempty"`
 }
 
+func (v *UnknownStateUpdate) Validate() error {
+	return nil
+}
+
 // Optional annotations for the client. The client can use annotations to inform how objects are used or displayed
 type UnstableAnnotations struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -9758,6 +12090,10 @@ type UnstableAnnotations struct {
 	LastModified *string `json:"lastModified,omitzero"`
 	// Relative importance of this content when clients choose what to surface.
 	Priority *float64 `json:"priority,omitzero"`
+}
+
+func (v *UnstableAnnotations) Validate() error {
+	return nil
 }
 
 // **UNSTABLE**
@@ -9784,6 +12120,9 @@ type UnstableArchiveSessionRequest struct {
 }
 
 func (v *UnstableArchiveSessionRequest) Validate() error {
+	if v.SessionId == "" {
+		return errors.New("sessionId is required")
+	}
 	return nil
 }
 
@@ -9821,6 +12160,10 @@ type UnstableAudioContent struct {
 	MimeType string `json:"mimeType"`
 }
 
+func (v *UnstableAudioContent) Validate() error {
+	return nil
+}
+
 // Binary resource contents.
 type UnstableBlobResourceContents struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -9835,6 +12178,10 @@ type UnstableBlobResourceContents struct {
 	MimeType *string `json:"mimeType,omitzero"`
 	// URI associated with this resource or media payload.
 	Uri string `json:"uri"`
+}
+
+func (v *UnstableBlobResourceContents) Validate() error {
+	return nil
 }
 
 // Content blocks represent displayable information in the Agent Client Protocol.
@@ -9866,6 +12213,10 @@ type UnstableContentBlockText struct {
 	Type string `json:"type"`
 }
 
+func (v *UnstableContentBlockText) Validate() error {
+	return nil
+}
+
 // Images for visual context or analysis.
 //
 // Requires the 'image' prompt capability when included in prompts.
@@ -9887,6 +12238,10 @@ type UnstableContentBlockImage struct {
 	Uri *string `json:"uri,omitzero"`
 }
 
+func (v *UnstableContentBlockImage) Validate() error {
+	return nil
+}
+
 // Audio data for transcription or analysis.
 //
 // Requires the 'audio' prompt capability when included in prompts.
@@ -9904,6 +12259,10 @@ type UnstableContentBlockAudio struct {
 	// MIME type describing the encoded media payload.
 	MimeType string `json:"mimeType"`
 	Type     string `json:"type"`
+}
+
+func (v *UnstableContentBlockAudio) Validate() error {
+	return nil
 }
 
 // References to resources that the agent can access.
@@ -9933,6 +12292,10 @@ type UnstableContentBlockResourceLink struct {
 	Uri string `json:"uri"`
 }
 
+func (v *UnstableContentBlockResourceLink) Validate() error {
+	return nil
+}
+
 // Complete resource contents embedded directly in the message.
 //
 // Preferred for including context as it avoids extra round-trips.
@@ -9950,6 +12313,13 @@ type UnstableContentBlockResource struct {
 	// Embedded resource payload, either text or binary data.
 	Resource UnstableEmbeddedResourceResource `json:"resource"`
 	Type     string                           `json:"type"`
+}
+
+func (v *UnstableContentBlockResource) Validate() error {
+	if err := v.Resource.Validate(); err != nil {
+		return fmt.Errorf("resource: %w", err)
+	}
+	return nil
 }
 
 type UnstableContentBlock struct {
@@ -10154,6 +12524,31 @@ func (u *UnstableContentBlock) Validate() error {
 	if count != 1 {
 		return errors.New("UnstableContentBlock must have exactly one variant set")
 	}
+	if u.Text != nil {
+		if err := u.Text.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Image != nil {
+		if err := u.Image.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Audio != nil {
+		if err := u.Audio.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.ResourceLink != nil {
+		if err := u.ResourceLink.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Resource != nil {
+		if err := u.Resource.Validate(); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -10186,6 +12581,9 @@ type UnstableDisableProviderRequest struct {
 }
 
 func (v *UnstableDisableProviderRequest) Validate() error {
+	if v.ProviderId == "" {
+		return errors.New("providerId is required")
+	}
 	return nil
 }
 
@@ -10219,6 +12617,13 @@ type UnstableEmbeddedResource struct {
 	Annotations *UnstableAnnotations `json:"annotations,omitzero"`
 	// Embedded resource payload, either text or binary data.
 	Resource UnstableEmbeddedResourceResource `json:"resource"`
+}
+
+func (v *UnstableEmbeddedResource) Validate() error {
+	if err := v.Resource.Validate(); err != nil {
+		return fmt.Errorf("resource: %w", err)
+	}
+	return nil
 }
 
 // Resource content that can be embedded in a message.
@@ -10282,6 +12687,30 @@ func (u UnstableEmbeddedResourceResource) MarshalJSONTo(enc *jsontext.Encoder) e
 	return errors.New("UnstableEmbeddedResourceResource: no variant is set")
 }
 
+func (u *UnstableEmbeddedResourceResource) Validate() error {
+	var count int
+	if u.TextResourceContents != nil {
+		count++
+	}
+	if u.BlobResourceContents != nil {
+		count++
+	}
+	if count == 0 {
+		return errors.New("UnstableEmbeddedResourceResource has no variant set")
+	}
+	if u.TextResourceContents != nil {
+		if err := u.TextResourceContents.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.BlobResourceContents != nil {
+		if err := u.BlobResourceContents.Validate(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // An environment variable to set when launching an MCP server.
 type UnstableEnvVariable struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -10294,6 +12723,10 @@ type UnstableEnvVariable struct {
 	Name string `json:"name"`
 	// The value to set for the environment variable.
 	Value string `json:"value"`
+}
+
+func (v *UnstableEnvVariable) Validate() error {
+	return nil
 }
 
 // **UNSTABLE**
@@ -10373,6 +12806,24 @@ type UnstableForkSessionRequest struct {
 }
 
 func (v *UnstableForkSessionRequest) Validate() error {
+	for i := range v.ConfigOptions {
+		if err := v.ConfigOptions[i].Validate(); err != nil {
+			return fmt.Errorf("configOptions[%d]: %w", i, err)
+		}
+	}
+	for i := range v.McpServers {
+		if err := v.McpServers[i].Validate(); err != nil {
+			return fmt.Errorf("mcpServers[%d]: %w", i, err)
+		}
+	}
+	if v.SessionId == "" {
+		return errors.New("sessionId is required")
+	}
+	if v.SystemPrompt != nil {
+		if err := v.SystemPrompt.Validate(); err != nil {
+			return fmt.Errorf("systemPrompt: %w", err)
+		}
+	}
 	return nil
 }
 
@@ -10402,6 +12853,9 @@ type UnstableForkSessionResponse struct {
 }
 
 func (v *UnstableForkSessionResponse) Validate() error {
+	if v.SessionId == "" {
+		return errors.New("sessionId is required")
+	}
 	return nil
 }
 
@@ -10417,6 +12871,10 @@ type UnstableHttpHeader struct {
 	Name string `json:"name"`
 	// The value to set for the HTTP header.
 	Value string `json:"value"`
+}
+
+func (v *UnstableHttpHeader) Validate() error {
+	return nil
 }
 
 // An image provided to or from an LLM.
@@ -10435,6 +12893,10 @@ type UnstableImageContent struct {
 	MimeType string `json:"mimeType"`
 	// URI associated with this resource or media payload.
 	Uri *string `json:"uri,omitzero"`
+}
+
+func (v *UnstableImageContent) Validate() error {
+	return nil
 }
 
 // An initial value for a config option, sent in 'configOptions' on a session setup request.
@@ -10463,6 +12925,13 @@ type UnstableInitialSessionConfigOptionBoolean struct {
 	Value bool `json:"value"`
 }
 
+func (v *UnstableInitialSessionConfigOptionBoolean) Validate() error {
+	if v.ConfigId == "" {
+		return errors.New("configId is required")
+	}
+	return nil
+}
+
 // A 'SessionConfigValueId' string value.
 //
 // This is the default when 'type' is absent on the wire. Unknown 'type'
@@ -10479,6 +12948,16 @@ type UnstableInitialSessionConfigOptionValueId struct {
 	ConfigId SessionConfigId `json:"configId"`
 	// The value ID.
 	Value SessionConfigValueId `json:"value"`
+}
+
+func (v *UnstableInitialSessionConfigOptionValueId) Validate() error {
+	if v.ConfigId == "" {
+		return errors.New("configId is required")
+	}
+	if v.Value == "" {
+		return errors.New("value is required")
+	}
+	return nil
 }
 
 type UnstableInitialSessionConfigOption struct {
@@ -10559,6 +13038,30 @@ func (u UnstableInitialSessionConfigOption) MarshalJSONTo(enc *jsontext.Encoder)
 	return errors.New("UnstableInitialSessionConfigOption: no variant is set")
 }
 
+func (u *UnstableInitialSessionConfigOption) Validate() error {
+	var count int
+	if u.Boolean != nil {
+		count++
+	}
+	if u.ValueId != nil {
+		count++
+	}
+	if count == 0 {
+		return errors.New("UnstableInitialSessionConfigOption has no variant set")
+	}
+	if u.Boolean != nil {
+		if err := u.Boolean.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.ValueId != nil {
+		if err := u.ValueId.Validate(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // **UNSTABLE**
 //
 // This capability is not part of the spec yet, and may be removed or changed at any point.
@@ -10595,7 +13098,12 @@ type UnstableListProvidersResponse struct {
 
 func (v *UnstableListProvidersResponse) Validate() error {
 	if v.Providers == nil {
-		return fmt.Errorf("providers is required")
+		return errors.New("providers is required")
+	}
+	for i := range v.Providers {
+		if err := v.Providers[i].Validate(); err != nil {
+			return fmt.Errorf("providers[%d]: %w", i, err)
+		}
 	}
 	return nil
 }
@@ -10635,6 +13143,10 @@ type UnstableMcpError struct {
 	Message string `json:"message"`
 }
 
+func (v *UnstableMcpError) Validate() error {
+	return nil
+}
+
 // **UNSTABLE**
 //
 // This capability is not part of the spec yet, and may be removed or changed at any point.
@@ -10670,6 +13182,18 @@ type UnstableMcpServerHttpInline struct {
 	Url string `json:"url"`
 }
 
+func (v *UnstableMcpServerHttpInline) Validate() error {
+	if v.Headers == nil {
+		return errors.New("headers is required")
+	}
+	for i := range v.Headers {
+		if err := v.Headers[i].Validate(); err != nil {
+			return fmt.Errorf("headers[%d]: %w", i, err)
+		}
+	}
+	return nil
+}
+
 // SSE transport configuration
 //
 // Only available when the Agent capabilities indicate 'mcpCapabilities.sse' is 'true'.
@@ -10687,6 +13211,18 @@ type UnstableMcpServerSseInline struct {
 	Type string `json:"type"`
 	// URL to the MCP server.
 	Url string `json:"url"`
+}
+
+func (v *UnstableMcpServerSseInline) Validate() error {
+	if v.Headers == nil {
+		return errors.New("headers is required")
+	}
+	for i := range v.Headers {
+		if err := v.Headers[i].Validate(); err != nil {
+			return fmt.Errorf("headers[%d]: %w", i, err)
+		}
+	}
+	return nil
 }
 
 // **UNSTABLE**
@@ -10712,6 +13248,13 @@ type UnstableMcpServerAcpInline struct {
 	// on the same ACP connection.
 	ServerId UnstableMcpServerAcpId `json:"serverId"`
 	Type     string                 `json:"type"`
+}
+
+func (v *UnstableMcpServerAcpInline) Validate() error {
+	if v.ServerId == "" {
+		return errors.New("serverId is required")
+	}
+	return nil
 }
 
 type UnstableMcpServer struct {
@@ -10859,6 +13402,46 @@ func (u UnstableMcpServer) MarshalJSONTo(enc *jsontext.Encoder) error {
 	return errors.New("UnstableMcpServer: no variant is set")
 }
 
+func (u *UnstableMcpServer) Validate() error {
+	var count int
+	if u.Http != nil {
+		count++
+	}
+	if u.Sse != nil {
+		count++
+	}
+	if u.Acp != nil {
+		count++
+	}
+	if u.Stdio != nil {
+		count++
+	}
+	if count == 0 {
+		return errors.New("UnstableMcpServer has no variant set")
+	}
+	if u.Http != nil {
+		if err := u.Http.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Sse != nil {
+		if err := u.Sse.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Acp != nil {
+		if err := u.Acp.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Stdio != nil {
+		if err := u.Stdio.Validate(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // **UNSTABLE**
 //
 // This capability is not part of the spec yet, and may be removed or changed at any point.
@@ -10881,6 +13464,13 @@ type UnstableMcpServerAcp struct {
 	// Providers MUST NOT reuse an ID for multiple ACP-transport MCP servers that are visible
 	// on the same ACP connection.
 	ServerId UnstableMcpServerAcpId `json:"serverId"`
+}
+
+func (v *UnstableMcpServerAcp) Validate() error {
+	if v.ServerId == "" {
+		return errors.New("serverId is required")
+	}
+	return nil
 }
 
 // **UNSTABLE**
@@ -10909,6 +13499,18 @@ type UnstableMcpServerHttp struct {
 	Url string `json:"url"`
 }
 
+func (v *UnstableMcpServerHttp) Validate() error {
+	if v.Headers == nil {
+		return errors.New("headers is required")
+	}
+	for i := range v.Headers {
+		if err := v.Headers[i].Validate(); err != nil {
+			return fmt.Errorf("headers[%d]: %w", i, err)
+		}
+	}
+	return nil
+}
+
 // SSE transport configuration for MCP.
 type UnstableMcpServerSse struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -10923,6 +13525,18 @@ type UnstableMcpServerSse struct {
 	Name string `json:"name"`
 	// URL to the MCP server.
 	Url string `json:"url"`
+}
+
+func (v *UnstableMcpServerSse) Validate() error {
+	if v.Headers == nil {
+		return errors.New("headers is required")
+	}
+	for i := range v.Headers {
+		if err := v.Headers[i].Validate(); err != nil {
+			return fmt.Errorf("headers[%d]: %w", i, err)
+		}
+	}
+	return nil
 }
 
 // Stdio transport configuration for MCP.
@@ -10941,6 +13555,21 @@ type UnstableMcpServerStdio struct {
 	Env []UnstableEnvVariable `json:"env"`
 	// Human-readable name identifying this MCP server.
 	Name string `json:"name"`
+}
+
+func (v *UnstableMcpServerStdio) Validate() error {
+	if v.Args == nil {
+		return errors.New("args is required")
+	}
+	if v.Env == nil {
+		return errors.New("env is required")
+	}
+	for i := range v.Env {
+		if err := v.Env[i].Validate(); err != nil {
+			return fmt.Errorf("env[%d]: %w", i, err)
+		}
+	}
+	return nil
 }
 
 // **UNSTABLE**
@@ -10971,6 +13600,12 @@ type UnstableMessageMcpNotification struct {
 }
 
 func (v *UnstableMessageMcpNotification) Validate() error {
+	if v.RequestId == "" {
+		return errors.New("requestId is required")
+	}
+	if v.ServerId == "" {
+		return errors.New("serverId is required")
+	}
 	return nil
 }
 
@@ -11024,6 +13659,12 @@ type UnstableMessageMcpRequest struct {
 }
 
 func (v *UnstableMessageMcpRequest) Validate() error {
+	if v.RequestId == "" {
+		return errors.New("requestId is required")
+	}
+	if v.ServerId == "" {
+		return errors.New("serverId is required")
+	}
 	return nil
 }
 
@@ -11045,12 +13686,23 @@ type UnstableMessageMcpResult struct {
 	Result any `json:"result"`
 }
 
+func (v *UnstableMessageMcpResult) Validate() error {
+	return nil
+}
+
 // A structured inner MCP error.
 type UnstableMessageMcpError struct {
 	// Optional ACP carrier metadata.
 	Meta map[string]any `json:"_meta,omitempty"`
 	// Required, non-null MCP error object.
 	Error UnstableMcpError `json:"error"`
+}
+
+func (v *UnstableMessageMcpError) Validate() error {
+	if err := v.Error.Validate(); err != nil {
+		return fmt.Errorf("error: %w", err)
+	}
+	return nil
 }
 
 type UnstableMessageMcpResponse struct {
@@ -11113,6 +13765,30 @@ func (u UnstableMessageMcpResponse) MarshalJSONTo(enc *jsontext.Encoder) error {
 	return errors.New("UnstableMessageMcpResponse: no variant is set")
 }
 
+func (u *UnstableMessageMcpResponse) Validate() error {
+	var count int
+	if u.Result != nil {
+		count++
+	}
+	if u.Error != nil {
+		count++
+	}
+	if count == 0 {
+		return errors.New("UnstableMessageMcpResponse has no variant set")
+	}
+	if u.Result != nil {
+		if err := u.Result.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Error != nil {
+		if err := u.Error.Validate(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // **UNSTABLE**
 //
 // This capability is not part of the spec yet, and may be removed or changed at any point.
@@ -11129,6 +13805,13 @@ type UnstableProviderCurrentConfig struct {
 	ApiType UnstableLlmProtocol `json:"apiType"`
 	// Base URL currently used by this provider.
 	BaseUrl string `json:"baseUrl"`
+}
+
+func (v *UnstableProviderCurrentConfig) Validate() error {
+	if v.ApiType == "" {
+		return errors.New("apiType is required")
+	}
+	return nil
 }
 
 // **UNSTABLE**
@@ -11160,6 +13843,21 @@ type UnstableProviderInfo struct {
 	Required bool `json:"required"`
 	// Supported protocol types for this provider.
 	Supported []UnstableLlmProtocol `json:"supported"`
+}
+
+func (v *UnstableProviderInfo) Validate() error {
+	if v.Current != nil {
+		if err := v.Current.Validate(); err != nil {
+			return fmt.Errorf("current: %w", err)
+		}
+	}
+	if v.ProviderId == "" {
+		return errors.New("providerId is required")
+	}
+	if v.Supported == nil {
+		return errors.New("supported is required")
+	}
+	return nil
 }
 
 // **UNSTABLE**
@@ -11229,6 +13927,13 @@ type UnstableQuotaMeter struct {
 	Window *string `json:"window,omitzero"`
 }
 
+func (v *UnstableQuotaMeter) Validate() error {
+	if v.MeterId == "" {
+		return errors.New("meterId is required")
+	}
+	return nil
+}
+
 // **UNSTABLE**
 //
 // This capability is not part of the spec yet, and may be removed or changed at any point.
@@ -11291,6 +13996,16 @@ type UnstableQuotaPool struct {
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no page is reported.
 	Url *string `json:"url,omitzero"`
+}
+
+func (v *UnstableQuotaPool) Validate() error {
+	if v.Meters == nil {
+		return errors.New("meters is required")
+	}
+	if v.PoolId == "" {
+		return errors.New("poolId is required")
+	}
+	return nil
 }
 
 // **UNSTABLE**
@@ -11358,7 +14073,7 @@ type UnstableQuotaStatusResponse struct {
 
 func (v *UnstableQuotaStatusResponse) Validate() error {
 	if v.Pools == nil {
-		return fmt.Errorf("pools is required")
+		return errors.New("pools is required")
 	}
 	return nil
 }
@@ -11388,7 +14103,7 @@ type UnstableQuotaStatusUpdateNotification struct {
 
 func (v *UnstableQuotaStatusUpdateNotification) Validate() error {
 	if v.Pools == nil {
-		return fmt.Errorf("pools is required")
+		return errors.New("pools is required")
 	}
 	return nil
 }
@@ -11417,6 +14132,10 @@ type UnstableResourceLink struct {
 	Uri string `json:"uri"`
 }
 
+func (v *UnstableResourceLink) Validate() error {
+	return nil
+}
+
 // A session configuration option selector and its current state.
 // Single-value selector (dropdown).
 type UnstableSessionConfigOptionSelect struct {
@@ -11441,6 +14160,19 @@ type UnstableSessionConfigOptionSelect struct {
 	Type    string                             `json:"type"`
 }
 
+func (v *UnstableSessionConfigOptionSelect) Validate() error {
+	if v.CurrentValue == "" {
+		return errors.New("currentValue is required")
+	}
+	if v.Id == "" {
+		return errors.New("id is required")
+	}
+	if err := v.Options.Validate(); err != nil {
+		return fmt.Errorf("options: %w", err)
+	}
+	return nil
+}
+
 // Boolean on/off toggle.
 type UnstableSessionConfigOptionBoolean struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -11460,6 +14192,13 @@ type UnstableSessionConfigOptionBoolean struct {
 	// Human-readable label for the option.
 	Name string `json:"name"`
 	Type string `json:"type"`
+}
+
+func (v *UnstableSessionConfigOptionBoolean) Validate() error {
+	if v.Id == "" {
+		return errors.New("id is required")
+	}
+	return nil
 }
 
 type UnstableSessionConfigOption struct {
@@ -11555,6 +14294,16 @@ func (u *UnstableSessionConfigOption) Validate() error {
 	if count != 1 {
 		return errors.New("UnstableSessionConfigOption must have exactly one variant set")
 	}
+	if u.Select != nil {
+		if err := u.Select.Validate(); err != nil {
+			return err
+		}
+	}
+	if u.Boolean != nil {
+		if err := u.Boolean.Validate(); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -11564,6 +14313,16 @@ type UnstableSessionConfigSelect struct {
 	CurrentValue SessionConfigValueId `json:"currentValue"`
 	// The set of selectable options.
 	Options UnstableSessionConfigSelectOptions `json:"options"`
+}
+
+func (v *UnstableSessionConfigSelect) Validate() error {
+	if v.CurrentValue == "" {
+		return errors.New("currentValue is required")
+	}
+	if err := v.Options.Validate(); err != nil {
+		return fmt.Errorf("options: %w", err)
+	}
+	return nil
 }
 
 // A group of possible values for a session configuration option.
@@ -11582,6 +14341,16 @@ type UnstableSessionConfigSelectGroup struct {
 	Options []UnstableSessionConfigSelectOption `json:"options"`
 }
 
+func (v *UnstableSessionConfigSelectGroup) Validate() error {
+	if v.Group == "" {
+		return errors.New("group is required")
+	}
+	if v.Options == nil {
+		return errors.New("options is required")
+	}
+	return nil
+}
+
 // A possible value for a session configuration option.
 type UnstableSessionConfigSelectOption struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -11596,6 +14365,13 @@ type UnstableSessionConfigSelectOption struct {
 	Name string `json:"name"`
 	// Unique identifier for this option value.
 	Value SessionConfigValueId `json:"value"`
+}
+
+func (v *UnstableSessionConfigSelectOption) Validate() error {
+	if v.Value == "" {
+		return errors.New("value is required")
+	}
+	return nil
 }
 
 // Possible values for a session configuration option.
@@ -11663,6 +14439,20 @@ func (u UnstableSessionConfigSelectOptions) MarshalJSONTo(enc *jsontext.Encoder)
 	return errors.New("UnstableSessionConfigSelectOptions: no variant is set")
 }
 
+func (u *UnstableSessionConfigSelectOptions) Validate() error {
+	var count int
+	if u.Ungrouped != nil {
+		count++
+	}
+	if u.Grouped != nil {
+		count++
+	}
+	if count == 0 {
+		return errors.New("UnstableSessionConfigSelectOptions has no variant set")
+	}
+	return nil
+}
+
 // A unique identifier for a conversation session between a client and agent.
 //
 // Each session has its own context, conversation history, and state, so one
@@ -11689,6 +14479,13 @@ type UnstableSessionMode struct {
 	Name string `json:"name"`
 }
 
+func (v *UnstableSessionMode) Validate() error {
+	if v.Id == "" {
+		return errors.New("id is required")
+	}
+	return nil
+}
+
 // The set of modes and the one currently active.
 type UnstableSessionModeState struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -11701,6 +14498,16 @@ type UnstableSessionModeState struct {
 	AvailableModes []UnstableSessionMode `json:"availableModes"`
 	// The current mode the Agent is in.
 	CurrentModeId SessionModeId `json:"currentModeId"`
+}
+
+func (v *UnstableSessionModeState) Validate() error {
+	if v.AvailableModes == nil {
+		return errors.New("availableModes is required")
+	}
+	if v.CurrentModeId == "" {
+		return errors.New("currentModeId is required")
+	}
+	return nil
 }
 
 // **UNSTABLE**
@@ -11738,6 +14545,9 @@ type UnstableSessionStatusRequest struct {
 }
 
 func (v *UnstableSessionStatusRequest) Validate() error {
+	if v.SessionId == "" {
+		return errors.New("sessionId is required")
+	}
 	return nil
 }
 
@@ -11763,6 +14573,9 @@ type UnstableSessionStatusResponse struct {
 }
 
 func (v *UnstableSessionStatusResponse) Validate() error {
+	if v.Status == "" {
+		return errors.New("status is required")
+	}
 	return nil
 }
 
@@ -11792,6 +14605,12 @@ type UnstableSetProviderRequest struct {
 }
 
 func (v *UnstableSetProviderRequest) Validate() error {
+	if v.ApiType == "" {
+		return errors.New("apiType is required")
+	}
+	if v.ProviderId == "" {
+		return errors.New("providerId is required")
+	}
 	return nil
 }
 
@@ -11843,6 +14662,21 @@ type UnstableSystemPrompt struct {
 	Mode SystemPromptMode `json:"mode"`
 }
 
+func (v *UnstableSystemPrompt) Validate() error {
+	if v.Content == nil {
+		return errors.New("content is required")
+	}
+	for i := range v.Content {
+		if err := v.Content[i].Validate(); err != nil {
+			return fmt.Errorf("content[%d]: %w", i, err)
+		}
+	}
+	if v.Mode == "" {
+		return errors.New("mode is required")
+	}
+	return nil
+}
+
 // Text provided to or from an LLM.
 type UnstableTextContent struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -11855,6 +14689,10 @@ type UnstableTextContent struct {
 	Annotations *UnstableAnnotations `json:"annotations,omitzero"`
 	// Text payload carried by this content block.
 	Text string `json:"text"`
+}
+
+func (v *UnstableTextContent) Validate() error {
+	return nil
 }
 
 // Text-based resource contents.
@@ -11871,6 +14709,10 @@ type UnstableTextResourceContents struct {
 	Text string `json:"text"`
 	// URI associated with this resource or media payload.
 	Uri string `json:"uri"`
+}
+
+func (v *UnstableTextResourceContents) Validate() error {
+	return nil
 }
 
 // **UNSTABLE**
@@ -11898,6 +14740,9 @@ type UnstableUnarchiveSessionRequest struct {
 }
 
 func (v *UnstableUnarchiveSessionRequest) Validate() error {
+	if v.SessionId == "" {
+		return errors.New("sessionId is required")
+	}
 	return nil
 }
 
@@ -11929,6 +14774,10 @@ type UnstructuredCommandInput struct {
 	Meta map[string]any `json:"_meta,omitempty"`
 	// A hint to display when the input hasn't been provided yet
 	Hint string `json:"hint"`
+}
+
+func (v *UnstructuredCommandInput) Validate() error {
+	return nil
 }
 
 // **UNSTABLE**
@@ -11981,6 +14830,10 @@ type Usage struct {
 	TotalTokens int `json:"totalTokens"`
 }
 
+func (v *Usage) Validate() error {
+	return nil
+}
+
 // Context window and cost update for a session.
 type UsageUpdate struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -12006,6 +14859,10 @@ type UsageUpdate struct {
 	Used int `json:"used"`
 }
 
+func (v *UsageUpdate) Validate() error {
+	return nil
+}
+
 // Request to wait for a terminal command to exit.
 type WaitForTerminalExitRequest struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
@@ -12021,6 +14878,12 @@ type WaitForTerminalExitRequest struct {
 }
 
 func (v *WaitForTerminalExitRequest) Validate() error {
+	if v.SessionId == "" {
+		return errors.New("sessionId is required")
+	}
+	if v.TerminalId == "" {
+		return errors.New("terminalId is required")
+	}
 	return nil
 }
 
@@ -12061,6 +14924,9 @@ type WriteTextFileRequest struct {
 }
 
 func (v *WriteTextFileRequest) Validate() error {
+	if v.SessionId == "" {
+		return errors.New("sessionId is required")
+	}
 	return nil
 }
 

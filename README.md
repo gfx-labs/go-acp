@@ -13,17 +13,24 @@ go get github.com/gfx-labs/go-acp
 import acp "github.com/gfx-labs/go-acp"
 ```
 
-- `NewAgentSideConnection(agent, w, r, logger)`: the agent's end. It calls
-  your `acp.Agent` for each client request and its methods call the client.
-- `NewClientSideConnection(client, w, r, logger)`: the client's end. It
+- `NewAgentSideConnection(agent, w, r, logger, opts...)`: the agent's end.
+  It calls your `acp.Agent` for each client request and its methods call
+  the client. A request or notification that fails its type's `Validate`
+  gets `-32602` before your method runs: a missing or empty required ID
+  such as `sessionId`, a missing required array, or a missing required
+  object or union, at any depth.
+- `NewClientSideConnection(client, w, r, logger, opts...)`: the client's end. It
   calls your `acp.Client` for agent requests and `session/update`, and its
   methods (`Initialize`, `NewSession`, `LoadSession`, `Prompt`, `Cancel`,
-  ...) call the agent.
+  ...) call the agent. Agents are third-party programs, so params that fail
+  `Validate` are logged at debug and still passed on.
 - `Serve(ctx)` reads until the reader ends. Requests run on their own
   goroutine. Notifications and responses are handled in order, so
   `session/update` arrives in order. `Arrival(ctx)` gives a message's
   position in the read order, for ordering a `session/cancel` against
   prompts.
+- `WithMaxMessageSize(n)` limits inbound messages to n bytes. A longer one
+  ends `Serve` with `ErrMessageTooLarge`. The default is no limit.
 - `Patch[T]` holds an update field for which null means clear, such as the
   `title` of a `session_info_update`: unset (absent), `PatchNull` or
   `PatchSet(v)`.

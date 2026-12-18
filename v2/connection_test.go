@@ -93,6 +93,31 @@ func TestEmptyRequiredStringIsAccepted(t *testing.T) {
 	})
 }
 
+func TestClientHandlesParamsThatFailValidate(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ag, cl := &agent{}, &client{}
+		agentConn, clientConn := connect(t, ag, cl)
+
+		// The client talks to agents it does not control, so an update with
+		// an empty session ID still reaches the handler.
+		updates := make(chan acp.SessionNotification, 1)
+		cl.sessionUpdate = func(_ context.Context, n acp.SessionNotification) error {
+			updates <- n
+			return nil
+		}
+		ag.prompt = func(ctx context.Context, _ acp.PromptRequest) (acp.PromptResponse, error) {
+			err := agentConn.SessionUpdate(ctx, agentMessage("", "hi"))
+			return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, err
+		}
+
+		_, err := clientConn.Prompt(t.Context(), acp.PromptRequest{SessionId: "s", Prompt: []acp.ContentBlock{}})
+		require.NoError(t, err)
+		n := <-updates
+		require.Empty(t, n.SessionId)
+		require.Equal(t, "hi", n.Update.AgentMessageChunk.Content.Text.Text)
+	})
+}
+
 func TestMessageLargerThanScannerLimit(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ag := &agent{}
@@ -110,6 +135,33 @@ func TestMessageLargerThanScannerLimit(t *testing.T) {
 		_, err := clientConn.Prompt(t.Context(), acp.PromptRequest{SessionId: "s", Prompt: []acp.ContentBlock{textBlock(text)}})
 		require.NoError(t, err)
 		require.Equal(t, text, <-got)
+	})
+}
+
+func TestMessageOverSizeLimitEndsServe(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const limit = 1 << 10
+		cancelled := make(chan acp.SessionId, 1)
+		ag := &agent{cancel: func(_ context.Context, p acp.CancelNotification) error {
+			cancelled <- p.SessionId
+			return nil
+		}}
+		in, toAgent := io.Pipe()
+		conn := acp.NewAgentSideConnection(ag, io.Discard, in, nil, acp.WithMaxMessageSize(limit))
+		served := make(chan error, 1)
+		go func() { served <- conn.Serve(t.Context()) }()
+
+		// A message of exactly the limit is handled, and one byte more ends
+		// Serve. The line endings do not count.
+		const line = `{"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":""}}`
+		cancel := func(size int) string {
+			return strings.Replace(line, `""`, `"`+strings.Repeat("s", size-len(line))+`"`, 1)
+		}
+		go func() { _, _ = io.WriteString(toAgent, cancel(limit)+"\r\n"+cancel(limit+1)+"\n") }()
+
+		require.Len(t, <-cancelled, limit-len(line))
+		require.ErrorIs(t, <-served, acp.ErrMessageTooLarge)
+		require.NoError(t, in.Close())
 	})
 }
 
@@ -286,6 +338,18 @@ func TestErrorResponses(t *testing.T) {
 			name:     "params missing a required field",
 			line:     `{"jsonrpc":"2.0","id":"a","method":"session/prompt","params":{"sessionId":"s"}}`,
 			wantID:   `"a"`,
+			wantCode: acp.NewInvalidParams(nil).Code,
+		},
+		{
+			name:     "params missing a required ID",
+			line:     `{"jsonrpc":"2.0","id":4,"method":"session/prompt","params":{"prompt":[]}}`,
+			wantID:   `4`,
+			wantCode: acp.NewInvalidParams(nil).Code,
+		},
+		{
+			name:     "nested block missing a required union",
+			line:     `{"jsonrpc":"2.0","id":5,"method":"session/prompt","params":{"sessionId":"s","prompt":[{"type":"resource"}]}}`,
+			wantID:   `5`,
 			wantCode: acp.NewInvalidParams(nil).Code,
 		},
 		{

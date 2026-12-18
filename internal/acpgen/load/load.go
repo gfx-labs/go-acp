@@ -58,6 +58,10 @@ type Definition struct {
 	// Discriminator specifies which property name distinguishes union variants.
 	// Part of JSON Schema's discriminator object support.
 	Discriminator *Discriminator `json:"discriminator,omitempty"`
+	// DefaultOnError and SkipInvalidItems mark a lenient member: a reader
+	// takes a bad value as the default, or drops a bad item.
+	DefaultOnError   bool `json:"x-deserialize-default-on-error"`
+	SkipInvalidItems bool `json:"x-deserialize-skip-invalid-items"`
 
 	// boolSchema records whether this definition was a boolean schema (true/false).
 	// JSON Schema allows boolean schemas, where true matches anything and false matches nothing.

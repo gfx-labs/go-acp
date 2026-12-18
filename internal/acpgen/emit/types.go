@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -152,6 +151,7 @@ func buildTypesJen(schema *load.Schema, meta *load.Meta) (*File, map[string][]un
 	useJSONv2(f)
 	emitted := map[string][]unionVariant{}
 	patch := ir.PatchFields(schema)
+	val := newValidation(schema)
 
 	// Track all type names to avoid collisions when generating nested types
 	usedTypeNames := make(map[string]bool)
@@ -233,11 +233,11 @@ func buildTypesJen(schema *load.Schema, meta *load.Meta) (*File, map[string][]un
 			}
 			f.Line()
 		case len(def.AnyOf) > 0:
-			emitUnion(f, name, schema, def, def.AnyOf, false, usedTypeNames, emitted, patch)
+			emitUnion(f, name, schema, def, def.AnyOf, false, usedTypeNames, emitted, patch, val)
 		case len(def.OneOf) > 0 && !isStringConstUnion(def):
 			// Generic union generation for non-enum oneOf
 			// Use the same implementation, but require exactly one variant
-			emitUnion(f, name, schema, def, def.OneOf, true, usedTypeNames, emitted, patch)
+			emitUnion(f, name, schema, def, def.OneOf, true, usedTypeNames, emitted, patch, val)
 		case ir.PrimaryType(def) == "object" && len(def.Properties) > 0:
 			st := []Code{}
 			req := map[string]struct{}{}
@@ -270,6 +270,7 @@ func buildTypesJen(schema *load.Schema, meta *load.Meta) (*File, map[string][]un
 						emitDocComment(f, prop.Description)
 					}
 					nestedFields := []Code{}
+					var nestedChecks []validateField
 					nestedReq := map[string]struct{}{}
 					for _, r := range prop.Required {
 						nestedReq[r] = struct{}{}
@@ -289,9 +290,11 @@ func buildTypesJen(schema *load.Schema, meta *load.Meta) (*File, map[string][]un
 						_, nreq := nestedReq[npk]
 						ntype, ntag := structField(schema, patch, npk, nprop, jenTypeForOptional(nprop), nreq)
 						nestedFields = append(nestedFields, ID(nfield).Add(ntype).Tag(map[string]string{"json": ntag}))
+						nestedChecks = append(nestedChecks, validateField{npk, nfield, nprop, ntype, nreq})
 					}
 					f.Type().Id(nestedTypeName).Struct(nestedFields...)
 					f.Line()
+					val.emitStruct(f, nestedTypeName, nestedChecks)
 				}
 			}
 
@@ -312,6 +315,7 @@ func buildTypesJen(schema *load.Schema, meta *load.Meta) (*File, map[string][]un
 				nilable     bool // whether zero-value is nil (slice/map)
 			}
 			defaults := []defaultProp{}
+			var checks []validateField
 
 			for _, pk := range pkeys {
 				prop := def.Properties[pk]
@@ -371,6 +375,7 @@ func buildTypesJen(schema *load.Schema, meta *load.Meta) (*File, map[string][]un
 					st = append(st, Comment(fmt.Sprintf("Defaults to %s if unset.", dp.defaultJSON)))
 				}
 				st = append(st, ID(field).Add(fieldType).Tag(map[string]string{"json": tag}))
+				checks = append(checks, validateField{pk, field, prop, fieldType, required})
 			}
 			f.Type().Id(name).Struct(st...)
 			f.Line()
@@ -386,6 +391,7 @@ func buildTypesJen(schema *load.Schema, meta *load.Meta) (*File, map[string][]un
 				})
 			}
 			emitDefaultsCodec(f, name, dcs)
+			val.emitStruct(f, name, checks)
 		case ir.PrimaryType(def) == "string" || ir.PrimaryType(def) == "integer" || ir.PrimaryType(def) == "number" || ir.PrimaryType(def) == "boolean":
 			f.Type().Id(name).Add(primitiveJenType(ir.PrimaryType(def)))
 			f.Line()
@@ -394,18 +400,11 @@ func buildTypesJen(schema *load.Schema, meta *load.Meta) (*File, map[string][]un
 			// and the wire encoding is consistently {} rather than null.
 			f.Type().Id(name).Struct()
 			f.Line()
+			val.emitStruct(f, name, nil)
 		default:
 			f.Comment(fmt.Sprintf("%s is a union or complex schema; represented generically.", name))
 			f.Type().Id(name).Any()
 			f.Line()
-		}
-
-		// validators for selected types
-		// Note: oneOf union wrappers get a generic Validate emitted in emitUnion,
-		// so skip emitValidateJen for types that already have a union Validate.
-		hasUnionValidate := len(def.OneOf) > 0 && !isStringConstUnion(def)
-		if !hasUnionValidate && (strings.HasSuffix(name, "Request") || strings.HasSuffix(name, "Response") || strings.HasSuffix(name, "Notification") || name == "ToolCallUpdate") {
-			emitValidateJen(f, name, def)
 		}
 	}
 
@@ -563,57 +562,6 @@ func isOpenStringEnum(def *load.Definition) bool {
 		}
 	}
 	return sawConst
-}
-
-// emitValidateJen generates validators for selected types (logic unchanged).
-
-func emitValidateJen(f *File, name string, def *load.Definition) {
-	if name == "ToolCallUpdate" {
-		f.Func().Params(ID("t").Op("*").Id("ToolCallUpdate")).Id("Validate").Params().Params(Error()).Block(
-			If(ID("t").Dot("ToolCallId").Op("==").Lit("")).Block(Return(Qual("fmt", "Errorf").Call(Lit("toolCallId is required")))),
-			Return(Nil()),
-		)
-		return
-	}
-	if def != nil && ir.PrimaryType(def) == "object" {
-		if !strings.HasSuffix(name, "Request") && !strings.HasSuffix(name, "Response") && !strings.HasSuffix(name, "Notification") {
-			return
-		}
-		// An anyOf union is emitted as a wrapper holding one pointer per variant,
-		// so the parent's required properties live on the variant structs, not on
-		// the wrapper. UnmarshalJSON already rejects input that matches no variant.
-		if len(def.AnyOf) > 0 && !isOpenStringEnum(def) {
-			f.Func().Params(ID("v").Op("*").Id(name)).Id("Validate").Params().Params(Error()).Block(Return(Nil()))
-			return
-		}
-		f.Func().Params(ID("v").Op("*").Id(name)).Id("Validate").Params().Params(Error()).BlockFunc(func(g *Group) {
-			pkeys := make([]string, 0, len(def.Properties))
-			for pk := range def.Properties {
-				pkeys = append(pkeys, pk)
-			}
-			sort.Strings(pkeys)
-			for _, propName := range pkeys {
-				pDef := def.Properties[propName]
-				required := slices.Contains(def.Required, propName)
-				field := util.ToExportedField(propName)
-				if required {
-					switch ir.PrimaryType(pDef) {
-					case "string":
-						// "required" means present, not non-empty: an empty file
-						// or empty terminal output is valid. A Go string cannot
-						// tell absent from empty, so only a schema minLength
-						// justifies rejecting "".
-						if pDef.MinLength != nil && *pDef.MinLength > 0 {
-							g.If(ID("v").Dot(field).Op("==").Lit("")).Block(Return(Qual("fmt", "Errorf").Call(Lit(propName + " is required"))))
-						}
-					case "array":
-						g.If(ID("v").Dot(field).Op("==").Nil()).Block(Return(Qual("fmt", "Errorf").Call(Lit(propName + " is required"))))
-					}
-				}
-			}
-			g.Return(Nil())
-		})
-	}
 }
 
 func methodDescription(schema *load.Schema, mi *ir.MethodInfo) string {
@@ -975,7 +923,7 @@ func isPhantomVariant(v *load.Definition, ref string) bool {
 // emitAvailableCommandInputJen generates a concrete variant type for anyOf and a thin union wrapper
 // that supports JSON unmarshal by probing object shape. Currently the schema defines one variant
 // (title: UnstructuredCommandInput) with a required 'hint' field.
-func emitUnion(f *File, name string, schema *load.Schema, parentDef *load.Definition, defs []*load.Definition, exactlyOne bool, usedTypeNames map[string]bool, emitted map[string][]unionVariant, patch map[*load.Definition]bool) {
+func emitUnion(f *File, name string, schema *load.Schema, parentDef *load.Definition, defs []*load.Definition, exactlyOne bool, usedTypeNames map[string]bool, emitted map[string][]unionVariant, patch map[*load.Definition]bool, val *validation) {
 	variants := []variantInfo{}
 	discKey := ""
 	// Use schema's explicit discriminator if available
@@ -1133,6 +1081,7 @@ func emitUnion(f *File, name string, schema *load.Schema, parentDef *load.Defini
 			}
 
 			st := []Code{}
+			var checks []validateField
 			if !isNull && isObj {
 				req := map[string]struct{}{}
 				for _, r := range v.Required {
@@ -1195,6 +1144,7 @@ func emitUnion(f *File, name string, schema *load.Schema, parentDef *load.Defini
 						tag = pk + omitOption(schema, ptype)
 					}
 					st = append(st, ID(field).Add(ptype).Tag(map[string]string{"json": tag}))
+					checks = append(checks, validateField{pk, field, pDef, ptype, required})
 				}
 			} else if !isNull && !isObj && v.Title != "" {
 				// Title-only variants: check if they're extension types
@@ -1225,6 +1175,9 @@ func emitUnion(f *File, name string, schema *load.Schema, parentDef *load.Defini
 			}
 			f.Type().Id(tname).Struct(st...)
 			f.Line()
+			if isObj && !isNull {
+				val.emitStruct(f, tname, checks)
+			}
 		skipStructEmit:
 		}
 		variants = append(variants, variantInfo{
@@ -1265,20 +1218,7 @@ func emitUnion(f *File, name string, schema *load.Schema, parentDef *load.Defini
 	emitUnionMarshal(f, name, variants)
 	f.Line()
 
-	// Generic validator for oneOf unions: exactly one variant must be set
-	if exactlyOne {
-		f.Func().Params(ID("u").Op("*").Id(name)).Id("Validate").Params().Params(Error()).BlockFunc(func(g *Group) {
-			g.Var().Id("count").Int()
-			for _, vi := range variants {
-				g.If(ID("u").Dot(vi.fieldName).Op("!=").Nil()).Block(ID("count").Op("++"))
-			}
-			g.If(ID("count").Op("!=").Lit(1)).Block(
-				Return(Qual("errors", "New").Call(Lit(name + " must have exactly one variant set"))),
-			)
-			g.Return(Nil())
-		})
-		f.Line()
-	}
+	val.emitUnion(f, name, variants, exactlyOne)
 }
 
 // hasMetaAndAnnotations reports whether a union variant, inline or by $ref,
