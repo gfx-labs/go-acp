@@ -107,7 +107,7 @@ type AgentMessage struct {
 	// MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Metadata Patches](https://agentclientprotocol.com/protocol/v2/draft/extensibility#metadata-patches)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta Patch[map[string]any] `json:"_meta,omitzero"`
 	// Complete replacement content for this message.
 	Content []ContentBlock `json:"content,omitempty"`
 	// A unique identifier for the message.
@@ -242,7 +242,7 @@ type AgentThought struct {
 	// MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Metadata Patches](https://agentclientprotocol.com/protocol/v2/draft/extensibility#metadata-patches)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta Patch[map[string]any] `json:"_meta,omitzero"`
 	// Complete replacement content for this thought message.
 	Content []ContentBlock `json:"content,omitempty"`
 	// A unique identifier for the thought message.
@@ -1827,18 +1827,18 @@ type CompactionUpdate struct {
 	// MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Metadata Patches](https://agentclientprotocol.com/protocol/v2/draft/extensibility#metadata-patches)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta Patch[map[string]any] `json:"_meta,omitzero"`
 	// The Agent-owned ID of this compaction, unique within the session.
 	CompactionId CompactionId `json:"compactionId"`
 	// Human-readable details of a compaction error, in plain text.
-	Error *string `json:"error,omitzero"`
+	Error Patch[string] `json:"error,omitzero"`
 	// Current lifecycle status.
 	//
 	// Omission leaves the status unchanged, 'null' resets it to 'in_progress', and a value
 	// replaces it. A new compaction starts as 'in_progress'.
-	Status *CompactionStatus `json:"status,omitzero"`
+	Status Patch[CompactionStatus] `json:"status,omitzero"`
 	// Complete replacement user-displayable summary content for the compaction.
-	Summary []ContentBlock `json:"summary,omitempty"`
+	Summary Patch[[]ContentBlock] `json:"summary,omitzero"`
 }
 
 // Notification sent by the Agent when a URL-based elicitation is complete.
@@ -3331,7 +3331,7 @@ type CursorUpdate struct {
 	// MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Metadata Patches](https://agentclientprotocol.com/protocol/v2/draft/extensibility#metadata-patches)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta Patch[map[string]any] `json:"_meta,omitzero"`
 	// Where the cursor is, relative to an entity the Client holds.
 	//
 	// Required on the first update for a cursor. The Agent MUST NOT change it afterwards.
@@ -3342,7 +3342,7 @@ type CursorUpdate struct {
 	//
 	// Omission leaves the capabilities unchanged, 'null' clears them, and an object replaces
 	// the whole previous value. A new cursor starts with none.
-	Capabilities *CursorCapabilities `json:"capabilities,omitzero"`
+	Capabilities Patch[CursorCapabilities] `json:"capabilities,omitzero"`
 	// The Agent-owned ID of this cursor, unique within the session.
 	CursorId CursorId `json:"cursorId"`
 }
@@ -8934,11 +8934,11 @@ type SessionInfoUpdate struct {
 	// MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Metadata Patches](https://agentclientprotocol.com/protocol/v2/draft/extensibility#metadata-patches)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta Patch[map[string]any] `json:"_meta,omitzero"`
 	// Human-readable title for the session, in plain text. Set to 'null' to clear.
-	Title *string `json:"title,omitzero"`
+	Title Patch[string] `json:"title,omitzero"`
 	// RFC 3339 timestamp of last activity. Set to null to clear.
-	UpdatedAt *string `json:"updatedAt,omitzero"`
+	UpdatedAt Patch[string] `json:"updatedAt,omitzero"`
 }
 
 // An opaque cursor used to paginate 'session/list' results.
@@ -8954,10 +8954,10 @@ type SessionMessage struct {
 	// MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Metadata Patches](https://agentclientprotocol.com/protocol/v2/draft/extensibility#metadata-patches)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta Patch[map[string]any] `json:"_meta,omitzero"`
 	// Omitted leaves content unchanged. 'null' clears it. A concrete array
 	// replaces the whole content collection.
-	Content []ContentBlock `json:"content,omitempty"`
+	Content Patch[[]ContentBlock] `json:"content,omitzero"`
 	// Identifier of this message within the enclosing session's transcript.
 	MessageId MessageId `json:"messageId"`
 	// On an outgoing view, the 'messageId' of the same message's incoming view in the
@@ -8965,21 +8965,21 @@ type SessionMessage struct {
 	//
 	// Omitted leaves the stored value unchanged. 'null' clears it. A value replaces it. It can arrive
 	// after the message starts streaming.
-	RecipientMessageId *MessageId `json:"recipientMessageId,omitzero"`
+	RecipientMessageId Patch[MessageId] `json:"recipientMessageId,omitzero"`
 	// The receiving session.
 	//
 	// Omitted leaves the stored value unchanged. 'null' clears it. A value replaces it.
-	RecipientSessionId *SessionId `json:"recipientSessionId,omitzero"`
+	RecipientSessionId Patch[SessionId] `json:"recipientSessionId,omitzero"`
 	// On an incoming view, the 'messageId' of the same message's outgoing view in the
 	// sender's transcript.
 	//
 	// Omitted leaves the stored value unchanged. 'null' clears it. A value replaces it. It can arrive
 	// after the message starts streaming.
-	SenderMessageId *MessageId `json:"senderMessageId,omitzero"`
+	SenderMessageId Patch[MessageId] `json:"senderMessageId,omitzero"`
 	// The sending session.
 	//
 	// Omitted leaves the stored value unchanged. 'null' clears it. A value replaces it.
-	SenderSessionId *SessionId `json:"senderSessionId,omitzero"`
+	SenderSessionId Patch[SessionId] `json:"senderSessionId,omitzero"`
 }
 
 // A streamed content block of an inter-session message.
@@ -9289,7 +9289,7 @@ type SessionUpdateUserMessage struct {
 	// MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Metadata Patches](https://agentclientprotocol.com/protocol/v2/draft/extensibility#metadata-patches)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta Patch[map[string]any] `json:"_meta,omitzero"`
 	// Complete replacement content for this message.
 	Content []ContentBlock `json:"content,omitempty"`
 	// A unique identifier for the message.
@@ -9330,7 +9330,7 @@ type SessionUpdateAgentMessage struct {
 	// MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Metadata Patches](https://agentclientprotocol.com/protocol/v2/draft/extensibility#metadata-patches)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta Patch[map[string]any] `json:"_meta,omitzero"`
 	// Complete replacement content for this message.
 	Content []ContentBlock `json:"content,omitempty"`
 	// A unique identifier for the message.
@@ -9371,7 +9371,7 @@ type SessionUpdateAgentThought struct {
 	// MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Metadata Patches](https://agentclientprotocol.com/protocol/v2/draft/extensibility#metadata-patches)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta Patch[map[string]any] `json:"_meta,omitzero"`
 	// Complete replacement content for this thought message.
 	Content []ContentBlock `json:"content,omitempty"`
 	// A unique identifier for the thought message.
@@ -9432,12 +9432,12 @@ type SessionToolCallUpdate struct {
 	// MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Metadata Patches](https://agentclientprotocol.com/protocol/v2/draft/extensibility#metadata-patches)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta Patch[map[string]any] `json:"_meta,omitzero"`
 	// Client-initiated controls this tool call currently supports, such as cancellation.
 	//
 	// Omission leaves the capabilities unchanged, 'null' clears them, and an object replaces
 	// the whole previous value. A new tool call starts with none.
-	Capabilities *ToolCallCapabilities `json:"capabilities,omitzero"`
+	Capabilities Patch[ToolCallCapabilities] `json:"capabilities,omitzero"`
 	// Content produced by the tool call.
 	Content []ToolCallContent `json:"content,omitempty"`
 	// The category of tool being invoked.
@@ -9445,7 +9445,7 @@ type SessionToolCallUpdate struct {
 	//
 	// Omission leaves the kind unchanged, 'null' resets it to 'other', and a value replaces it.
 	// A new tool call starts as 'other'.
-	Kind *ToolKind `json:"kind,omitzero"`
+	Kind Patch[ToolKind] `json:"kind,omitzero"`
 	// File locations affected by this tool call.
 	// Enables "follow-along" features in Clients.
 	Locations []ToolCallLocation `json:"locations,omitempty"`
@@ -9455,7 +9455,7 @@ type SessionToolCallUpdate struct {
 	// change, 'null' clears the name, and a string replaces it. For a tool
 	// call ID the Client has not seen before, omission or 'null' means that no
 	// tool name is available.
-	Name *string `json:"name,omitzero"`
+	Name Patch[string] `json:"name,omitzero"`
 	// Raw input parameters sent to the tool.
 	RawInput any `json:"rawInput,omitzero"`
 	// Raw output returned by the tool.
@@ -9466,12 +9466,12 @@ type SessionToolCallUpdate struct {
 	// Omission leaves the status unchanged, 'null' resets it to 'pending', and a value
 	// replaces it. A new tool call starts as 'pending'. Agents do not move a tool call
 	// back to 'pending' once it has another status.
-	Status *ToolCallStatus `json:"status,omitzero"`
+	Status Patch[ToolCallStatus] `json:"status,omitzero"`
 	// Human-readable plain-text title describing what the tool is doing.
 	//
 	// Omission leaves the title unchanged, 'null' unsets it, and a string replaces it.
 	// A new tool call starts without a title.
-	Title *string `json:"title,omitzero"`
+	Title Patch[string] `json:"title,omitzero"`
 	// Unique identifier for this tool call within the session.
 	ToolCallId ToolCallId `json:"toolCallId"`
 }
@@ -9486,12 +9486,12 @@ type SessionTerminalUpdate struct {
 	// MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Metadata Patches](https://agentclientprotocol.com/protocol/v2/draft/extensibility#metadata-patches)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta Patch[map[string]any] `json:"_meta,omitzero"`
 	// Client-initiated controls this terminal currently supports, such as cancellation.
 	//
 	// Omission leaves the capabilities unchanged, 'null' clears them, and an object replaces
 	// the whole previous value. A new terminal starts with none.
-	Capabilities *TerminalCapabilities `json:"capabilities,omitzero"`
+	Capabilities Patch[TerminalCapabilities] `json:"capabilities,omitzero"`
 	// The command being run.
 	Command *string `json:"command,omitzero"`
 	// The absolute working directory of the command.
@@ -9589,12 +9589,12 @@ type SessionSessionInfoUpdate struct {
 	// MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Metadata Patches](https://agentclientprotocol.com/protocol/v2/draft/extensibility#metadata-patches)
-	Meta          map[string]any `json:"_meta,omitempty"`
-	SessionUpdate string         `json:"sessionUpdate"`
+	Meta          Patch[map[string]any] `json:"_meta,omitzero"`
+	SessionUpdate string                `json:"sessionUpdate"`
 	// Human-readable title for the session, in plain text. Set to 'null' to clear.
-	Title *string `json:"title,omitzero"`
+	Title Patch[string] `json:"title,omitzero"`
 	// RFC 3339 timestamp of last activity. Set to null to clear.
-	UpdatedAt *string `json:"updatedAt,omitzero"`
+	UpdatedAt Patch[string] `json:"updatedAt,omitzero"`
 }
 
 // Context window and cost update for the session.
@@ -9607,11 +9607,11 @@ type SessionUsageUpdate struct {
 	// MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Metadata Patches](https://agentclientprotocol.com/protocol/v2/draft/extensibility#metadata-patches)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta Patch[map[string]any] `json:"_meta,omitzero"`
 	// Cumulative session cost.
 	//
 	// Omitted leaves the last reported cost unchanged. 'null' clears it. A value replaces it.
-	Cost *Cost `json:"cost,omitzero"`
+	Cost Patch[Cost] `json:"cost,omitzero"`
 	// **UNSTABLE**
 	//
 	// This capability is not part of the spec yet, and may be removed or changed at any point.
@@ -9620,16 +9620,16 @@ type SessionUsageUpdate struct {
 	//
 	// Omitted leaves the last reported total unchanged. 'null' clears it. A value replaces it
 	// as a whole.
-	CumulativeUsage *CumulativeUsage `json:"cumulativeUsage,omitzero"`
-	SessionUpdate   string           `json:"sessionUpdate"`
+	CumulativeUsage Patch[CumulativeUsage] `json:"cumulativeUsage,omitzero"`
+	SessionUpdate   string                 `json:"sessionUpdate"`
 	// Total context window size in tokens.
 	//
 	// Omitted leaves the last reported size unchanged. 'null' clears it. A value replaces it.
-	Size *int `json:"size,omitzero"`
+	Size Patch[int] `json:"size,omitzero"`
 	// Tokens currently in context.
 	//
 	// Omitted leaves the last reported value unchanged. 'null' clears it. A value replaces it.
-	Used *int `json:"used,omitzero"`
+	Used Patch[int] `json:"used,omitzero"`
 }
 
 // Information for the user that is not part of session history.
@@ -9664,19 +9664,19 @@ type SessionCompactionUpdate struct {
 	// MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Metadata Patches](https://agentclientprotocol.com/protocol/v2/draft/extensibility#metadata-patches)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta Patch[map[string]any] `json:"_meta,omitzero"`
 	// The Agent-owned ID of this compaction, unique within the session.
 	CompactionId CompactionId `json:"compactionId"`
 	// Human-readable details of a compaction error, in plain text.
-	Error         *string `json:"error,omitzero"`
-	SessionUpdate string  `json:"sessionUpdate"`
+	Error         Patch[string] `json:"error,omitzero"`
+	SessionUpdate string        `json:"sessionUpdate"`
 	// Current lifecycle status.
 	//
 	// Omission leaves the status unchanged, 'null' resets it to 'in_progress', and a value
 	// replaces it. A new compaction starts as 'in_progress'.
-	Status *CompactionStatus `json:"status,omitzero"`
+	Status Patch[CompactionStatus] `json:"status,omitzero"`
 	// Complete replacement user-displayable summary content for the compaction.
-	Summary []ContentBlock `json:"summary,omitempty"`
+	Summary Patch[[]ContentBlock] `json:"summary,omitzero"`
 }
 
 // A content block appended to a context compaction's retained summary.
@@ -9749,7 +9749,7 @@ type SessionCursorUpdate struct {
 	// MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Metadata Patches](https://agentclientprotocol.com/protocol/v2/draft/extensibility#metadata-patches)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta Patch[map[string]any] `json:"_meta,omitzero"`
 	// Where the cursor is, relative to an entity the Client holds.
 	//
 	// Required on the first update for a cursor. The Agent MUST NOT change it afterwards.
@@ -9760,7 +9760,7 @@ type SessionCursorUpdate struct {
 	//
 	// Omission leaves the capabilities unchanged, 'null' clears them, and an object replaces
 	// the whole previous value. A new cursor starts with none.
-	Capabilities *CursorCapabilities `json:"capabilities,omitzero"`
+	Capabilities Patch[CursorCapabilities] `json:"capabilities,omitzero"`
 	// The Agent-owned ID of this cursor, unique within the session.
 	CursorId      CursorId `json:"cursorId"`
 	SessionUpdate string   `json:"sessionUpdate"`
@@ -9830,14 +9830,14 @@ type SessionSubagentUpdate struct {
 	// MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Metadata Patches](https://agentclientprotocol.com/protocol/v2/draft/extensibility#metadata-patches)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta Patch[map[string]any] `json:"_meta,omitzero"`
 	// Additional workspace roots for the child. Each path MUST be absolute.
 	//
 	// Optional and nullable. Omitted means unchanged. 'null' clears the
 	// reported value. While unset, the child inherits its immediate parent's
 	// effective additional directories, independently of 'cwd'. A concrete
 	// array replaces the whole list. '[]' reports no additional directories.
-	AdditionalDirectories []AbsolutePath `json:"additionalDirectories,omitempty"`
+	AdditionalDirectories Patch[[]AbsolutePath] `json:"additionalDirectories,omitzero"`
 	// Client-initiated session mutations permitted for this subagent session.
 	//
 	// Read-only operations retain their normal protocol semantics and
@@ -9848,13 +9848,13 @@ type SessionSubagentUpdate struct {
 	// Optional and nullable. Omitted means unchanged. 'null' clears the
 	// reported value. While unset, the child inherits its immediate parent's
 	// effective working directory.
-	Cwd *AbsolutePath `json:"cwd,omitzero"`
+	Cwd Patch[AbsolutePath] `json:"cwd,omitzero"`
 	// The parent's human-readable description of the child's role or purpose.
 	// May contain Markdown.
 	//
 	// Optional and nullable. Omitted means unchanged. 'null' clears it. This is
 	// current display metadata, not the history of instructions sent to the child.
-	Description *string `json:"description,omitzero"`
+	Description Patch[string] `json:"description,omitzero"`
 	// The opaque session ID identifying the child in all ACP messages.
 	SessionId     SessionId `json:"sessionId"`
 	SessionUpdate string    `json:"sessionUpdate"`
@@ -9863,12 +9863,12 @@ type SessionSubagentUpdate struct {
 	// Optional and nullable. Omitted means unchanged. 'null' removes the
 	// current report and leaves activity unconfirmed (not idle or cancelled).
 	// A concrete 'StateUpdate' replaces the entire previous snapshot.
-	State *StateUpdate `json:"state,omitzero"`
+	State Patch[StateUpdate] `json:"state,omitzero"`
 	// The parent's human-readable display title for this child, in plain text. It need not be unique.
 	//
 	// Optional and nullable. Omitted means unchanged. 'null' clears it. If no
 	// title is set, the Client chooses a fallback presentation.
-	Title *string `json:"title,omitzero"`
+	Title Patch[string] `json:"title,omitzero"`
 }
 
 // A message upsert observed in this session's transcript, sent to or
@@ -9882,10 +9882,10 @@ type SessionUpdateSessionMessage struct {
 	// MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Metadata Patches](https://agentclientprotocol.com/protocol/v2/draft/extensibility#metadata-patches)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta Patch[map[string]any] `json:"_meta,omitzero"`
 	// Omitted leaves content unchanged. 'null' clears it. A concrete array
 	// replaces the whole content collection.
-	Content []ContentBlock `json:"content,omitempty"`
+	Content Patch[[]ContentBlock] `json:"content,omitzero"`
 	// Identifier of this message within the enclosing session's transcript.
 	MessageId MessageId `json:"messageId"`
 	// On an outgoing view, the 'messageId' of the same message's incoming view in the
@@ -9893,22 +9893,22 @@ type SessionUpdateSessionMessage struct {
 	//
 	// Omitted leaves the stored value unchanged. 'null' clears it. A value replaces it. It can arrive
 	// after the message starts streaming.
-	RecipientMessageId *MessageId `json:"recipientMessageId,omitzero"`
+	RecipientMessageId Patch[MessageId] `json:"recipientMessageId,omitzero"`
 	// The receiving session.
 	//
 	// Omitted leaves the stored value unchanged. 'null' clears it. A value replaces it.
-	RecipientSessionId *SessionId `json:"recipientSessionId,omitzero"`
+	RecipientSessionId Patch[SessionId] `json:"recipientSessionId,omitzero"`
 	// On an incoming view, the 'messageId' of the same message's outgoing view in the
 	// sender's transcript.
 	//
 	// Omitted leaves the stored value unchanged. 'null' clears it. A value replaces it. It can arrive
 	// after the message starts streaming.
-	SenderMessageId *MessageId `json:"senderMessageId,omitzero"`
+	SenderMessageId Patch[MessageId] `json:"senderMessageId,omitzero"`
 	// The sending session.
 	//
 	// Omitted leaves the stored value unchanged. 'null' clears it. A value replaces it.
-	SenderSessionId *SessionId `json:"senderSessionId,omitzero"`
-	SessionUpdate   string     `json:"sessionUpdate"`
+	SenderSessionId Patch[SessionId] `json:"senderSessionId,omitzero"`
+	SessionUpdate   string           `json:"sessionUpdate"`
 }
 
 // One content block appended to a sent or received session message.
@@ -11644,14 +11644,14 @@ type SubagentUpdate struct {
 	// MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Metadata Patches](https://agentclientprotocol.com/protocol/v2/draft/extensibility#metadata-patches)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta Patch[map[string]any] `json:"_meta,omitzero"`
 	// Additional workspace roots for the child. Each path MUST be absolute.
 	//
 	// Optional and nullable. Omitted means unchanged. 'null' clears the
 	// reported value. While unset, the child inherits its immediate parent's
 	// effective additional directories, independently of 'cwd'. A concrete
 	// array replaces the whole list. '[]' reports no additional directories.
-	AdditionalDirectories []AbsolutePath `json:"additionalDirectories,omitempty"`
+	AdditionalDirectories Patch[[]AbsolutePath] `json:"additionalDirectories,omitzero"`
 	// Client-initiated session mutations permitted for this subagent session.
 	//
 	// Read-only operations retain their normal protocol semantics and
@@ -11662,13 +11662,13 @@ type SubagentUpdate struct {
 	// Optional and nullable. Omitted means unchanged. 'null' clears the
 	// reported value. While unset, the child inherits its immediate parent's
 	// effective working directory.
-	Cwd *AbsolutePath `json:"cwd,omitzero"`
+	Cwd Patch[AbsolutePath] `json:"cwd,omitzero"`
 	// The parent's human-readable description of the child's role or purpose.
 	// May contain Markdown.
 	//
 	// Optional and nullable. Omitted means unchanged. 'null' clears it. This is
 	// current display metadata, not the history of instructions sent to the child.
-	Description *string `json:"description,omitzero"`
+	Description Patch[string] `json:"description,omitzero"`
 	// The opaque session ID identifying the child in all ACP messages.
 	SessionId SessionId `json:"sessionId"`
 	// The child's current foreground state, mirrored onto its parent association.
@@ -11676,12 +11676,12 @@ type SubagentUpdate struct {
 	// Optional and nullable. Omitted means unchanged. 'null' removes the
 	// current report and leaves activity unconfirmed (not idle or cancelled).
 	// A concrete 'StateUpdate' replaces the entire previous snapshot.
-	State *StateUpdate `json:"state,omitzero"`
+	State Patch[StateUpdate] `json:"state,omitzero"`
 	// The parent's human-readable display title for this child, in plain text. It need not be unique.
 	//
 	// Optional and nullable. Omitted means unchanged. 'null' clears it. If no
 	// title is set, the Client chooses a fallback presentation.
-	Title *string `json:"title,omitzero"`
+	Title Patch[string] `json:"title,omitzero"`
 }
 
 // Client-provided system-level instructions for a session.
@@ -11866,12 +11866,12 @@ type TerminalUpdate struct {
 	// MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Metadata Patches](https://agentclientprotocol.com/protocol/v2/draft/extensibility#metadata-patches)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta Patch[map[string]any] `json:"_meta,omitzero"`
 	// Client-initiated controls this terminal currently supports, such as cancellation.
 	//
 	// Omission leaves the capabilities unchanged, 'null' clears them, and an object replaces
 	// the whole previous value. A new terminal starts with none.
-	Capabilities *TerminalCapabilities `json:"capabilities,omitzero"`
+	Capabilities Patch[TerminalCapabilities] `json:"capabilities,omitzero"`
 	// The command being run.
 	Command *string `json:"command,omitzero"`
 	// The absolute working directory of the command.
@@ -12368,12 +12368,12 @@ type ToolCallUpdate struct {
 	// MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Metadata Patches](https://agentclientprotocol.com/protocol/v2/draft/extensibility#metadata-patches)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta Patch[map[string]any] `json:"_meta,omitzero"`
 	// Client-initiated controls this tool call currently supports, such as cancellation.
 	//
 	// Omission leaves the capabilities unchanged, 'null' clears them, and an object replaces
 	// the whole previous value. A new tool call starts with none.
-	Capabilities *ToolCallCapabilities `json:"capabilities,omitzero"`
+	Capabilities Patch[ToolCallCapabilities] `json:"capabilities,omitzero"`
 	// Content produced by the tool call.
 	Content []ToolCallContent `json:"content,omitempty"`
 	// The category of tool being invoked.
@@ -12381,7 +12381,7 @@ type ToolCallUpdate struct {
 	//
 	// Omission leaves the kind unchanged, 'null' resets it to 'other', and a value replaces it.
 	// A new tool call starts as 'other'.
-	Kind *ToolKind `json:"kind,omitzero"`
+	Kind Patch[ToolKind] `json:"kind,omitzero"`
 	// File locations affected by this tool call.
 	// Enables "follow-along" features in Clients.
 	Locations []ToolCallLocation `json:"locations,omitempty"`
@@ -12391,7 +12391,7 @@ type ToolCallUpdate struct {
 	// change, 'null' clears the name, and a string replaces it. For a tool
 	// call ID the Client has not seen before, omission or 'null' means that no
 	// tool name is available.
-	Name *string `json:"name,omitzero"`
+	Name Patch[string] `json:"name,omitzero"`
 	// Raw input parameters sent to the tool.
 	RawInput any `json:"rawInput,omitzero"`
 	// Raw output returned by the tool.
@@ -12401,12 +12401,12 @@ type ToolCallUpdate struct {
 	// Omission leaves the status unchanged, 'null' resets it to 'pending', and a value
 	// replaces it. A new tool call starts as 'pending'. Agents do not move a tool call
 	// back to 'pending' once it has another status.
-	Status *ToolCallStatus `json:"status,omitzero"`
+	Status Patch[ToolCallStatus] `json:"status,omitzero"`
 	// Human-readable plain-text title describing what the tool is doing.
 	//
 	// Omission leaves the title unchanged, 'null' unsets it, and a string replaces it.
 	// A new tool call starts without a title.
-	Title *string `json:"title,omitzero"`
+	Title Patch[string] `json:"title,omitzero"`
 	// Unique identifier for this tool call within the session.
 	ToolCallId ToolCallId `json:"toolCallId"`
 }
@@ -17051,11 +17051,11 @@ type UsageUpdate struct {
 	// MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Metadata Patches](https://agentclientprotocol.com/protocol/v2/draft/extensibility#metadata-patches)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta Patch[map[string]any] `json:"_meta,omitzero"`
 	// Cumulative session cost.
 	//
 	// Omitted leaves the last reported cost unchanged. 'null' clears it. A value replaces it.
-	Cost *Cost `json:"cost,omitzero"`
+	Cost Patch[Cost] `json:"cost,omitzero"`
 	// **UNSTABLE**
 	//
 	// This capability is not part of the spec yet, and may be removed or changed at any point.
@@ -17064,15 +17064,15 @@ type UsageUpdate struct {
 	//
 	// Omitted leaves the last reported total unchanged. 'null' clears it. A value replaces it
 	// as a whole.
-	CumulativeUsage *CumulativeUsage `json:"cumulativeUsage,omitzero"`
+	CumulativeUsage Patch[CumulativeUsage] `json:"cumulativeUsage,omitzero"`
 	// Total context window size in tokens.
 	//
 	// Omitted leaves the last reported size unchanged. 'null' clears it. A value replaces it.
-	Size *int `json:"size,omitzero"`
+	Size Patch[int] `json:"size,omitzero"`
 	// Tokens currently in context.
 	//
 	// Omitted leaves the last reported value unchanged. 'null' clears it. A value replaces it.
-	Used *int `json:"used,omitzero"`
+	Used Patch[int] `json:"used,omitzero"`
 }
 
 // A user message upsert.
@@ -17097,7 +17097,7 @@ type UserMessage struct {
 	// MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Metadata Patches](https://agentclientprotocol.com/protocol/v2/draft/extensibility#metadata-patches)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta Patch[map[string]any] `json:"_meta,omitzero"`
 	// Complete replacement content for this message.
 	Content []ContentBlock `json:"content,omitempty"`
 	// A unique identifier for the message.

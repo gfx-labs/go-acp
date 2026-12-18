@@ -24,6 +24,9 @@ import acp "github.com/gfx-labs/go-acp"
   `session/update` arrives in order. `Arrival(ctx)` gives a message's
   position in the read order, for ordering a `session/cancel` against
   prompts.
+- `Patch[T]` holds an update field for which null means clear, such as the
+  `title` of a `session_info_update`: unset (absent), `PatchNull` or
+  `PatchSet(v)`.
 - `acptest` drives an agent from a test with raw JSON lines.
 
 Requires Go 1.27 (`encoding/json/v2`). Dependencies: `valyala/bytebufferpool`,

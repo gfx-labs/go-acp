@@ -1106,15 +1106,15 @@ type CompactionSummaryChunk struct {
 // 'summary: []' also clears the summary.
 type CompactionUpdate struct {
 	// Extensible metadata patch for this compaction.
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta Patch[map[string]any] `json:"_meta,omitzero"`
 	// The Agent-owned ID of this compaction, unique within the session.
 	CompactionId CompactionId `json:"compactionId"`
 	// Human-readable error details for the compaction.
-	Error *string `json:"error,omitzero"`
+	Error Patch[string] `json:"error,omitzero"`
 	// Current lifecycle status.
 	Status CompactionStatus `json:"status"`
 	// Complete replacement user-displayable summary content for the compaction.
-	Summary []ContentBlock `json:"summary,omitempty"`
+	Summary Patch[[]ContentBlock] `json:"summary,omitzero"`
 }
 
 // Notification sent by the agent when a URL-based elicitation is complete.
@@ -2546,7 +2546,7 @@ type CursorToolCallAnchor struct {
 // See the [Session Cursors RFD](https://agentclientprotocol.com/rfds/session-cursors).
 type CursorUpdate struct {
 	// Extensible metadata patch for this cursor.
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta Patch[map[string]any] `json:"_meta,omitzero"`
 	// Where the cursor is, relative to an entity the Client holds.
 	//
 	// Required on the first update for a cursor. The Agent MUST NOT change it afterwards.
@@ -2557,7 +2557,7 @@ type CursorUpdate struct {
 	//
 	// Omission leaves the capabilities unchanged, 'null' clears them, and an object replaces
 	// the whole previous value. A new cursor starts with none.
-	Capabilities *CursorCapabilities `json:"capabilities,omitzero"`
+	Capabilities Patch[CursorCapabilities] `json:"capabilities,omitzero"`
 	// The Agent-owned ID of this cursor, unique within the session.
 	CursorId CursorId `json:"cursorId"`
 }
@@ -6887,9 +6887,9 @@ type SessionInfoUpdate struct {
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
 	Meta map[string]any `json:"_meta,omitempty"`
 	// Human-readable title for the session. Set to null to clear.
-	Title *string `json:"title,omitzero"`
+	Title Patch[string] `json:"title,omitzero"`
 	// ISO 8601 timestamp of last activity. Set to null to clear.
-	UpdatedAt *string `json:"updatedAt,omitzero"`
+	UpdatedAt Patch[string] `json:"updatedAt,omitzero"`
 }
 
 // Capabilities for the 'session/list' method.
@@ -6909,10 +6909,10 @@ type SessionMessage struct {
 	// Omitted leaves metadata unchanged. 'null' removes it.
 	//
 	// Implementations MUST NOT make assumptions about values in '_meta'.
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta Patch[map[string]any] `json:"_meta,omitzero"`
 	// Omitted leaves content unchanged. 'null' or '[]' clears it.
 	// A non-empty array replaces all content.
-	Content []ContentBlock `json:"content,omitempty"`
+	Content Patch[[]ContentBlock] `json:"content,omitzero"`
 	// Identifier of this message within the enclosing session's transcript.
 	MessageId MessageId `json:"messageId"`
 	// On an outgoing view, the 'messageId' of the same message's incoming view in the
@@ -6920,21 +6920,21 @@ type SessionMessage struct {
 	//
 	// Omitted leaves the stored value unchanged. 'null' clears it. A value replaces it. It can arrive
 	// after the message starts streaming.
-	RecipientMessageId *MessageId `json:"recipientMessageId,omitzero"`
+	RecipientMessageId Patch[MessageId] `json:"recipientMessageId,omitzero"`
 	// The receiving session.
 	//
 	// Omitted leaves the stored value unchanged. 'null' clears it. A value replaces it.
-	RecipientSessionId *SessionId `json:"recipientSessionId,omitzero"`
+	RecipientSessionId Patch[SessionId] `json:"recipientSessionId,omitzero"`
 	// On an incoming view, the 'messageId' of the same message's outgoing view in the
 	// sender's transcript.
 	//
 	// Omitted leaves the stored value unchanged. 'null' clears it. A value replaces it. It can arrive
 	// after the message starts streaming.
-	SenderMessageId *MessageId `json:"senderMessageId,omitzero"`
+	SenderMessageId Patch[MessageId] `json:"senderMessageId,omitzero"`
 	// The sending session.
 	//
 	// Omitted leaves the stored value unchanged. 'null' clears it. A value replaces it.
-	SenderSessionId *SessionId `json:"senderSessionId,omitzero"`
+	SenderSessionId Patch[SessionId] `json:"senderSessionId,omitzero"`
 }
 
 // A streamed content block of an inter-session message.
@@ -7426,9 +7426,9 @@ type SessionSessionInfoUpdate struct {
 	Meta          map[string]any `json:"_meta,omitempty"`
 	SessionUpdate string         `json:"sessionUpdate"`
 	// Human-readable title for the session. Set to null to clear.
-	Title *string `json:"title,omitzero"`
+	Title Patch[string] `json:"title,omitzero"`
 	// ISO 8601 timestamp of last activity. Set to null to clear.
-	UpdatedAt *string `json:"updatedAt,omitzero"`
+	UpdatedAt Patch[string] `json:"updatedAt,omitzero"`
 }
 
 // Context window and cost update for the session.
@@ -7449,8 +7449,8 @@ type SessionUsageUpdate struct {
 	//
 	// Omitted leaves the last reported total unchanged. 'null' clears it. A value replaces it
 	// as a whole.
-	CumulativeUsage *CumulativeUsage `json:"cumulativeUsage,omitzero"`
-	SessionUpdate   string           `json:"sessionUpdate"`
+	CumulativeUsage Patch[CumulativeUsage] `json:"cumulativeUsage,omitzero"`
+	SessionUpdate   string                 `json:"sessionUpdate"`
 	// Total context window size in tokens.
 	Size int `json:"size"`
 	// Tokens currently in context.
@@ -7483,16 +7483,16 @@ type SessionUpdateNotice struct {
 // the 'session.compaction' Client capability.
 type SessionCompactionUpdate struct {
 	// Extensible metadata patch for this compaction.
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta Patch[map[string]any] `json:"_meta,omitzero"`
 	// The Agent-owned ID of this compaction, unique within the session.
 	CompactionId CompactionId `json:"compactionId"`
 	// Human-readable error details for the compaction.
-	Error         *string `json:"error,omitzero"`
-	SessionUpdate string  `json:"sessionUpdate"`
+	Error         Patch[string] `json:"error,omitzero"`
+	SessionUpdate string        `json:"sessionUpdate"`
 	// Current lifecycle status.
 	Status CompactionStatus `json:"status"`
 	// Complete replacement user-displayable summary content for the compaction.
-	Summary []ContentBlock `json:"summary,omitempty"`
+	Summary Patch[[]ContentBlock] `json:"summary,omitzero"`
 }
 
 // A content block appended to a context compaction's retained summary.
@@ -7542,7 +7542,7 @@ type SessionPromptSuggestionsUpdate struct {
 // the 'session.cursors' Client capability.
 type SessionCursorUpdate struct {
 	// Extensible metadata patch for this cursor.
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta Patch[map[string]any] `json:"_meta,omitzero"`
 	// Where the cursor is, relative to an entity the Client holds.
 	//
 	// Required on the first update for a cursor. The Agent MUST NOT change it afterwards.
@@ -7553,7 +7553,7 @@ type SessionCursorUpdate struct {
 	//
 	// Omission leaves the capabilities unchanged, 'null' clears them, and an object replaces
 	// the whole previous value. A new cursor starts with none.
-	Capabilities *CursorCapabilities `json:"capabilities,omitzero"`
+	Capabilities Patch[CursorCapabilities] `json:"capabilities,omitzero"`
 	// The Agent-owned ID of this cursor, unique within the session.
 	CursorId      CursorId `json:"cursorId"`
 	SessionUpdate string   `json:"sessionUpdate"`
@@ -7603,7 +7603,7 @@ type SessionSubagentUpdate struct {
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
 	// Omitted means unchanged. 'null' removes the metadata.
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta Patch[map[string]any] `json:"_meta,omitzero"`
 	// Additional workspace roots for the child. Each path MUST be absolute.
 	//
 	// Optional and nullable. Omitted means unchanged. 'null' clears the
@@ -7611,27 +7611,27 @@ type SessionSubagentUpdate struct {
 	// effective additional directories, independently of 'cwd'. A concrete
 	// array replaces the whole list. '[]' reports no additional directories.
 	// Clients use these values for the child's root set.
-	AdditionalDirectories []string `json:"additionalDirectories,omitempty"`
+	AdditionalDirectories Patch[[]string] `json:"additionalDirectories,omitzero"`
 	// Client-initiated session mutations permitted for this subagent session.
 	//
 	// Omitted means unchanged. 'null' clears the capability set and disables
 	// child mutations. If never supplied, no session mutations are permitted.
 	// Read-only operations retain their normal protocol semantics and capability
 	// requirements. A concrete object replaces the whole capability set.
-	Capabilities *SubagentSessionCapabilities `json:"capabilities,omitzero"`
+	Capabilities Patch[SubagentSessionCapabilities] `json:"capabilities,omitzero"`
 	// The child's working directory. Must be an absolute path.
 	//
 	// Optional and nullable. Omitted means unchanged. 'null' clears the
 	// reported value. While unset, the child inherits its immediate parent's
 	// effective working directory. Clients use this value for the child's
 	// root set and as the default terminal working directory.
-	Cwd *string `json:"cwd,omitzero"`
+	Cwd Patch[string] `json:"cwd,omitzero"`
 	// The parent's human-readable description of the child's role or purpose.
 	//
 	// Omitted means unchanged. 'null' clears it. If unset, the Client chooses
 	// a fallback presentation. This is current display metadata, not the
 	// history of instructions sent to the child.
-	Description *string `json:"description,omitzero"`
+	Description Patch[string] `json:"description,omitzero"`
 	// The opaque session ID identifying the child in all ACP messages.
 	SessionId     SessionId `json:"sessionId"`
 	SessionUpdate string    `json:"sessionUpdate"`
@@ -7641,12 +7641,12 @@ type SessionSubagentUpdate struct {
 	// asserting idle or sending an 'unknown' snapshot. A concrete state
 	// replaces the previous state object wholesale. If never supplied, the
 	// current activity is unset/unconfirmed.
-	State *StateUpdate `json:"state,omitzero"`
+	State Patch[StateUpdate] `json:"state,omitzero"`
 	// The parent's human-readable display title for this child. It need not be unique.
 	//
 	// Omitted means unchanged. 'null' clears it. If unset, the Client chooses
 	// a fallback presentation.
-	Title *string `json:"title,omitzero"`
+	Title Patch[string] `json:"title,omitzero"`
 }
 
 // A message upsert observed in this session's transcript, sent to or
@@ -7660,10 +7660,10 @@ type SessionUpdateSessionMessage struct {
 	// Omitted leaves metadata unchanged. 'null' removes it.
 	//
 	// Implementations MUST NOT make assumptions about values in '_meta'.
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta Patch[map[string]any] `json:"_meta,omitzero"`
 	// Omitted leaves content unchanged. 'null' or '[]' clears it.
 	// A non-empty array replaces all content.
-	Content []ContentBlock `json:"content,omitempty"`
+	Content Patch[[]ContentBlock] `json:"content,omitzero"`
 	// Identifier of this message within the enclosing session's transcript.
 	MessageId MessageId `json:"messageId"`
 	// On an outgoing view, the 'messageId' of the same message's incoming view in the
@@ -7671,22 +7671,22 @@ type SessionUpdateSessionMessage struct {
 	//
 	// Omitted leaves the stored value unchanged. 'null' clears it. A value replaces it. It can arrive
 	// after the message starts streaming.
-	RecipientMessageId *MessageId `json:"recipientMessageId,omitzero"`
+	RecipientMessageId Patch[MessageId] `json:"recipientMessageId,omitzero"`
 	// The receiving session.
 	//
 	// Omitted leaves the stored value unchanged. 'null' clears it. A value replaces it.
-	RecipientSessionId *SessionId `json:"recipientSessionId,omitzero"`
+	RecipientSessionId Patch[SessionId] `json:"recipientSessionId,omitzero"`
 	// On an incoming view, the 'messageId' of the same message's outgoing view in the
 	// sender's transcript.
 	//
 	// Omitted leaves the stored value unchanged. 'null' clears it. A value replaces it. It can arrive
 	// after the message starts streaming.
-	SenderMessageId *MessageId `json:"senderMessageId,omitzero"`
+	SenderMessageId Patch[MessageId] `json:"senderMessageId,omitzero"`
 	// The sending session.
 	//
 	// Omitted leaves the stored value unchanged. 'null' clears it. A value replaces it.
-	SenderSessionId *SessionId `json:"senderSessionId,omitzero"`
-	SessionUpdate   string     `json:"sessionUpdate"`
+	SenderSessionId Patch[SessionId] `json:"senderSessionId,omitzero"`
+	SessionUpdate   string           `json:"sessionUpdate"`
 }
 
 // One content block appended to a sent or received session message.
@@ -9092,7 +9092,7 @@ type SubagentUpdate struct {
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
 	// Omitted means unchanged. 'null' removes the metadata.
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta Patch[map[string]any] `json:"_meta,omitzero"`
 	// Additional workspace roots for the child. Each path MUST be absolute.
 	//
 	// Optional and nullable. Omitted means unchanged. 'null' clears the
@@ -9100,27 +9100,27 @@ type SubagentUpdate struct {
 	// effective additional directories, independently of 'cwd'. A concrete
 	// array replaces the whole list. '[]' reports no additional directories.
 	// Clients use these values for the child's root set.
-	AdditionalDirectories []string `json:"additionalDirectories,omitempty"`
+	AdditionalDirectories Patch[[]string] `json:"additionalDirectories,omitzero"`
 	// Client-initiated session mutations permitted for this subagent session.
 	//
 	// Omitted means unchanged. 'null' clears the capability set and disables
 	// child mutations. If never supplied, no session mutations are permitted.
 	// Read-only operations retain their normal protocol semantics and capability
 	// requirements. A concrete object replaces the whole capability set.
-	Capabilities *SubagentSessionCapabilities `json:"capabilities,omitzero"`
+	Capabilities Patch[SubagentSessionCapabilities] `json:"capabilities,omitzero"`
 	// The child's working directory. Must be an absolute path.
 	//
 	// Optional and nullable. Omitted means unchanged. 'null' clears the
 	// reported value. While unset, the child inherits its immediate parent's
 	// effective working directory. Clients use this value for the child's
 	// root set and as the default terminal working directory.
-	Cwd *string `json:"cwd,omitzero"`
+	Cwd Patch[string] `json:"cwd,omitzero"`
 	// The parent's human-readable description of the child's role or purpose.
 	//
 	// Omitted means unchanged. 'null' clears it. If unset, the Client chooses
 	// a fallback presentation. This is current display metadata, not the
 	// history of instructions sent to the child.
-	Description *string `json:"description,omitzero"`
+	Description Patch[string] `json:"description,omitzero"`
 	// The opaque session ID identifying the child in all ACP messages.
 	SessionId SessionId `json:"sessionId"`
 	// Current state snapshot for the child session.
@@ -9129,12 +9129,12 @@ type SubagentUpdate struct {
 	// asserting idle or sending an 'unknown' snapshot. A concrete state
 	// replaces the previous state object wholesale. If never supplied, the
 	// current activity is unset/unconfirmed.
-	State *StateUpdate `json:"state,omitzero"`
+	State Patch[StateUpdate] `json:"state,omitzero"`
 	// The parent's human-readable display title for this child. It need not be unique.
 	//
 	// Omitted means unchanged. 'null' clears it. If unset, the Client chooses
 	// a fallback presentation.
-	Title *string `json:"title,omitzero"`
+	Title Patch[string] `json:"title,omitzero"`
 }
 
 // Client-provided system-level instructions for a session.
@@ -11999,7 +11999,7 @@ type UsageUpdate struct {
 	//
 	// Omitted leaves the last reported total unchanged. 'null' clears it. A value replaces it
 	// as a whole.
-	CumulativeUsage *CumulativeUsage `json:"cumulativeUsage,omitzero"`
+	CumulativeUsage Patch[CumulativeUsage] `json:"cumulativeUsage,omitzero"`
 	// Total context window size in tokens.
 	Size int `json:"size"`
 	// Tokens currently in context.
