@@ -825,13 +825,17 @@ func (v *AuthStatusResponse) Validate() error {
 
 // Notification the Agent sends when its authentication status changes.
 //
-// Carries the same fields as the 'auth/status' response. Each notification is a
-// complete snapshot that replaces the status the Client holds. It applies to the
-// whole connection, not to one session.
+// Each notification has the same fields as an 'auth/status' result. It is a
+// complete snapshot that replaces the status the Client holds for the
+// whole connection.
 //
-// Agents that advertise the 'auth.status' capability MAY send it at any time after
-// 'initialize', and SHOULD only send it when the reported status differs from the
-// last one sent on the connection.
+// Agents that advertise 'auth.status' MAY send 'auth/status_update' at any
+// time after 'initialize'.
+//
+// After the first snapshot, the Agent SHOULD send an update only if the new
+// snapshot differs from the previous one. The previous snapshot is the
+// 'auth/status' result or 'auth/status_update' notification the Agent sent
+// most recently on the same connection.
 //
 // See protocol docs: [Status updates](https://agentclientprotocol.com/protocol/v2/draft/authentication#status-updates)
 type AuthStatusUpdateNotification struct {
@@ -1331,13 +1335,23 @@ func (v *BackgroundToolCall) Validate() error {
 	return nil
 }
 
-// One piece of work running independently of the session's foreground work.
+// An item in the 'background' list of a 'state_update' snapshot.
+// Each item identifies work that continues independently of foreground work.
 //
-// Items reference entities the Client already tracks. The Agent MUST announce each item
-// before the first snapshot that lists it, and MUST report a terminal's 'exitStatus' or a
-// tool call's final status before the snapshot that removes it. Each piece of work is
-// listed once: process-backed work is listed as its terminal, and the Agent MUST NOT
-// also list a tool call whose only live work is a listed terminal.
+// The Agent MUST announce each item before the first snapshot that lists it.
+// The Agent MUST keep a listed terminal or tool call in each new 'background'
+// list until the work ends or moves to the foreground.
+//
+// While foreground work waits for an item, the Agent leaves that item out of
+// 'background'. If the work continues independently after the wait, the Agent
+// lists it again.
+//
+// When a listed terminal exits or a listed tool call ends, the Agent MUST
+// report the terminal's 'exitStatus' or the tool call's final status before
+// the snapshot that removes the item.
+//
+// The Agent lists a background process as a terminal. If that process is the
+// only remaining work for a tool call, the Agent MUST NOT also list the call.
 //
 // See protocol docs: [Background Work](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#background-work)
 // A process that keeps running after its tool call returned control to the model.
@@ -1361,9 +1375,9 @@ func (v *BackgroundWorkTerminal) Validate() error {
 	return nil
 }
 
-// Work started by a tool call that continues without a process of its own, such as
-// a watcher, a workflow, or a scheduled wakeup. 'pending' and 'paused' tool calls
-// stay listed.
+// Work without a process of its own, such as a watcher, a workflow, or
+// a scheduled wakeup. A background tool call stays listed even when its
+// status is 'pending' or 'paused'.
 type BackgroundWorkToolCall struct {
 	// The _meta property is reserved by ACP to allow Clients and Agents to attach additional
 	// metadata to their interactions. Omitted and 'null' are equivalent and mean no metadata.
@@ -1429,9 +1443,9 @@ type BackgroundWork struct {
 	// A process that keeps running after its tool call returned control to the model.
 	// Live until its 'terminal_update' reports 'exitStatus'.
 	Terminal *BackgroundWorkTerminal `json:"-"`
-	// Work started by a tool call that continues without a process of its own, such as
-	// a watcher, a workflow, or a scheduled wakeup. 'pending' and 'paused' tool calls
-	// stay listed.
+	// Work without a process of its own, such as a watcher, a workflow, or
+	// a scheduled wakeup. A background tool call stays listed even when its
+	// status is 'pending' or 'paused'.
 	ToolCall *BackgroundWorkToolCall `json:"-"`
 	// A detached subagent session that has anything running: its state is not 'idle', or
 	// its own 'background' list is non-empty or not reported.
@@ -1702,17 +1716,21 @@ func (v *CancelSessionNotification) Validate() error {
 
 // Request parameters for cancelling one terminal.
 //
-// Clients MUST NOT send it unless the terminal currently advertises 'capabilities.cancel'.
+// The Client MUST NOT send 'terminal/cancel' unless the terminal currently
+// advertises 'capabilities.cancel'.
 //
-// The Agent responds once it has accepted the cancellation. The response does not mean
-// the work has stopped. The Agent confirms it with a 'terminal_update' that sets
-// 'exitStatus'. Cancelling stops the process but does not release the terminal, and does
-// not change the status of a tool call that references it.
+// An empty result means the Agent accepted the request. The process can
+// still be running. The Agent confirms that it has stopped by setting
+// 'exitStatus' in a 'terminal_update'.
 //
-// The Agent responds with '-32602' if the terminal is unknown, has already exited, or is not
-// cancellable. Cancelling a terminal does not change the foreground state by itself.
+// An Agent that implements 'terminal/cancel' MUST respond with '-32602' (Invalid params)
+// if the terminal is unknown, has exited, or cannot be cancelled.
+// This includes a terminal that does not advertise 'capabilities.cancel'.
 //
-// See protocol docs: [Cancelling Terminals](https://agentclientprotocol.com/protocol/v2/draft/tool-calls#cancelling-terminals)
+// Cancelling a terminal does not release it, change the status of a tool
+// call that references it, or change the foreground state by itself.
+//
+// See protocol docs: [Cancelling terminals](https://agentclientprotocol.com/protocol/v2/draft/tool-calls#cancelling-terminals)
 type CancelTerminalRequest struct {
 	// The _meta property is reserved by ACP to allow Clients and Agents to attach additional
 	// metadata to their interactions. Omitted and 'null' are equivalent and mean no metadata.
@@ -1752,16 +1770,21 @@ func (v *CancelTerminalResponse) Validate() error {
 
 // Request parameters for cancelling one tool call.
 //
-// Clients MUST NOT send it unless the tool call currently advertises 'capabilities.cancel'.
+// The Client MUST NOT send 'tool_call/cancel' unless the tool call currently
+// advertises 'capabilities.cancel'.
 //
-// The Agent responds once it has accepted the cancellation. The response does not mean
-// the work has stopped. The Agent confirms it with a 'tool_call_update' to a final
-// status: normally 'cancelled', or 'completed' or 'failed' if the work finished first.
+// An empty result means the Agent accepted the request. The tool call can
+// still be running. A 'tool_call_update' reports the final status, usually
+// 'cancelled'. If the work finished first, the Agent MAY report 'completed'
+// or 'failed'.
 //
-// The Agent responds with '-32602' if the tool call is unknown, already final, or not
-// cancellable. Cancelling a tool call does not change the foreground state by itself.
+// An Agent that implements 'tool_call/cancel' MUST respond with '-32602' (Invalid params)
+// if the tool call is unknown, has a final status, or cannot be cancelled.
+// This includes a tool call that does not advertise 'capabilities.cancel'.
 //
-// See protocol docs: [Cancelling Tool Calls](https://agentclientprotocol.com/protocol/v2/draft/tool-calls#cancelling-tool-calls)
+// Cancelling a tool call does not change the foreground state by itself.
+//
+// See protocol docs: [Cancelling tool calls](https://agentclientprotocol.com/protocol/v2/draft/tool-calls#cancelling-tool-calls)
 type CancelToolCallRequest struct {
 	// The _meta property is reserved by ACP to allow Clients and Agents to attach additional
 	// metadata to their interactions. Omitted and 'null' are equivalent and mean no metadata.
@@ -5917,7 +5940,9 @@ type ErrorCodeInvalidRequest int
 // **Method not found**: The method does not exist or is not available.
 type ErrorCodeMethodNotFound int
 
-// **Invalid params**: Invalid method parameter(s).
+// **Invalid params**: The parameters are malformed or contain a value the receiver does not support.
+//
+// See protocol docs: [Invalid parameters](https://agentclientprotocol.com/protocol/v2/draft/error#invalid-parameters)
 type ErrorCodeInvalidParams int
 
 // **Internal error**: Internal JSON-RPC error.
@@ -5963,7 +5988,9 @@ type ErrorCode struct {
 	InvalidRequest *ErrorCodeInvalidRequest `json:"-"`
 	// **Method not found**: The method does not exist or is not available.
 	MethodNotFound *ErrorCodeMethodNotFound `json:"-"`
-	// **Invalid params**: Invalid method parameter(s).
+	// **Invalid params**: The parameters are malformed or contain a value the receiver does not support.
+	//
+	// See protocol docs: [Invalid parameters](https://agentclientprotocol.com/protocol/v2/draft/error#invalid-parameters)
 	InvalidParams *ErrorCodeInvalidParams `json:"-"`
 	// **Internal error**: Internal JSON-RPC error.
 	InternalError *ErrorCodeInternalError `json:"-"`
@@ -7001,12 +7028,16 @@ func (v *Implementation) Validate() error {
 	return nil
 }
 
-// An initial value for a config option, sent in 'configOptions' on a session setup request.
+// One entry in the 'configOptions' array of a session setup request.
 //
-// An entry has the parameters of 'session/set_config_option' without 'sessionId'. The Agent
-// MUST ignore an entry with an unknown 'configId', a 'type' that does not match the option,
-// or a value that is not allowed. Unlike 'session/set_config_option', it does not reject the
-// request.
+// The entry uses the same fields as 'session/set_config_option' except 'sessionId'.
+// The Agent MUST reject the request with '-32602' (Invalid params) if it does
+// not support the value 'type', even when the 'configId' is unknown.
+//
+// For a valid request, the Agent MUST ignore an entry if the 'configId' is unknown,
+// the option expects a different value type, or the option does not accept the
+// value when the Agent processes the entry. For example, a 'select' option expects
+// an ID. An Agent that supports 'boolean' values ignores a boolean for that option.
 //
 // See protocol docs: [Initial values](https://agentclientprotocol.com/protocol/v2/draft/session-config-options#initial-values)
 // A 'SessionConfigValueId' string value ('type: "id"').
@@ -7056,14 +7087,11 @@ func (v *InitialSessionConfigOptionBoolean) Validate() error {
 	return nil
 }
 
-// Custom or future session configuration option value payload.
+// A value with a custom or future 'type'.
 //
-// Values beginning with '_' are reserved for implementation-specific
-// extensions. Unknown values that do not begin with '_' are reserved for
-// future ACP variants.
-//
-// Agents MUST reject a 'session/set_config_option' request with a value type
-// they do not support with '-32602'.
+// If the Agent does not support this 'type', it MUST reject the request with
+// '-32602' (Invalid params). This applies to both session setup and
+// 'session/set_config_option'.
 type InitialSessionConfigOptionOther struct {
 	// The _meta property is reserved by ACP to allow Clients and Agents to attach additional
 	// metadata to their interactions. Omitted and 'null' are equivalent and mean no metadata.
@@ -7073,13 +7101,10 @@ type InitialSessionConfigOptionOther struct {
 	Meta map[string]any `json:"_meta,omitempty"`
 	// The ID of the configuration option to set.
 	ConfigId SessionConfigId `json:"configId"`
-	// Custom or future session configuration option value type.
-	//
-	// Values beginning with '_' are reserved for implementation-specific
-	// extensions. Unknown values that do not begin with '_' are reserved for
-	// future ACP variants.
+	// The name of the value type. Names that start with '_' are reserved for
+	// extensions. ACP reserves all other unknown names for future value types.
 	Type string `json:"type"`
-	// Raw value payload for the custom or future value type.
+	// The JSON value for this type.
 	Value any `json:"value"`
 }
 
@@ -7095,14 +7120,11 @@ type InitialSessionConfigOption struct {
 	Id *InitialSessionConfigOptionId `json:"-"`
 	// A boolean value ('type: "boolean"').
 	Boolean *InitialSessionConfigOptionBoolean `json:"-"`
-	// Custom or future session configuration option value payload.
+	// A value with a custom or future 'type'.
 	//
-	// Values beginning with '_' are reserved for implementation-specific
-	// extensions. Unknown values that do not begin with '_' are reserved for
-	// future ACP variants.
-	//
-	// Agents MUST reject a 'session/set_config_option' request with a value type
-	// they do not support with '-32602'.
+	// If the Agent does not support this 'type', it MUST reject the request with
+	// '-32602' (Invalid params). This applies to both session setup and
+	// 'session/set_config_option'.
 	Other *InitialSessionConfigOptionOther `json:"-"`
 }
 
@@ -7388,6 +7410,8 @@ func (v *IntegerPropertySchema) Validate() error {
 }
 
 // Request parameters for listing existing sessions.
+//
+// 'session/list' is read-only. It does not resume or modify any session.
 type ListSessionsRequest struct {
 	// The _meta property is reserved by ACP to allow Clients and Agents to attach additional
 	// metadata to their interactions. Omitted and 'null' are equivalent and mean no metadata.
@@ -7409,13 +7433,15 @@ type ListSessionsRequest struct {
 	//
 	// Omitted and 'null' are equivalent and mean the first page is requested.
 	Cursor *SessionListCursor `json:"cursor,omitzero"`
-	// Filter sessions by working directory. Must be an absolute path.
+	// The absolute path of the working directory to match. The Agent MUST
+	// reject a relative path with '-32602' (Invalid params).
 	//
-	// Only sessions whose 'cwd' is this same directory match. Subdirectories and
-	// 'additionalDirectories' don't. Agents MAY normalize paths when comparing.
+	// Only sessions with the same 'cwd' match. The filter excludes subdirectories
+	// and paths listed only in 'additionalDirectories'. The Agent MAY normalize
+	// paths before comparing them.
 	//
-	// Omitted and 'null' are equivalent and mean sessions are not filtered by working directory.
-	// Clients keep the same value when following 'nextCursor'.
+	// Optional. Omitted and 'null' both disable this filter. Clients keep the
+	// same value when following 'nextCursor'.
 	Cwd *AbsolutePath `json:"cwd,omitzero"`
 }
 
@@ -7610,9 +7636,10 @@ type McpServerHttpInline struct {
 	// HTTP headers to set when making requests to the MCP server. Headers the MCP transport
 	// defines are owned by the transport, and Agents use the transport's values for them.
 	Headers []HttpHeader `json:"headers,omitempty"`
-	// Human-readable name identifying this MCP server. MUST be unique within 'mcpServers'.
+	// A human-readable name for this MCP server.
 	//
-	// Agents reject a request with a duplicate 'name' with '-32602'.
+	// The Client MUST give each server in 'mcpServers' a unique 'name'.
+	// The Agent MUST reject duplicate names with '-32602' (Invalid params).
 	Name string `json:"name"`
 	Type string `json:"type"`
 	// URL to the MCP server.
@@ -7643,9 +7670,10 @@ type McpServerAcpInline struct {
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
 	Meta map[string]any `json:"_meta,omitempty"`
-	// Human-readable name identifying this MCP server. MUST be unique within 'mcpServers'.
+	// A human-readable name for this MCP server.
 	//
-	// Agents reject a request with a duplicate 'name' with '-32602'.
+	// The Client MUST give each server in 'mcpServers' a unique 'name'.
+	// The Agent MUST reject duplicate names with '-32602' (Invalid params).
 	Name string `json:"name"`
 	// Unique identifier for this MCP server, generated by the component providing it.
 	//
@@ -7674,16 +7702,17 @@ type McpServerStdioInline struct {
 	Meta map[string]any `json:"_meta,omitempty"`
 	// Command-line arguments to pass to the MCP server.
 	Args []string `json:"args,omitempty"`
-	// Path to the MCP server executable. Must be an absolute path.
-	//
-	// Agents reject a request with a relative 'command' with '-32602'.
+	// The Client MUST supply an absolute path to the MCP server executable.
+	// If 'command' is relative, the Agent MUST reject the request with
+	// '-32602' (Invalid params).
 	Command AbsolutePath `json:"command"`
 	// Environment variables to set when launching the MCP server. Names SHOULD be unique.
 	// Agents MAY reject duplicates with '-32602', and otherwise the last entry wins.
 	Env []EnvVariable `json:"env,omitempty"`
-	// Human-readable name identifying this MCP server. MUST be unique within 'mcpServers'.
+	// A human-readable name for this MCP server.
 	//
-	// Agents reject a request with a duplicate 'name' with '-32602'.
+	// The Client MUST give each server in 'mcpServers' a unique 'name'.
+	// The Agent MUST reject duplicate names with '-32602' (Invalid params).
 	Name string `json:"name"`
 	Type string `json:"type"`
 }
@@ -7930,9 +7959,10 @@ type McpServerAcp struct {
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
 	Meta map[string]any `json:"_meta,omitempty"`
-	// Human-readable name identifying this MCP server. MUST be unique within 'mcpServers'.
+	// A human-readable name for this MCP server.
 	//
-	// Agents reject a request with a duplicate 'name' with '-32602'.
+	// The Client MUST give each server in 'mcpServers' a unique 'name'.
+	// The Agent MUST reject duplicate names with '-32602' (Invalid params).
 	Name string `json:"name"`
 	// Unique identifier for this MCP server, generated by the component providing it.
 	//
@@ -7969,9 +7999,10 @@ type McpServerHttp struct {
 	// HTTP headers to set when making requests to the MCP server. Headers the MCP transport
 	// defines are owned by the transport, and Agents use the transport's values for them.
 	Headers []HttpHeader `json:"headers,omitempty"`
-	// Human-readable name identifying this MCP server. MUST be unique within 'mcpServers'.
+	// A human-readable name for this MCP server.
 	//
-	// Agents reject a request with a duplicate 'name' with '-32602'.
+	// The Client MUST give each server in 'mcpServers' a unique 'name'.
+	// The Agent MUST reject duplicate names with '-32602' (Invalid params).
 	Name string `json:"name"`
 	// URL to the MCP server.
 	Url string `json:"url"`
@@ -7996,16 +8027,17 @@ type McpServerStdio struct {
 	Meta map[string]any `json:"_meta,omitempty"`
 	// Command-line arguments to pass to the MCP server.
 	Args []string `json:"args,omitempty"`
-	// Path to the MCP server executable. Must be an absolute path.
-	//
-	// Agents reject a request with a relative 'command' with '-32602'.
+	// The Client MUST supply an absolute path to the MCP server executable.
+	// If 'command' is relative, the Agent MUST reject the request with
+	// '-32602' (Invalid params).
 	Command AbsolutePath `json:"command"`
 	// Environment variables to set when launching the MCP server. Names SHOULD be unique.
 	// Agents MAY reject duplicates with '-32602', and otherwise the last entry wins.
 	Env []EnvVariable `json:"env,omitempty"`
-	// Human-readable name identifying this MCP server. MUST be unique within 'mcpServers'.
+	// A human-readable name for this MCP server.
 	//
-	// Agents reject a request with a duplicate 'name' with '-32602'.
+	// The Client MUST give each server in 'mcpServers' a unique 'name'.
+	// The Agent MUST reject duplicate names with '-32602' (Invalid params).
 	Name string `json:"name"`
 }
 
@@ -8299,23 +8331,24 @@ type NewSessionRequest struct {
 	// Initial values for the new session's configuration options.
 	//
 	// Clients MUST NOT send 'configOptions' unless the Agent advertises 'session.options'.
-	// When they include the field, they MUST send an array. Omit it or send '[]' to use
-	// the Agent's defaults for the new session.
+	// If a Client includes this field, it MUST send an array. Omit the field or
+	// send '[]' to use the Agent's defaults.
 	//
-	// The Agent applies the entries in order, as if the Client had called
-	// 'session/set_config_option' once per entry after setup.
+	// The Agent MUST reject the request with '-32602' (Invalid params) for a
+	// malformed entry, a duplicate 'configId', or a value 'type' it does not support.
+	// These checks apply even when the 'configId' is unknown.
 	//
-	// The Agent MUST reject the request with '-32602' (Invalid params) if an entry does not
-	// match the schema or two entries have the same 'configId'. It MUST ignore an entry if
-	// the 'configId' is unknown, the 'type' does not match the option, or the option does
-	// not accept the value at that point.
+	// If the request passes these checks, the Agent applies the entries in order.
+	// It MUST ignore an entry if the 'configId' is unknown, the option expects a
+	// different value type, or the option does not accept the value at that point.
 	//
-	// The Agent MUST return the values the session actually has in 'configOptions' in the
-	// response. It SHOULD NOT send 'config_option_update' notifications for these entries.
-	// It SHOULD NOT send other 'session/update' notifications caused by these entries
-	// before it responds.
+	// The Agent MUST return the session's current option values in 'configOptions'.
+	// It SHOULD NOT send 'config_option_update' notifications for these entries.
+	// It SHOULD NOT send other 'session/update' notifications caused by these
+	// entries before it responds.
 	ConfigOptions []InitialSessionConfigOption `json:"configOptions,omitempty"`
-	// The working directory for this session. Must be an absolute path.
+	// The working directory for this session. The Client MUST send an absolute path.
+	// If 'cwd' is relative, the Agent MUST reject the request with '-32602' (Invalid params).
 	Cwd AbsolutePath `json:"cwd"`
 	// List of MCP (Model Context Protocol) servers for the Agent to connect to.
 	McpServers []McpServer `json:"mcpServers,omitempty"`
@@ -9608,11 +9641,15 @@ func (v *ReplayFromStart) Validate() error {
 	return nil
 }
 
-// A JSON-RPC request ID: a string or an integer. Unlike base JSON-RPC, it MUST NOT be 'null'.
+// A string or integer that identifies a JSON-RPC request.
 //
-// The receiver MUST reply with the same value in the response. Each side chooses IDs for its own
-// requests, so the same ID can be in use in both directions. A sender MUST NOT reuse an ID while
-// a request with it is still awaiting a response.
+// The receiver MUST return the same ID in its response. Each side chooses
+// IDs independently, so the same ID can be in use in both directions. A
+// sender MUST NOT reuse an ID while a request with that ID is awaiting a response.
+//
+// A sender MUST NOT use 'null' as a request ID. Notifications omit 'id'.
+// If a message includes both 'method' and 'id: null', the receiver MUST
+// respond with '-32600' (Invalid request) and 'id: null'.
 // A numeric request ID.
 type RequestIdNumber int
 
@@ -10290,27 +10327,30 @@ type ResumeSessionRequest struct {
 	// Initial values for the resumed session's configuration options.
 	//
 	// Clients MUST NOT send 'configOptions' unless the Agent advertises 'session.options'.
-	// When they include the field, they MUST send an array. Omit it or send '[]' to use
-	// the session's restored values.
+	// If a Client includes this field, it MUST send an array. Omit the field or
+	// send '[]' to keep the session's restored values.
 	//
-	// The Agent applies the entries in order, as if the Client had called
-	// 'session/set_config_option' once per entry after setup. It applies the entries
-	// before it replays history for 'replayFrom' and before it responds.
+	// The Agent MUST reject the request with '-32602' (Invalid params) for a
+	// malformed entry, a duplicate 'configId', or a value 'type' it does not support.
+	// These checks apply even when the 'configId' is unknown.
 	//
-	// The Agent MUST reject the request with '-32602' (Invalid params) if an entry does not
-	// match the schema or two entries have the same 'configId'. It MUST ignore an entry if
-	// the 'configId' is unknown, the 'type' does not match the option, or the option does
-	// not accept the value at that point.
+	// If the request passes these checks, the Agent applies the entries in order.
+	// It MUST ignore an entry if the 'configId' is unknown, the option expects a
+	// different value type, or the option does not accept the value at that point.
 	//
-	// The Agent MUST return the values the session actually has in 'configOptions' in the
-	// response. It SHOULD NOT send 'config_option_update' notifications for these entries on
-	// the requesting connection. If the session is active on other connections, the Agent
-	// SHOULD send 'config_option_update' on those connections.
+	// The Agent applies the entries to the restored configuration before it replays
+	// history for 'replayFrom' and before it responds.
+	//
+	// The Agent MUST return the session's current option values in 'configOptions'.
+	// It SHOULD NOT send 'config_option_update' notifications for these entries on
+	// the requesting connection. If the session is active on other connections,
+	// the Agent SHOULD send 'config_option_update' on those connections.
 	ConfigOptions []InitialSessionConfigOption `json:"configOptions,omitempty"`
-	// The working directory for this session. Must be an absolute path.
+	// The Client MUST send the absolute path to the session's working directory.
+	// The Agent MUST reject a relative path with '-32602' (Invalid params).
 	//
-	// Clients MUST send the session's working directory. Agents MAY reject a different directory
-	// with '-32602', and MAY normalize paths when comparing.
+	// The Agent MAY normalize paths before comparing them. If the absolute path
+	// refers to a different directory, the Agent MAY reject the request with '-32602'.
 	Cwd AbsolutePath `json:"cwd"`
 	// List of MCP servers to connect to for this session.
 	//
@@ -11333,12 +11373,16 @@ type SessionOptionsRequest struct {
 	AdditionalDirectories []AbsolutePath `json:"additionalDirectories,omitempty"`
 	// The working directory the session would use. Must be an absolute path.
 	Cwd AbsolutePath `json:"cwd"`
-	// An existing session to get options for.
+	// The ID of an existing session.
 	//
-	// Optional. Omitted and 'null' are equivalent and mean a new session. When present,
-	// the Agent returns what 'session/resume' with the same 'cwd' and
-	// 'additionalDirectories' would return, with the same 'cwd' rules. If the session
-	// does not exist, the Agent MUST respond with '-32002'.
+	// Optional. Omitted and 'null' are equivalent and mean a new session.
+	// For an existing session, the Agent returns the options that 'session/resume'
+	// would return for the same 'cwd' and 'additionalDirectories'. The same 'cwd'
+	// rules apply.
+	//
+	// The Agent MUST NOT reject the request solely because the session isn't
+	// active on this connection. If the session does not exist, the Agent MUST
+	// respond with '-32002' (Resource not found).
 	SessionId *SessionId `json:"sessionId,omitzero"`
 }
 
@@ -11383,13 +11427,20 @@ func (v *SessionOptionsResponse) Validate() error {
 	return nil
 }
 
-// A display-only reference to another session that this tool call operates on,
-// such as a subagent it created, delegated to, or is waiting on.
+// A display-only reference to a session the tool call operates on.
 //
-// The referenced session MUST already be known to the Client through ordinary
-// session setup or a 'subagent_update' announcement. The reference does not
-// establish ownership, grant any Client-initiated controls, or report that the
-// referenced session received or finished any work.
+// For example, a tool call that waits for several subagents can include
+// one reference for each child.
+//
+// The Agent MUST use a session ID the Client already knows from session
+// setup or a 'subagent_update' announcement, with one exception. A replayed
+// tool call can keep the recorded ID of an unavailable session.
+//
+// A reference does not announce a session, establish ownership, or give
+// the Client control over it. It does not show whether the session received
+// or finished any work.
+//
+// See protocol docs: [Sessions](https://agentclientprotocol.com/protocol/v2/draft/tool-calls#sessions)
 type SessionReference struct {
 	// The _meta property is reserved by ACP to allow Clients and Agents to attach additional
 	// metadata to their interactions. Omitted and 'null' are equivalent and mean no metadata.
@@ -12163,10 +12214,14 @@ func (v *SessionUpdateCompactionSummaryChunk) Validate() error {
 	return nil
 }
 
-// The history replay requested by 'session/resume' is complete for this session.
+// Marks the end of this session's history replay.
 //
-// Every update for the session between the 'session/resume' request and
-// this update is replayed history. Every update after it is not.
+// Once the Agent receives 'session/resume' with a 'replayFrom' cursor,
+// it MUST hold live updates for this session until it sends 'replay_complete'.
+//
+// If the session is already active on the connection, the Client can
+// still receive a live update while waiting for the marker. The Agent
+// sent that update before it received the request.
 type SessionUpdateReplayComplete struct {
 	// The _meta property is reserved by ACP to allow Clients and Agents to attach additional
 	// metadata to their interactions. Omitted and 'null' are equivalent and mean no metadata.
@@ -12535,10 +12590,14 @@ type SessionUpdate struct {
 	CompactionUpdate *SessionCompactionUpdate `json:"-"`
 	// A content block appended to a context compaction's retained summary.
 	CompactionSummaryChunk *SessionUpdateCompactionSummaryChunk `json:"-"`
-	// The history replay requested by 'session/resume' is complete for this session.
+	// Marks the end of this session's history replay.
 	//
-	// Every update for the session between the 'session/resume' request and
-	// this update is replayed history. Every update after it is not.
+	// Once the Agent receives 'session/resume' with a 'replayFrom' cursor,
+	// it MUST hold live updates for this session until it sends 'replay_complete'.
+	//
+	// If the session is already active on the connection, the Client can
+	// still receive a live update while waiting for the marker. The Agent
+	// sent that update before it received the request.
 	ReplayComplete *SessionUpdateReplayComplete `json:"-"`
 	// **UNSTABLE**
 	//
@@ -13632,14 +13691,18 @@ func (u *SessionUpdate) Validate() error {
 	return nil
 }
 
-// Request parameters for setting a session configuration option.
+// Parameters for 'session/set_config_option'.
 //
-// Agents MUST support this method for any session the Client created or resumed
-// where they advertise config options. For a child session, the child's
-// capabilities decide whether the Client can send it, and none defined today
-// permits it.
-// Agents MUST reject an unknown 'configId' or invalid value with '-32602' and leave the
-// configuration unchanged.
+// The Agent MUST support this method when it advertises config options for a
+// session the Client created or resumed. Config options for child sessions are
+// read-only. No child session capability currently permits this method.
+//
+// The Agent MUST NOT reject the request solely because foreground work is active.
+// The Agent decides whether the change applies to work in progress or only to
+// future work.
+//
+// If the 'configId' is unknown or the value is invalid, the Agent MUST return
+// '-32602' (Invalid params) and leave the configuration unchanged.
 //
 // See protocol docs: [Session Config Options](https://agentclientprotocol.com/protocol/v2/draft/session-config-options#setting-a-config-option)
 // A 'SessionConfigValueId' string value ('type: "id"').
@@ -13699,14 +13762,11 @@ func (v *SetSessionConfigOptionBoolean) Validate() error {
 	return nil
 }
 
-// Custom or future session configuration option value payload.
+// A value with a custom or future 'type'.
 //
-// Values beginning with '_' are reserved for implementation-specific
-// extensions. Unknown values that do not begin with '_' are reserved for
-// future ACP variants.
-//
-// Agents MUST reject a 'session/set_config_option' request with a value type
-// they do not support with '-32602'.
+// If the Agent does not support this 'type', it MUST reject the request with
+// '-32602' (Invalid params). This applies to both session setup and
+// 'session/set_config_option'.
 type SetSessionConfigOptionOther struct {
 	// The _meta property is reserved by ACP to allow Clients and Agents to attach additional
 	// metadata to their interactions. Omitted and 'null' are equivalent and mean no metadata.
@@ -13718,13 +13778,10 @@ type SetSessionConfigOptionOther struct {
 	ConfigId SessionConfigId `json:"configId"`
 	// The ID of the session to set the configuration option for.
 	SessionId SessionId `json:"sessionId"`
-	// Custom or future session configuration option value type.
-	//
-	// Values beginning with '_' are reserved for implementation-specific
-	// extensions. Unknown values that do not begin with '_' are reserved for
-	// future ACP variants.
+	// The name of the value type. Names that start with '_' are reserved for
+	// extensions. ACP reserves all other unknown names for future value types.
 	Type string `json:"type"`
-	// Raw value payload for the custom or future value type.
+	// The JSON value for this type.
 	Value any `json:"value"`
 }
 
@@ -13743,14 +13800,11 @@ type SetSessionConfigOptionRequest struct {
 	Id *SetSessionConfigOptionId `json:"-"`
 	// A boolean value ('type: "boolean"').
 	Boolean *SetSessionConfigOptionBoolean `json:"-"`
-	// Custom or future session configuration option value payload.
+	// A value with a custom or future 'type'.
 	//
-	// Values beginning with '_' are reserved for implementation-specific
-	// extensions. Unknown values that do not begin with '_' are reserved for
-	// future ACP variants.
-	//
-	// Agents MUST reject a 'session/set_config_option' request with a value type
-	// they do not support with '-32602'.
+	// If the Agent does not support this 'type', it MUST reject the request with
+	// '-32602' (Invalid params). This applies to both session setup and
+	// 'session/set_config_option'.
 	Other *SetSessionConfigOptionOther `json:"-"`
 }
 
@@ -13903,11 +13957,14 @@ func (v *SetSessionConfigOptionResponse) Validate() error {
 //
 // Only available if the Agent supports the 'session.title' capability.
 //
-// The session does not need to be active on the connection, so Clients can rename sessions
-// they found through 'session/list'. A session that does not exist gets '-32002'.
+// The Agent MUST NOT reject the request solely because the session isn't
+// active on this connection. If the session does not exist, the Agent MUST
+// respond with '-32002' (Resource not found) and copy 'params.sessionId' to
+// 'data.sessionId'.
 //
-// The Agent responds once it has stored the title. After that, the Agent SHOULD NOT
-// replace the title with one it generates.
+// The Agent MUST store the title before returning success. If it cannot store
+// the title, it returns an error. The Agent SHOULD NOT replace the stored
+// title with one it generates.
 //
 // See protocol docs: [Setting a title](https://agentclientprotocol.com/protocol/v2/draft/session-titles#setting-a-title)
 type SetSessionTitleRequest struct {
@@ -13921,9 +13978,12 @@ type SetSessionTitleRequest struct {
 	SessionId SessionId `json:"sessionId"`
 	// The new title for the session, in plain text.
 	//
-	// Required and non-null. The Agent MAY normalize the title before storing it, for
-	// example by trimming whitespace or truncating it. A title the Agent doesn't accept,
-	// including one that is empty after normalization, gets '-32602'.
+	// Required and non-null. The Agent MAY normalize the title before storing it,
+	// for example by trimming whitespace or truncating it.
+	//
+	// If the title is empty after normalization or fails the Agent's other
+	// validation rules, the Agent MUST respond with '-32602' (Invalid params).
+	// The error message explains why the title is invalid.
 	Title string `json:"title"`
 }
 
@@ -16169,13 +16229,23 @@ func (v *UnstableBackgroundToolCall) Validate() error {
 	return nil
 }
 
-// One piece of work running independently of the session's foreground work.
+// An item in the 'background' list of a 'state_update' snapshot.
+// Each item identifies work that continues independently of foreground work.
 //
-// Items reference entities the Client already tracks. The Agent MUST announce each item
-// before the first snapshot that lists it, and MUST report a terminal's 'exitStatus' or a
-// tool call's final status before the snapshot that removes it. Each piece of work is
-// listed once: process-backed work is listed as its terminal, and the Agent MUST NOT
-// also list a tool call whose only live work is a listed terminal.
+// The Agent MUST announce each item before the first snapshot that lists it.
+// The Agent MUST keep a listed terminal or tool call in each new 'background'
+// list until the work ends or moves to the foreground.
+//
+// While foreground work waits for an item, the Agent leaves that item out of
+// 'background'. If the work continues independently after the wait, the Agent
+// lists it again.
+//
+// When a listed terminal exits or a listed tool call ends, the Agent MUST
+// report the terminal's 'exitStatus' or the tool call's final status before
+// the snapshot that removes the item.
+//
+// The Agent lists a background process as a terminal. If that process is the
+// only remaining work for a tool call, the Agent MUST NOT also list the call.
 //
 // See protocol docs: [Background Work](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#background-work)
 // A process that keeps running after its tool call returned control to the model.
@@ -16199,9 +16269,9 @@ func (v *UnstableBackgroundWorkTerminal) Validate() error {
 	return nil
 }
 
-// Work started by a tool call that continues without a process of its own, such as
-// a watcher, a workflow, or a scheduled wakeup. 'pending' and 'paused' tool calls
-// stay listed.
+// Work without a process of its own, such as a watcher, a workflow, or
+// a scheduled wakeup. A background tool call stays listed even when its
+// status is 'pending' or 'paused'.
 type UnstableBackgroundWorkToolCall struct {
 	// The _meta property is reserved by ACP to allow Clients and Agents to attach additional
 	// metadata to their interactions. Omitted and 'null' are equivalent and mean no metadata.
@@ -16267,9 +16337,9 @@ type UnstableBackgroundWork struct {
 	// A process that keeps running after its tool call returned control to the model.
 	// Live until its 'terminal_update' reports 'exitStatus'.
 	Terminal *UnstableBackgroundWorkTerminal `json:"-"`
-	// Work started by a tool call that continues without a process of its own, such as
-	// a watcher, a workflow, or a scheduled wakeup. 'pending' and 'paused' tool calls
-	// stay listed.
+	// Work without a process of its own, such as a watcher, a workflow, or
+	// a scheduled wakeup. A background tool call stays listed even when its
+	// status is 'pending' or 'paused'.
 	ToolCall *UnstableBackgroundWorkToolCall `json:"-"`
 	// A detached subagent session that has anything running: its state is not 'idle', or
 	// its own 'background' list is non-empty or not reported.
@@ -17256,7 +17326,9 @@ type UnstableErrorCodeInvalidRequest int
 // **Method not found**: The method does not exist or is not available.
 type UnstableErrorCodeMethodNotFound int
 
-// **Invalid params**: Invalid method parameter(s).
+// **Invalid params**: The parameters are malformed or contain a value the receiver does not support.
+//
+// See protocol docs: [Invalid parameters](https://agentclientprotocol.com/protocol/v2/draft/error#invalid-parameters)
 type UnstableErrorCodeInvalidParams int
 
 // **Internal error**: Internal JSON-RPC error.
@@ -17302,7 +17374,9 @@ type UnstableErrorCode struct {
 	InvalidRequest *UnstableErrorCodeInvalidRequest `json:"-"`
 	// **Method not found**: The method does not exist or is not available.
 	MethodNotFound *UnstableErrorCodeMethodNotFound `json:"-"`
-	// **Invalid params**: Invalid method parameter(s).
+	// **Invalid params**: The parameters are malformed or contain a value the receiver does not support.
+	//
+	// See protocol docs: [Invalid parameters](https://agentclientprotocol.com/protocol/v2/draft/error#invalid-parameters)
 	InvalidParams *UnstableErrorCodeInvalidParams `json:"-"`
 	// **Internal error**: Internal JSON-RPC error.
 	InternalError *UnstableErrorCodeInternalError `json:"-"`
@@ -17646,12 +17720,16 @@ func (v *UnstableErrorStopReason) Validate() error {
 //
 // This capability is not part of the spec yet, and may be removed or changed at any point.
 //
-// Request parameters for forking an existing session.
+// Parameters for [forking a session](https://agentclientprotocol.com/protocol/v2/draft/session-fork)
+// with an Agent that advertises 'session.fork'.
 //
-// Creates a new session from the history of an existing one. The source session
-// does not change.
+// The Agent MUST copy all of the source session's history before the fork
+// point and nothing after it. The Agent MUST NOT change the source session
+// or invalidate its cursors as part of the fork.
 //
-// Only available if the Agent supports the 'session.fork' capability.
+// For requests on the new session, the Agent MUST NOT accept a 'cursorId'
+// it issued only for the source session. If the same 'cursorId' appears
+// in both sessions, it identifies a separate cursor in each.
 type UnstableForkSessionRequest struct {
 	// The _meta property is reserved by ACP to allow Clients and Agents to attach additional
 	// metadata to their interactions. Omitted and 'null' are equivalent and mean no metadata.
@@ -17668,44 +17746,54 @@ type UnstableForkSessionRequest struct {
 	// Initial values for the forked session's configuration options.
 	//
 	// Clients MUST NOT send 'configOptions' unless the Agent advertises 'session.options'.
-	// When they include the field, they MUST send an array. Omit it or send '[]' to use
-	// the configuration the fork would otherwise start with.
+	// If a Client includes this field, it MUST send an array. Omit the field or
+	// send '[]' to keep the fork's starting configuration.
 	//
-	// The Agent applies the entries in order to the fork's starting configuration, as if
-	// the Client had called 'session/set_config_option' once per entry after setup.
+	// The Agent MUST reject the request with '-32602' (Invalid params) for a
+	// malformed entry, a duplicate 'configId', or a value 'type' it does not support.
+	// These checks apply even when the 'configId' is unknown.
 	//
-	// The Agent MUST reject the request with '-32602' (Invalid params) if an entry does not
-	// match the schema or two entries have the same 'configId'. It MUST ignore an entry if
-	// the 'configId' is unknown, the 'type' does not match the option, or the option does
-	// not accept the value at that point.
+	// If the request passes these checks, the Agent applies the entries in order
+	// to the fork's starting configuration.
+	// It MUST ignore an entry if the 'configId' is unknown, the option expects a
+	// different value type, or the option does not accept the value at that point.
 	//
-	// The Agent MUST return the values the session actually has in 'configOptions' in the
-	// response. It SHOULD NOT send 'config_option_update' notifications for these entries.
-	// It SHOULD NOT send other 'session/update' notifications caused by these entries
-	// before it responds.
+	// The Agent MUST return the session's current option values in 'configOptions'.
+	// It SHOULD NOT send 'config_option_update' notifications for these entries.
+	// It SHOULD NOT send other 'session/update' notifications caused by these
+	// entries before it responds.
 	ConfigOptions []UnstableInitialSessionConfigOption `json:"configOptions,omitempty"`
 	// **UNSTABLE**
 	//
 	// This capability is not part of the spec yet, and may be removed or changed at any point.
 	//
-	// The session cursor to fork at. The new session's history is the source
-	// session's history before the cursor.
+	// The ID of the cursor that marks the fork point. If the Agent accepts
+	// a 'cursorId', it MUST fork at the cursor's original position, even if
+	// the source session now contains later messages.
 	//
-	// Optional. Omitted and 'null' are equivalent. Without it, the Agent chooses
-	// the position to fork at. The Agent MUST NOT reject the request only
-	// because it has no 'cursorId', and SHOULD fork at the latest position it
-	// can. Clients SHOULD send it when they hold a cursor that advertises
+	// Optional. Omitted and 'null' are equivalent. The Agent MUST NOT reject
+	// a request solely because it has no 'cursorId'.
+	//
+	// Without a 'cursorId', the Agent chooses the fork point and SHOULD use
+	// the latest available position. When no work is running, this is the
+	// end of the history the Agent holds for the source session.
+	//
+	// Clients SHOULD send a 'cursorId' when they have a cursor that advertises
 	// 'capabilities.fork' for the position they want.
-	//
 	// Clients MUST only send the ID of a cursor that the Agent announced on the
 	// source session and that currently advertises 'capabilities.fork'. The Agent
-	// rejects any other ID with '-32602'.
+	// rejects any other ID with '-32602' (Invalid params).
 	CursorId *UnstableCursorId `json:"cursorId,omitzero"`
-	// The working directory for this session. Must be an absolute path.
+	// The working directory for this session. The Client MUST send an absolute path.
+	// If 'cwd' is relative, the Agent MUST reject the request with '-32602' (Invalid params).
 	Cwd AbsolutePath `json:"cwd"`
 	// List of MCP servers to connect to for this session.
 	McpServers []UnstableMcpServer `json:"mcpServers,omitempty"`
-	// The ID of the session to fork.
+	// The ID of the source session.
+	//
+	// The Agent MUST NOT reject the request solely because the source session
+	// isn't active on this connection. If the source session does not exist,
+	// the Agent returns '-32002' (Resource not found).
 	SessionId UnstableSessionId `json:"sessionId"`
 	// System-level instructions for the forked session.
 	//
@@ -17746,10 +17834,11 @@ func (v *UnstableForkSessionRequest) Validate() error {
 //
 // This capability is not part of the spec yet, and may be removed or changed at any point.
 //
-// Response from forking an existing session.
+// Result of 'session/fork'. The new session is active on this connection.
 //
-// The new session is active once the Agent responds. The response carries none
-// of the copied history. A Client that shows it calls 'session/resume' with 'replayFrom' for the new session.
+// The response does not include the copied history. To replay it, the Client
+// calls 'session/resume' with the new session's ID and 'replayFrom' set to
+// '{ "type": "start" }'.
 type UnstableForkSessionResponse struct {
 	// The _meta property is reserved by ACP to allow Clients and Agents to attach additional
 	// metadata to their interactions. Omitted and 'null' are equivalent and mean no metadata.
@@ -17769,7 +17858,7 @@ type UnstableForkSessionResponse struct {
 	// Senders MUST use an array, not 'null'.
 	// Later 'config_option_update' notifications replace this list.
 	ConfigOptions []UnstableSessionConfigOption `json:"configOptions,omitempty"`
-	// Unique identifier for the newly created forked session.
+	// The ID of the new session.
 	SessionId UnstableSessionId `json:"sessionId"`
 }
 
@@ -18416,12 +18505,16 @@ func (v *UnstableImageContent) Validate() error {
 	return nil
 }
 
-// An initial value for a config option, sent in 'configOptions' on a session setup request.
+// One entry in the 'configOptions' array of a session setup request.
 //
-// An entry has the parameters of 'session/set_config_option' without 'sessionId'. The Agent
-// MUST ignore an entry with an unknown 'configId', a 'type' that does not match the option,
-// or a value that is not allowed. Unlike 'session/set_config_option', it does not reject the
-// request.
+// The entry uses the same fields as 'session/set_config_option' except 'sessionId'.
+// The Agent MUST reject the request with '-32602' (Invalid params) if it does
+// not support the value 'type', even when the 'configId' is unknown.
+//
+// For a valid request, the Agent MUST ignore an entry if the 'configId' is unknown,
+// the option expects a different value type, or the option does not accept the
+// value when the Agent processes the entry. For example, a 'select' option expects
+// an ID. An Agent that supports 'boolean' values ignores a boolean for that option.
 //
 // See protocol docs: [Initial values](https://agentclientprotocol.com/protocol/v2/draft/session-config-options#initial-values)
 // A 'SessionConfigValueId' string value ('type: "id"').
@@ -18471,14 +18564,11 @@ func (v *UnstableInitialSessionConfigOptionBoolean) Validate() error {
 	return nil
 }
 
-// Custom or future session configuration option value payload.
+// A value with a custom or future 'type'.
 //
-// Values beginning with '_' are reserved for implementation-specific
-// extensions. Unknown values that do not begin with '_' are reserved for
-// future ACP variants.
-//
-// Agents MUST reject a 'session/set_config_option' request with a value type
-// they do not support with '-32602'.
+// If the Agent does not support this 'type', it MUST reject the request with
+// '-32602' (Invalid params). This applies to both session setup and
+// 'session/set_config_option'.
 type UnstableInitialSessionConfigOptionOther struct {
 	// The _meta property is reserved by ACP to allow Clients and Agents to attach additional
 	// metadata to their interactions. Omitted and 'null' are equivalent and mean no metadata.
@@ -18488,13 +18578,10 @@ type UnstableInitialSessionConfigOptionOther struct {
 	Meta map[string]any `json:"_meta,omitempty"`
 	// The ID of the configuration option to set.
 	ConfigId SessionConfigId `json:"configId"`
-	// Custom or future session configuration option value type.
-	//
-	// Values beginning with '_' are reserved for implementation-specific
-	// extensions. Unknown values that do not begin with '_' are reserved for
-	// future ACP variants.
+	// The name of the value type. Names that start with '_' are reserved for
+	// extensions. ACP reserves all other unknown names for future value types.
 	Type string `json:"type"`
-	// Raw value payload for the custom or future value type.
+	// The JSON value for this type.
 	Value any `json:"value"`
 }
 
@@ -18510,14 +18597,11 @@ type UnstableInitialSessionConfigOption struct {
 	Id *UnstableInitialSessionConfigOptionId `json:"-"`
 	// A boolean value ('type: "boolean"').
 	Boolean *UnstableInitialSessionConfigOptionBoolean `json:"-"`
-	// Custom or future session configuration option value payload.
+	// A value with a custom or future 'type'.
 	//
-	// Values beginning with '_' are reserved for implementation-specific
-	// extensions. Unknown values that do not begin with '_' are reserved for
-	// future ACP variants.
-	//
-	// Agents MUST reject a 'session/set_config_option' request with a value type
-	// they do not support with '-32602'.
+	// If the Agent does not support this 'type', it MUST reject the request with
+	// '-32602' (Invalid params). This applies to both session setup and
+	// 'session/set_config_option'.
 	Other *UnstableInitialSessionConfigOptionOther `json:"-"`
 }
 
@@ -18758,9 +18842,10 @@ type UnstableMcpServerHttpInline struct {
 	// HTTP headers to set when making requests to the MCP server. Headers the MCP transport
 	// defines are owned by the transport, and Agents use the transport's values for them.
 	Headers []UnstableHttpHeader `json:"headers,omitempty"`
-	// Human-readable name identifying this MCP server. MUST be unique within 'mcpServers'.
+	// A human-readable name for this MCP server.
 	//
-	// Agents reject a request with a duplicate 'name' with '-32602'.
+	// The Client MUST give each server in 'mcpServers' a unique 'name'.
+	// The Agent MUST reject duplicate names with '-32602' (Invalid params).
 	Name string `json:"name"`
 	Type string `json:"type"`
 	// URL to the MCP server.
@@ -18791,9 +18876,10 @@ type UnstableMcpServerAcpInline struct {
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
 	Meta map[string]any `json:"_meta,omitempty"`
-	// Human-readable name identifying this MCP server. MUST be unique within 'mcpServers'.
+	// A human-readable name for this MCP server.
 	//
-	// Agents reject a request with a duplicate 'name' with '-32602'.
+	// The Client MUST give each server in 'mcpServers' a unique 'name'.
+	// The Agent MUST reject duplicate names with '-32602' (Invalid params).
 	Name string `json:"name"`
 	// Unique identifier for this MCP server, generated by the component providing it.
 	//
@@ -18822,16 +18908,17 @@ type UnstableMcpServerStdioInline struct {
 	Meta map[string]any `json:"_meta,omitempty"`
 	// Command-line arguments to pass to the MCP server.
 	Args []string `json:"args,omitempty"`
-	// Path to the MCP server executable. Must be an absolute path.
-	//
-	// Agents reject a request with a relative 'command' with '-32602'.
+	// The Client MUST supply an absolute path to the MCP server executable.
+	// If 'command' is relative, the Agent MUST reject the request with
+	// '-32602' (Invalid params).
 	Command AbsolutePath `json:"command"`
 	// Environment variables to set when launching the MCP server. Names SHOULD be unique.
 	// Agents MAY reject duplicates with '-32602', and otherwise the last entry wins.
 	Env []UnstableEnvVariable `json:"env,omitempty"`
-	// Human-readable name identifying this MCP server. MUST be unique within 'mcpServers'.
+	// A human-readable name for this MCP server.
 	//
-	// Agents reject a request with a duplicate 'name' with '-32602'.
+	// The Client MUST give each server in 'mcpServers' a unique 'name'.
+	// The Agent MUST reject duplicate names with '-32602' (Invalid params).
 	Name string `json:"name"`
 	Type string `json:"type"`
 }
@@ -19078,9 +19165,10 @@ type UnstableMcpServerAcp struct {
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
 	Meta map[string]any `json:"_meta,omitempty"`
-	// Human-readable name identifying this MCP server. MUST be unique within 'mcpServers'.
+	// A human-readable name for this MCP server.
 	//
-	// Agents reject a request with a duplicate 'name' with '-32602'.
+	// The Client MUST give each server in 'mcpServers' a unique 'name'.
+	// The Agent MUST reject duplicate names with '-32602' (Invalid params).
 	Name string `json:"name"`
 	// Unique identifier for this MCP server, generated by the component providing it.
 	//
@@ -19117,9 +19205,10 @@ type UnstableMcpServerHttp struct {
 	// HTTP headers to set when making requests to the MCP server. Headers the MCP transport
 	// defines are owned by the transport, and Agents use the transport's values for them.
 	Headers []UnstableHttpHeader `json:"headers,omitempty"`
-	// Human-readable name identifying this MCP server. MUST be unique within 'mcpServers'.
+	// A human-readable name for this MCP server.
 	//
-	// Agents reject a request with a duplicate 'name' with '-32602'.
+	// The Client MUST give each server in 'mcpServers' a unique 'name'.
+	// The Agent MUST reject duplicate names with '-32602' (Invalid params).
 	Name string `json:"name"`
 	// URL to the MCP server.
 	Url string `json:"url"`
@@ -19144,16 +19233,17 @@ type UnstableMcpServerStdio struct {
 	Meta map[string]any `json:"_meta,omitempty"`
 	// Command-line arguments to pass to the MCP server.
 	Args []string `json:"args,omitempty"`
-	// Path to the MCP server executable. Must be an absolute path.
-	//
-	// Agents reject a request with a relative 'command' with '-32602'.
+	// The Client MUST supply an absolute path to the MCP server executable.
+	// If 'command' is relative, the Agent MUST reject the request with
+	// '-32602' (Invalid params).
 	Command AbsolutePath `json:"command"`
 	// Environment variables to set when launching the MCP server. Names SHOULD be unique.
 	// Agents MAY reject duplicates with '-32602', and otherwise the last entry wins.
 	Env []UnstableEnvVariable `json:"env,omitempty"`
-	// Human-readable name identifying this MCP server. MUST be unique within 'mcpServers'.
+	// A human-readable name for this MCP server.
 	//
-	// Agents reject a request with a duplicate 'name' with '-32602'.
+	// The Client MUST give each server in 'mcpServers' a unique 'name'.
+	// The Agent MUST reject duplicate names with '-32602' (Invalid params).
 	Name string `json:"name"`
 }
 
@@ -19716,12 +19806,19 @@ func (v *UnstableQuotaStatusResponse) Validate() error {
 //
 // This capability is not part of the spec yet, and may be removed or changed at any point.
 //
-// Notification sent by the Agent when the quota data it holds changes.
+// Notification the Agent sends when its quota data changes.
 //
-// Carries the same fields as the 'quota/status' response. Each notification is a full
-// snapshot that replaces the one the Client holds. Agents that advertise the 'quota'
-// capability MAY send it at any time after 'initialize', and SHOULD NOT send a snapshot
-// that is the same as the last one sent on the connection.
+// Each notification has the same fields as a 'quota/status' result. It is a
+// complete snapshot that replaces the quota data the Client holds for the
+// whole connection.
+//
+// Agents that advertise 'quota' MAY send 'quota/status_update' at any time
+// after 'initialize'.
+//
+// The Agent SHOULD NOT send 'quota/status_update' if it would repeat the
+// previous quota snapshot. The previous snapshot is the 'quota/status'
+// result or 'quota/status_update' notification the Agent sent most recently
+// on the same connection.
 type UnstableQuotaStatusUpdateNotification struct {
 	// The _meta property is reserved by ACP to allow Clients and Agents to attach additional
 	// metadata to their interactions. Omitted and 'null' are equivalent and mean no metadata.
@@ -21411,6 +21508,8 @@ type Agent interface {
 	// Only available if the Agent supports the 'session.delete' capability.
 	DeleteSession(ctx context.Context, params DeleteSessionRequest) (DeleteSessionResponse, error)
 	// Request parameters for listing existing sessions.
+	//
+	// 'session/list' is read-only. It does not resume or modify any session.
 	ListSessions(ctx context.Context, params ListSessionsRequest) (ListSessionsResponse, error)
 	// Request parameters for creating a new session.
 	//
@@ -21439,14 +21538,18 @@ type Agent interface {
 	// Resumes an existing session and optionally replays retained conversation
 	// history according to 'replayFrom'.
 	ResumeSession(ctx context.Context, params ResumeSessionRequest) (ResumeSessionResponse, error)
-	// Request parameters for setting a session configuration option.
+	// Parameters for 'session/set_config_option'.
 	//
-	// Agents MUST support this method for any session the Client created or resumed
-	// where they advertise config options. For a child session, the child's
-	// capabilities decide whether the Client can send it, and none defined today
-	// permits it.
-	// Agents MUST reject an unknown 'configId' or invalid value with '-32602' and leave the
-	// configuration unchanged.
+	// The Agent MUST support this method when it advertises config options for a
+	// session the Client created or resumed. Config options for child sessions are
+	// read-only. No child session capability currently permits this method.
+	//
+	// The Agent MUST NOT reject the request solely because foreground work is active.
+	// The Agent decides whether the change applies to work in progress or only to
+	// future work.
+	//
+	// If the 'configId' is unknown or the value is invalid, the Agent MUST return
+	// '-32602' (Invalid params) and leave the configuration unchanged.
 	//
 	// See protocol docs: [Session Config Options](https://agentclientprotocol.com/protocol/v2/draft/session-config-options#setting-a-config-option)
 	SetSessionConfigOption(ctx context.Context, params SetSessionConfigOptionRequest) (SetSessionConfigOptionResponse, error)
@@ -21454,52 +21557,68 @@ type Agent interface {
 	//
 	// Only available if the Agent supports the 'session.title' capability.
 	//
-	// The session does not need to be active on the connection, so Clients can rename sessions
-	// they found through 'session/list'. A session that does not exist gets '-32002'.
+	// The Agent MUST NOT reject the request solely because the session isn't
+	// active on this connection. If the session does not exist, the Agent MUST
+	// respond with '-32002' (Resource not found) and copy 'params.sessionId' to
+	// 'data.sessionId'.
 	//
-	// The Agent responds once it has stored the title. After that, the Agent SHOULD NOT
-	// replace the title with one it generates.
+	// The Agent MUST store the title before returning success. If it cannot store
+	// the title, it returns an error. The Agent SHOULD NOT replace the stored
+	// title with one it generates.
 	//
 	// See protocol docs: [Setting a title](https://agentclientprotocol.com/protocol/v2/draft/session-titles#setting-a-title)
 	SetSessionTitle(ctx context.Context, params SetSessionTitleRequest) (SetSessionTitleResponse, error)
 	// Request parameters for cancelling one terminal.
 	//
-	// Clients MUST NOT send it unless the terminal currently advertises 'capabilities.cancel'.
+	// The Client MUST NOT send 'terminal/cancel' unless the terminal currently
+	// advertises 'capabilities.cancel'.
 	//
-	// The Agent responds once it has accepted the cancellation. The response does not mean
-	// the work has stopped. The Agent confirms it with a 'terminal_update' that sets
-	// 'exitStatus'. Cancelling stops the process but does not release the terminal, and does
-	// not change the status of a tool call that references it.
+	// An empty result means the Agent accepted the request. The process can
+	// still be running. The Agent confirms that it has stopped by setting
+	// 'exitStatus' in a 'terminal_update'.
 	//
-	// The Agent responds with '-32602' if the terminal is unknown, has already exited, or is not
-	// cancellable. Cancelling a terminal does not change the foreground state by itself.
+	// An Agent that implements 'terminal/cancel' MUST respond with '-32602' (Invalid params)
+	// if the terminal is unknown, has exited, or cannot be cancelled.
+	// This includes a terminal that does not advertise 'capabilities.cancel'.
 	//
-	// See protocol docs: [Cancelling Terminals](https://agentclientprotocol.com/protocol/v2/draft/tool-calls#cancelling-terminals)
+	// Cancelling a terminal does not release it, change the status of a tool
+	// call that references it, or change the foreground state by itself.
+	//
+	// See protocol docs: [Cancelling terminals](https://agentclientprotocol.com/protocol/v2/draft/tool-calls#cancelling-terminals)
 	CancelTerminal(ctx context.Context, params CancelTerminalRequest) (CancelTerminalResponse, error)
 	// Request parameters for cancelling one tool call.
 	//
-	// Clients MUST NOT send it unless the tool call currently advertises 'capabilities.cancel'.
+	// The Client MUST NOT send 'tool_call/cancel' unless the tool call currently
+	// advertises 'capabilities.cancel'.
 	//
-	// The Agent responds once it has accepted the cancellation. The response does not mean
-	// the work has stopped. The Agent confirms it with a 'tool_call_update' to a final
-	// status: normally 'cancelled', or 'completed' or 'failed' if the work finished first.
+	// An empty result means the Agent accepted the request. The tool call can
+	// still be running. A 'tool_call_update' reports the final status, usually
+	// 'cancelled'. If the work finished first, the Agent MAY report 'completed'
+	// or 'failed'.
 	//
-	// The Agent responds with '-32602' if the tool call is unknown, already final, or not
-	// cancellable. Cancelling a tool call does not change the foreground state by itself.
+	// An Agent that implements 'tool_call/cancel' MUST respond with '-32602' (Invalid params)
+	// if the tool call is unknown, has a final status, or cannot be cancelled.
+	// This includes a tool call that does not advertise 'capabilities.cancel'.
 	//
-	// See protocol docs: [Cancelling Tool Calls](https://agentclientprotocol.com/protocol/v2/draft/tool-calls#cancelling-tool-calls)
+	// Cancelling a tool call does not change the foreground state by itself.
+	//
+	// See protocol docs: [Cancelling tool calls](https://agentclientprotocol.com/protocol/v2/draft/tool-calls#cancelling-tool-calls)
 	CancelToolCall(ctx context.Context, params CancelToolCallRequest) (CancelToolCallResponse, error)
 }
 type Client interface {
 	// Notification the Agent sends when its authentication status changes.
 	//
-	// Carries the same fields as the 'auth/status' response. Each notification is a
-	// complete snapshot that replaces the status the Client holds. It applies to the
-	// whole connection, not to one session.
+	// Each notification has the same fields as an 'auth/status' result. It is a
+	// complete snapshot that replaces the status the Client holds for the
+	// whole connection.
 	//
-	// Agents that advertise the 'auth.status' capability MAY send it at any time after
-	// 'initialize', and SHOULD only send it when the reported status differs from the
-	// last one sent on the connection.
+	// Agents that advertise 'auth.status' MAY send 'auth/status_update' at any
+	// time after 'initialize'.
+	//
+	// After the first snapshot, the Agent SHOULD send an update only if the new
+	// snapshot differs from the previous one. The previous snapshot is the
+	// 'auth/status' result or 'auth/status_update' notification the Agent sent
+	// most recently on the same connection.
 	//
 	// See protocol docs: [Status updates](https://agentclientprotocol.com/protocol/v2/draft/authentication#status-updates)
 	AuthStatusUpdate(ctx context.Context, params AuthStatusUpdateNotification) error
@@ -21631,12 +21750,16 @@ type AgentUnstableArchiveSession interface {
 //
 // This capability is not part of the spec yet, and may be removed or changed at any point.
 //
-// Request parameters for forking an existing session.
+// Parameters for [forking a session](https://agentclientprotocol.com/protocol/v2/draft/session-fork)
+// with an Agent that advertises 'session.fork'.
 //
-// Creates a new session from the history of an existing one. The source session
-// does not change.
+// The Agent MUST copy all of the source session's history before the fork
+// point and nothing after it. The Agent MUST NOT change the source session
+// or invalidate its cursors as part of the fork.
 //
-// Only available if the Agent supports the 'session.fork' capability.
+// For requests on the new session, the Agent MUST NOT accept a 'cursorId'
+// it issued only for the source session. If the same 'cursorId' appears
+// in both sessions, it identifies a separate cursor in each.
 type AgentUnstableForkSession interface {
 	UnstableForkSession(ctx context.Context, params UnstableForkSessionRequest) (UnstableForkSessionResponse, error)
 }
@@ -21732,12 +21855,19 @@ type ClientUnstableMessageMcp interface {
 //
 // This capability is not part of the spec yet, and may be removed or changed at any point.
 //
-// Notification sent by the Agent when the quota data it holds changes.
+// Notification the Agent sends when its quota data changes.
 //
-// Carries the same fields as the 'quota/status' response. Each notification is a full
-// snapshot that replaces the one the Client holds. Agents that advertise the 'quota'
-// capability MAY send it at any time after 'initialize', and SHOULD NOT send a snapshot
-// that is the same as the last one sent on the connection.
+// Each notification has the same fields as a 'quota/status' result. It is a
+// complete snapshot that replaces the quota data the Client holds for the
+// whole connection.
+//
+// Agents that advertise 'quota' MAY send 'quota/status_update' at any time
+// after 'initialize'.
+//
+// The Agent SHOULD NOT send 'quota/status_update' if it would repeat the
+// previous quota snapshot. The previous snapshot is the 'quota/status'
+// result or 'quota/status_update' notification the Agent sent most recently
+// on the same connection.
 type ClientUnstableQuotaStatusUpdate interface {
 	UnstableQuotaStatusUpdate(ctx context.Context, params UnstableQuotaStatusUpdateNotification) error
 }
