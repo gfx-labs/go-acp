@@ -18,3 +18,12 @@ func TestUnionVariantKeepsIntegersAboveFloatPrecision(t *testing.T) {
 	require.NoError(t, json.Unmarshal(encoded, &decoded))
 	require.Equal(t, size, *decoded.ResourceLink.Size)
 }
+
+func TestUnionTriesNextVariantWhenOneFails(t *testing.T) {
+	t.Parallel()
+	// The members of both variants are there, and the first does not decode.
+	var r EmbeddedResourceResource
+	require.NoError(t, json.Unmarshal([]byte(`{"uri":"file:///a","text":5,"blob":"Zm9v"}`), &r))
+	require.Nil(t, r.TextResourceContents)
+	require.Equal(t, "Zm9v", r.BlobResourceContents.Blob)
+}

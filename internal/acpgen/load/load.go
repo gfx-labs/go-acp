@@ -62,6 +62,8 @@ type Definition struct {
 	// takes a bad value as the default, or drops a bad item.
 	DefaultOnError   bool `json:"x-deserialize-default-on-error"`
 	SkipInvalidItems bool `json:"x-deserialize-skip-invalid-items"`
+	// DefaultOnNull marks a member whose null a reader takes as the default.
+	DefaultOnNull bool `json:"x-deserialize-default-on-null"`
 
 	// boolSchema records whether this definition was a boolean schema (true/false).
 	// JSON Schema allows boolean schemas, where true matches anything and false matches nothing.

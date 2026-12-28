@@ -56,7 +56,7 @@ type inbound struct {
 	Method string         `json:"method"`
 	Params jsontext.Value `json:"params"`
 	Result jsontext.Value `json:"result"`
-	Error  *RequestError  `json:"error"`
+	Error  jsontext.Value `json:"error"`
 }
 
 // An outbound message holds its params or its result as a Go value, so it is
@@ -289,6 +289,9 @@ func readLine(br *bufio.Reader, limit int) (*bytebufferpool.ByteBuffer, error) {
 func (c *Connection) dispatch(ctx context.Context, line []byte) {
 	var msg inbound
 	if err := json.Unmarshal(line, &msg); err != nil {
+		if c.failUnreadable(line, err) {
+			return
+		}
 		rerr := NewInvalidRequest(map[string]any{"error": err.Error()})
 		// A syntactic error is JSON that cannot be read: malformed, invalid
 		// UTF-8, or an object with the same member name twice.
@@ -310,6 +313,21 @@ func (c *Connection) dispatch(ctx context.Context, line []byte) {
 	default:
 		c.logger.Warn("acp: message has neither method nor id")
 	}
+}
+
+// failUnreadable ends the call that line answers, when line is a response
+// that cannot be read, such as one with the same member name twice. Without it
+// the caller would wait for an answer that has already come. It reports
+// whether line is a response.
+func (c *Connection) failUnreadable(line []byte, cause error) bool {
+	var msg inbound
+	err := json.Unmarshal(line, &msg, jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))
+	if err != nil || msg.Method != "" || msg.ID == nil || (msg.Result == nil && msg.Error == nil) {
+		return false
+	}
+	c.logger.Warn("acp: unreadable response", "err", cause)
+	c.deliver(msg.ID, response{err: fmt.Errorf("acp: unreadable response: %w", cause)})
+	return true
 }
 
 func (c *Connection) handleNotification(ctx context.Context, msg *inbound) {
@@ -374,9 +392,28 @@ func (c *Connection) handleRequest(ctx context.Context, msg *inbound) {
 }
 
 func (c *Connection) handleResponse(msg *inbound) {
-	id, err := strconv.ParseUint(string(msg.ID), 10, 64)
+	c.deliver(msg.ID, readResponse(msg))
+}
+
+func readResponse(msg *inbound) response {
+	switch {
+	case msg.Error != nil && msg.Error.Kind() != 'n':
+		var rerr RequestError
+		if err := json.Unmarshal(msg.Error, &rerr); err != nil {
+			return response{err: fmt.Errorf("acp: unreadable error response %s: %w", msg.Error, err)}
+		}
+		return response{err: &rerr}
+	case msg.Result != nil:
+		return response{result: msg.Result}
+	}
+	return response{err: errEmptyResponse}
+}
+
+// deliver passes a response to the call that waits for it.
+func (c *Connection) deliver(rawID jsontext.Value, resp response) {
+	id, err := strconv.ParseUint(string(rawID), 10, 64)
 	if err != nil {
-		c.logger.Warn("acp: response with an id this side never sent", "id", string(msg.ID))
+		c.logger.Warn("acp: response with an id this side never sent", "id", string(rawID))
 		return
 	}
 	c.mu.Lock()
@@ -388,14 +425,7 @@ func (c *Connection) handleResponse(msg *inbound) {
 		c.logger.Debug("acp: response without a waiting request", "id", id)
 		return
 	}
-	switch {
-	case msg.Error != nil:
-		ch <- response{err: msg.Error}
-	case msg.Result != nil:
-		ch <- response{result: msg.Result}
-	default:
-		ch <- response{err: errEmptyResponse}
-	}
+	ch <- resp
 }
 
 // respond answers the inbound request id with result, or with rerr when set.

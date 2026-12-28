@@ -27,13 +27,26 @@ type AgentAuthCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Whether the Agent supports the 'auth/status' method.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent does not advertise support.
 	// Supplying '{}' means the Agent supports the 'auth/status' method and can send
 	// 'auth/status_update' notifications.
 	Status *AuthStatusCapabilities `json:"status,omitzero"`
+}
+
+func (v *AgentAuthCapabilities) fields() any {
+	type Plain AgentAuthCapabilities
+	return &struct {
+		*Plain
+		Status lenient[*AuthStatusCapabilities] `json:"status"`
+	}{Plain: (*Plain)(v), Status: lenient[*AuthStatusCapabilities]{to: &v.Status}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *AgentAuthCapabilities) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
 }
 
 func (v *AgentAuthCapabilities) Validate() error {
@@ -52,7 +65,7 @@ type AgentCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Authentication-related extension capabilities supported by the Agent.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent does not advertise any
@@ -89,6 +102,22 @@ type AgentCapabilities struct {
 	Session *SessionCapabilities `json:"session,omitzero"`
 }
 
+func (v *AgentCapabilities) fields() any {
+	type Plain AgentCapabilities
+	return &struct {
+		*Plain
+		Auth      lenient[*AgentAuthCapabilities] `json:"auth"`
+		Providers lenient[*ProvidersCapabilities] `json:"providers"`
+		Quota     lenient[*QuotaCapabilities]     `json:"quota"`
+		Session   lenient[*SessionCapabilities]   `json:"session"`
+	}{Plain: (*Plain)(v), Auth: lenient[*AgentAuthCapabilities]{to: &v.Auth}, Providers: lenient[*ProvidersCapabilities]{to: &v.Providers}, Quota: lenient[*QuotaCapabilities]{to: &v.Quota}, Session: lenient[*SessionCapabilities]{to: &v.Session}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *AgentCapabilities) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
 func (v *AgentCapabilities) Validate() error {
 	return nil
 }
@@ -117,9 +146,28 @@ type AgentMessage struct {
 	// See protocol docs: [Metadata Patches](https://agentclientprotocol.com/protocol/v2/draft/extensibility#metadata-patches)
 	Meta Patch[map[string]any] `json:"_meta,omitzero"`
 	// Complete replacement content for this message.
-	Content []ContentBlock `json:"content,omitempty"`
+	Content []ContentBlock `json:"content,omitzero"`
 	// A unique identifier for the message.
 	MessageId MessageId `json:"messageId"`
+}
+
+func (v *AgentMessage) fields() any {
+	type Plain AgentMessage
+	return &struct {
+		*Plain
+		Content lenientList[ContentBlock] `json:"content"`
+	}{Plain: (*Plain)(v), Content: lenientList[ContentBlock]{to: &v.Content}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *AgentMessage) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var agentMessageMembers = []member{{name: "messageId"}}
+
+func (v *AgentMessage) members() []member {
+	return agentMessageMembers
 }
 
 func (v *AgentMessage) Validate() error {
@@ -137,6 +185,17 @@ type AgentNotification struct {
 	Params any `json:"params,omitzero"`
 }
 
+func (v *AgentNotification) fields() any {
+	type Plain AgentNotification
+	return (*Plain)(v)
+}
+
+var agentNotificationMembers = []member{{name: "method"}}
+
+func (v *AgentNotification) members() []member {
+	return agentNotificationMembers
+}
+
 func (v *AgentNotification) Validate() error {
 	return nil
 }
@@ -149,6 +208,17 @@ type AgentRequest struct {
 	Method string `json:"method"`
 	// Method-specific request parameters.
 	Params any `json:"params,omitzero"`
+}
+
+func (v *AgentRequest) fields() any {
+	type Plain AgentRequest
+	return (*Plain)(v)
+}
+
+var agentRequestMembers = []member{{name: "id"}, {name: "method"}}
+
+func (v *AgentRequest) members() []member {
+	return agentRequestMembers
 }
 
 func (v *AgentRequest) Validate() error {
@@ -167,6 +237,17 @@ type AgentResult struct {
 	Result any `json:"result"`
 }
 
+func (v *AgentResult) fields() any {
+	type Plain AgentResult
+	return (*Plain)(v)
+}
+
+var agentResultMembers = []member{{name: "id"}, {name: "result"}}
+
+func (v *AgentResult) members() []member {
+	return agentResultMembers
+}
+
 func (v *AgentResult) Validate() error {
 	if err := v.Id.Validate(); err != nil {
 		return fmt.Errorf("id: %w", err)
@@ -183,6 +264,17 @@ type AgentError struct {
 	// Required. 'null' only when the request's id could not be determined, such as
 	// for a parse error or an invalid request.
 	Id any `json:"id"`
+}
+
+func (v *AgentError) fields() any {
+	type Plain AgentError
+	return (*Plain)(v)
+}
+
+var agentErrorMembers = []member{{name: "error"}, {name: "id", null: true}}
+
+func (v *AgentError) members() []member {
+	return agentErrorMembers
 }
 
 func (v *AgentError) Validate() error {
@@ -205,39 +297,25 @@ func (u *AgentResponse) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "AgentResponse"}
 	if names, ok := objectMembers(b); ok {
-		if names.has("id") && names.has("result") {
-			var v AgentResult
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("AgentResponse: variant Result: %w", err)
-			}
-			u.Result = &v
+		if names.has("id") && names.has("result") && t.fits("Result", decodeVariant(b, &u.Result, opts)) {
 			return nil
 		}
-		if names.has("id") && names.has("error") {
-			var v AgentError
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("AgentResponse: variant Error: %w", err)
-			}
-			u.Error = &v
+		if names.has("id") && names.has("error") && t.fits("Error", decodeVariant(b, &u.Error, opts)) {
 			return nil
 		}
 	}
-	{
-		var v AgentResult
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Result = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v AgentError
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Error = &v
-			return nil
-		}
+	if t.fits("Result", decodeVariant(b, &u.Result, opts)) {
+		return nil
 	}
-	return errors.New("AgentResponse: no matching variant")
+	if t.fits("Error", decodeVariant(b, &u.Error, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u AgentResponse) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -300,9 +378,28 @@ type AgentThought struct {
 	// See protocol docs: [Metadata Patches](https://agentclientprotocol.com/protocol/v2/draft/extensibility#metadata-patches)
 	Meta Patch[map[string]any] `json:"_meta,omitzero"`
 	// Complete replacement content for this thought message.
-	Content []ContentBlock `json:"content,omitempty"`
+	Content []ContentBlock `json:"content,omitzero"`
 	// A unique identifier for the thought message.
 	MessageId MessageId `json:"messageId"`
+}
+
+func (v *AgentThought) fields() any {
+	type Plain AgentThought
+	return &struct {
+		*Plain
+		Content lenientList[ContentBlock] `json:"content"`
+	}{Plain: (*Plain)(v), Content: lenientList[ContentBlock]{to: &v.Content}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *AgentThought) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var agentThoughtMembers = []member{{name: "messageId"}}
+
+func (v *AgentThought) members() []member {
+	return agentThoughtMembers
 }
 
 func (v *AgentThought) Validate() error {
@@ -319,11 +416,11 @@ type Annotations struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Intended recipients for this content, such as the user or assistant.
 	//
 	// Omitted and 'null' are equivalent and mean no audience is specified.
-	Audience []Role `json:"audience,omitempty"`
+	Audience []Role `json:"audience,omitzero"`
 	// Timestamp indicating when the underlying resource was last modified.
 	//
 	// Should be an ISO 8601 formatted string (e.g., "2025-01-12T15:00:58Z"), as in MCP.
@@ -337,6 +434,21 @@ type Annotations struct {
 	Priority *float64 `json:"priority,omitzero"`
 }
 
+func (v *Annotations) fields() any {
+	type Plain Annotations
+	return &struct {
+		*Plain
+		Audience     lenientList[Role] `json:"audience"`
+		LastModified lenient[*string]  `json:"lastModified"`
+		Priority     lenient[*float64] `json:"priority"`
+	}{Plain: (*Plain)(v), Audience: lenientList[Role]{to: &v.Audience}, LastModified: lenient[*string]{to: &v.LastModified}, Priority: lenient[*float64]{to: &v.Priority}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *Annotations) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
 func (v *Annotations) Validate() error {
 	return nil
 }
@@ -348,7 +460,7 @@ type AudioContent struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Optional annotations that help Clients decide how to display or route this content.
 	//
 	// Omitted and 'null' are equivalent and mean no annotations are provided.
@@ -357,6 +469,25 @@ type AudioContent struct {
 	Data string `json:"data"`
 	// MIME type describing the encoded media payload.
 	MimeType MediaType `json:"mimeType"`
+}
+
+func (v *AudioContent) fields() any {
+	type Plain AudioContent
+	return &struct {
+		*Plain
+		Annotations lenient[*Annotations] `json:"annotations"`
+	}{Plain: (*Plain)(v), Annotations: lenient[*Annotations]{to: &v.Annotations}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *AudioContent) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var audioContentMembers = []member{{name: "data"}, {name: "mimeType"}}
+
+func (v *AudioContent) members() []member {
+	return audioContentMembers
 }
 
 func (v *AudioContent) Validate() error {
@@ -381,7 +512,7 @@ type AuthAccount struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Whether the Agent currently uses this account by default.
 	//
 	// Several accounts can be active, for example one per provider.
@@ -410,6 +541,29 @@ type AuthAccount struct {
 	Organization *string `json:"organization,omitzero"`
 }
 
+func (v *AuthAccount) fields() any {
+	type Plain AuthAccount
+	return &struct {
+		*Plain
+		Active       lenient[*bool]   `json:"active"`
+		Description  lenient[*string] `json:"description"`
+		Email        lenient[*string] `json:"email"`
+		Name         lenient[*string] `json:"name"`
+		Organization lenient[*string] `json:"organization"`
+	}{Plain: (*Plain)(v), Active: lenient[*bool]{to: &v.Active}, Description: lenient[*string]{to: &v.Description}, Email: lenient[*string]{to: &v.Email}, Name: lenient[*string]{to: &v.Name}, Organization: lenient[*string]{to: &v.Organization}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *AuthAccount) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var authAccountMembers = []member{{name: "label"}}
+
+func (v *AuthAccount) members() []member {
+	return authAccountMembers
+}
+
 func (v *AuthAccount) Validate() error {
 	return nil
 }
@@ -425,9 +579,9 @@ type AuthMethodTerminalInline struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Additional arguments to append to the configured Agent invocation for terminal auth.
-	Args []string `json:"args,omitempty"`
+	Args []string `json:"args,omitzero"`
 	// Optional human-readable description of this authentication method.
 	// May contain Markdown.
 	//
@@ -436,12 +590,31 @@ type AuthMethodTerminalInline struct {
 	// Additional environment variables to set on the configured Agent invocation for terminal auth.
 	// Names SHOULD be unique, and otherwise the last entry wins. These values override
 	// same-named variables in the base launch configuration.
-	Env []EnvVariable `json:"env,omitempty"`
+	Env []EnvVariable `json:"env,omitzero"`
 	// Unique identifier for this authentication method.
 	MethodId AuthMethodId `json:"methodId"`
 	// Human-readable name of the authentication method, shown to users as plain text.
 	Name string `json:"name"`
 	Type string `json:"type"`
+}
+
+func (v *AuthMethodTerminalInline) fields() any {
+	type Plain AuthMethodTerminalInline
+	return &struct {
+		*Plain
+		Description lenient[*string] `json:"description"`
+	}{Plain: (*Plain)(v), Description: lenient[*string]{to: &v.Description}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *AuthMethodTerminalInline) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var authMethodTerminalInlineMembers = []member{{name: "args", optional: true, null: true, items: true}, {name: "methodId"}, {name: "name"}, {name: "type"}}
+
+func (v *AuthMethodTerminalInline) members() []member {
+	return authMethodTerminalInlineMembers
 }
 
 func (v *AuthMethodTerminalInline) Validate() error {
@@ -465,7 +638,7 @@ type AuthMethodAgentInline struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Optional human-readable description of this authentication method.
 	// May contain Markdown.
 	//
@@ -476,6 +649,25 @@ type AuthMethodAgentInline struct {
 	// Human-readable name of the authentication method, shown to users as plain text.
 	Name string `json:"name"`
 	Type string `json:"type"`
+}
+
+func (v *AuthMethodAgentInline) fields() any {
+	type Plain AuthMethodAgentInline
+	return &struct {
+		*Plain
+		Description lenient[*string] `json:"description"`
+	}{Plain: (*Plain)(v), Description: lenient[*string]{to: &v.Description}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *AuthMethodAgentInline) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var authMethodAgentInlineMembers = []member{{name: "methodId"}, {name: "name"}, {name: "type"}}
+
+func (v *AuthMethodAgentInline) members() []member {
+	return authMethodAgentInlineMembers
 }
 
 func (v *AuthMethodAgentInline) Validate() error {
@@ -505,6 +697,17 @@ type AuthMethodOther struct {
 	// extensions. Unknown values that do not begin with '_' are reserved for
 	// future ACP variants.
 	Type string `json:"type"`
+}
+
+func (v *AuthMethodOther) fields() any {
+	type Plain AuthMethodOther
+	return (*Plain)(v)
+}
+
+var authMethodOtherMembers = []member{{name: "methodId"}, {name: "name"}, {name: "type"}}
+
+func (v *AuthMethodOther) members() []member {
+	return authMethodOtherMembers
 }
 
 func (v *AuthMethodOther) Validate() error {
@@ -540,74 +743,48 @@ func (u *AuthMethod) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "AuthMethod"}
 	var disc struct {
 		Value string `json:"type"`
 	}
 	_ = json.Unmarshal(b, &disc)
+	named := true
 	switch disc.Value {
 	case "terminal":
-		var v AuthMethodTerminalInline
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("AuthMethod: variant Terminal: %w", err)
+		if t.fits("Terminal", decodeVariant(b, &u.Terminal, opts)) {
+			return nil
 		}
-		u.Terminal = &v
-		return nil
 	case "agent":
-		var v AuthMethodAgentInline
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("AuthMethod: variant Agent: %w", err)
+		if t.fits("Agent", decodeVariant(b, &u.Agent, opts)) {
+			return nil
 		}
-		u.Agent = &v
-		return nil
+	default:
+		named = false
 	}
 	if names, ok := objectMembers(b); ok {
-		if names.has("type") && names.has("methodId") && names.has("name") {
-			var v AuthMethodTerminalInline
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("AuthMethod: variant Terminal: %w", err)
-			}
-			u.Terminal = &v
+		if names.has("type") && names.has("methodId") && names.has("name") && disc.Value == "" && t.fits("Terminal", decodeVariant(b, &u.Terminal, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("methodId") && names.has("name") {
-			var v AuthMethodAgentInline
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("AuthMethod: variant Agent: %w", err)
-			}
-			u.Agent = &v
+		if names.has("type") && names.has("methodId") && names.has("name") && disc.Value == "" && t.fits("Agent", decodeVariant(b, &u.Agent, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("methodId") && names.has("name") {
-			var v AuthMethodOther
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("AuthMethod: variant Other: %w", err)
-			}
-			u.Other = &v
+		if names.has("type") && names.has("methodId") && names.has("name") && !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
 			return nil
 		}
 	}
-	{
-		var v AuthMethodTerminalInline
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Terminal = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v AuthMethodAgentInline
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Agent = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Terminal", decodeVariant(b, &u.Terminal, opts)) {
+		return nil
 	}
-	{
-		var v AuthMethodOther
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Other = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Agent", decodeVariant(b, &u.Agent, opts)) {
+		return nil
 	}
-	return errors.New("AuthMethod: no matching variant")
+	if !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u AuthMethod) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -669,7 +846,7 @@ type AuthMethodAgent struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Optional human-readable description of this authentication method.
 	// May contain Markdown.
 	//
@@ -679,6 +856,25 @@ type AuthMethodAgent struct {
 	MethodId AuthMethodId `json:"methodId"`
 	// Human-readable name of the authentication method, shown to users as plain text.
 	Name string `json:"name"`
+}
+
+func (v *AuthMethodAgent) fields() any {
+	type Plain AuthMethodAgent
+	return &struct {
+		*Plain
+		Description lenient[*string] `json:"description"`
+	}{Plain: (*Plain)(v), Description: lenient[*string]{to: &v.Description}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *AuthMethodAgent) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var authMethodAgentMembers = []member{{name: "methodId"}, {name: "name"}}
+
+func (v *AuthMethodAgent) members() []member {
+	return authMethodAgentMembers
 }
 
 func (v *AuthMethodAgent) Validate() error {
@@ -704,9 +900,9 @@ type AuthMethodTerminal struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Additional arguments to append to the configured Agent invocation for terminal auth.
-	Args []string `json:"args,omitempty"`
+	Args []string `json:"args,omitzero"`
 	// Optional human-readable description of this authentication method.
 	// May contain Markdown.
 	//
@@ -715,11 +911,30 @@ type AuthMethodTerminal struct {
 	// Additional environment variables to set on the configured Agent invocation for terminal auth.
 	// Names SHOULD be unique, and otherwise the last entry wins. These values override
 	// same-named variables in the base launch configuration.
-	Env []EnvVariable `json:"env,omitempty"`
+	Env []EnvVariable `json:"env,omitzero"`
 	// Unique identifier for this authentication method.
 	MethodId AuthMethodId `json:"methodId"`
 	// Human-readable name of the authentication method, shown to users as plain text.
 	Name string `json:"name"`
+}
+
+func (v *AuthMethodTerminal) fields() any {
+	type Plain AuthMethodTerminal
+	return &struct {
+		*Plain
+		Description lenient[*string] `json:"description"`
+	}{Plain: (*Plain)(v), Description: lenient[*string]{to: &v.Description}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *AuthMethodTerminal) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var authMethodTerminalMembers = []member{{name: "args", optional: true, null: true, items: true}, {name: "methodId"}, {name: "name"}}
+
+func (v *AuthMethodTerminal) members() []member {
+	return authMethodTerminalMembers
 }
 
 func (v *AuthMethodTerminal) Validate() error {
@@ -760,7 +975,7 @@ type AuthStatusCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *AuthStatusCapabilities) Validate() error {
@@ -784,7 +999,7 @@ type AuthStatusRequest struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *AuthStatusRequest) Validate() error {
@@ -802,18 +1017,37 @@ type AuthStatusResponse struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The accounts and credentials the Agent has configured, for display only.
 	//
 	// Optional. Omitted and empty are equivalent and mean no accounts are reported.
 	// Agents that hold several accounts or credentials SHOULD list each of them and
 	// mark the ones in use with 'active'.
-	Accounts []AuthAccount `json:"accounts,omitempty"`
+	Accounts []AuthAccount `json:"accounts,omitzero"`
 	// Whether the Agent can start a session without the user signing in first.
 	//
 	// Clients use this field to decide whether to offer sign-in. Clients MUST treat
 	// a value they do not recognize as 'unknown'.
 	State AuthState `json:"state"`
+}
+
+func (v *AuthStatusResponse) fields() any {
+	type Plain AuthStatusResponse
+	return &struct {
+		*Plain
+		Accounts lenientList[AuthAccount] `json:"accounts"`
+	}{Plain: (*Plain)(v), Accounts: lenientList[AuthAccount]{to: &v.Accounts}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *AuthStatusResponse) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var authStatusResponseMembers = []member{{name: "state"}}
+
+func (v *AuthStatusResponse) members() []member {
+	return authStatusResponseMembers
 }
 
 func (v *AuthStatusResponse) Validate() error {
@@ -844,18 +1078,37 @@ type AuthStatusUpdateNotification struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The accounts and credentials the Agent has configured, for display only.
 	//
 	// Optional. Omitted and empty are equivalent and mean no accounts are reported.
 	// Agents that hold several accounts or credentials SHOULD list each of them and
 	// mark the ones in use with 'active'.
-	Accounts []AuthAccount `json:"accounts,omitempty"`
+	Accounts []AuthAccount `json:"accounts,omitzero"`
 	// Whether the Agent can start a session without the user signing in first.
 	//
 	// Clients use this field to decide whether to offer sign-in. Clients MUST treat
 	// a value they do not recognize as 'unknown'.
 	State AuthState `json:"state"`
+}
+
+func (v *AuthStatusUpdateNotification) fields() any {
+	type Plain AuthStatusUpdateNotification
+	return &struct {
+		*Plain
+		Accounts lenientList[AuthAccount] `json:"accounts"`
+	}{Plain: (*Plain)(v), Accounts: lenientList[AuthAccount]{to: &v.Accounts}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *AuthStatusUpdateNotification) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var authStatusUpdateNotificationMembers = []member{{name: "state"}}
+
+func (v *AuthStatusUpdateNotification) members() []member {
+	return authStatusUpdateNotificationMembers
 }
 
 func (v *AuthStatusUpdateNotification) Validate() error {
@@ -875,7 +1128,7 @@ type AvailableCommandCommand struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Human-readable description of what the command does.
 	// May contain Markdown.
 	Description string `json:"description"`
@@ -888,6 +1141,25 @@ type AvailableCommandCommand struct {
 	// MUST NOT contain whitespace and MUST be unique within the command list.
 	Name string `json:"name"`
 	Type string `json:"type"`
+}
+
+func (v *AvailableCommandCommand) fields() any {
+	type Plain AvailableCommandCommand
+	return &struct {
+		*Plain
+		Input lenient[*AvailableCommandInput] `json:"input"`
+	}{Plain: (*Plain)(v), Input: lenient[*AvailableCommandInput]{to: &v.Input}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *AvailableCommandCommand) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var availableCommandCommandMembers = []member{{name: "description"}, {name: "name"}, {name: "type"}}
+
+func (v *AvailableCommandCommand) members() []member {
+	return availableCommandCommandMembers
 }
 
 func (v *AvailableCommandCommand) Validate() error {
@@ -908,7 +1180,7 @@ type AvailableCommandSkill struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Human-readable description of what the skill does, shown to users.
 	// May contain Markdown.
 	Description string `json:"description"`
@@ -925,6 +1197,25 @@ type AvailableCommandSkill struct {
 	// as with a skill that is built into the Agent or served by an MCP server.
 	Path *AbsolutePath `json:"path,omitzero"`
 	Type string        `json:"type"`
+}
+
+func (v *AvailableCommandSkill) fields() any {
+	type Plain AvailableCommandSkill
+	return &struct {
+		*Plain
+		Path lenient[*AbsolutePath] `json:"path"`
+	}{Plain: (*Plain)(v), Path: lenient[*AbsolutePath]{to: &v.Path}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *AvailableCommandSkill) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var availableCommandSkillMembers = []member{{name: "description"}, {name: "name"}, {name: "type"}}
+
+func (v *AvailableCommandSkill) members() []member {
+	return availableCommandSkillMembers
 }
 
 func (v *AvailableCommandSkill) Validate() error {
@@ -953,6 +1244,17 @@ type AvailableCommandOther struct {
 	// extensions. Unknown values that do not begin with '_' are reserved for
 	// future ACP variants.
 	Type string `json:"type"`
+}
+
+func (v *AvailableCommandOther) fields() any {
+	type Plain AvailableCommandOther
+	return (*Plain)(v)
+}
+
+var availableCommandOtherMembers = []member{{name: "description"}, {name: "name"}, {name: "type"}}
+
+func (v *AvailableCommandOther) members() []member {
+	return availableCommandOtherMembers
 }
 
 func (v *AvailableCommandOther) Validate() error {
@@ -990,74 +1292,48 @@ func (u *AvailableCommand) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "AvailableCommand"}
 	var disc struct {
 		Value string `json:"type"`
 	}
 	_ = json.Unmarshal(b, &disc)
+	named := true
 	switch disc.Value {
 	case "command":
-		var v AvailableCommandCommand
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("AvailableCommand: variant Command: %w", err)
+		if t.fits("Command", decodeVariant(b, &u.Command, opts)) {
+			return nil
 		}
-		u.Command = &v
-		return nil
 	case "skill":
-		var v AvailableCommandSkill
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("AvailableCommand: variant Skill: %w", err)
+		if t.fits("Skill", decodeVariant(b, &u.Skill, opts)) {
+			return nil
 		}
-		u.Skill = &v
-		return nil
+	default:
+		named = false
 	}
 	if names, ok := objectMembers(b); ok {
-		if names.has("type") && names.has("name") && names.has("description") {
-			var v AvailableCommandCommand
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("AvailableCommand: variant Command: %w", err)
-			}
-			u.Command = &v
+		if names.has("type") && names.has("name") && names.has("description") && disc.Value == "" && t.fits("Command", decodeVariant(b, &u.Command, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("name") && names.has("description") {
-			var v AvailableCommandSkill
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("AvailableCommand: variant Skill: %w", err)
-			}
-			u.Skill = &v
+		if names.has("type") && names.has("name") && names.has("description") && disc.Value == "" && t.fits("Skill", decodeVariant(b, &u.Skill, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("name") && names.has("description") {
-			var v AvailableCommandOther
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("AvailableCommand: variant Other: %w", err)
-			}
-			u.Other = &v
+		if names.has("type") && names.has("name") && names.has("description") && !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
 			return nil
 		}
 	}
-	{
-		var v AvailableCommandCommand
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Command = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v AvailableCommandSkill
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Skill = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Command", decodeVariant(b, &u.Command, opts)) {
+		return nil
 	}
-	{
-		var v AvailableCommandOther
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Other = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Skill", decodeVariant(b, &u.Skill, opts)) {
+		return nil
 	}
-	return errors.New("AvailableCommand: no matching variant")
+	if !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u AvailableCommand) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -1118,11 +1394,22 @@ type AvailableCommandInputText struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Plain-text hint about the input the command expects. The Client can display it
 	// when the user hasn't provided input yet.
 	Hint string `json:"hint"`
 	Type string `json:"type"`
+}
+
+func (v *AvailableCommandInputText) fields() any {
+	type Plain AvailableCommandInputText
+	return (*Plain)(v)
+}
+
+var availableCommandInputTextMembers = []member{{name: "hint"}, {name: "type"}}
+
+func (v *AvailableCommandInputText) members() []member {
+	return availableCommandInputTextMembers
 }
 
 func (v *AvailableCommandInputText) Validate() error {
@@ -1146,6 +1433,17 @@ type AvailableCommandInputOther struct {
 	// extensions. Unknown values that do not begin with '_' are reserved for
 	// future ACP variants.
 	Type string `json:"type"`
+}
+
+func (v *AvailableCommandInputOther) fields() any {
+	type Plain AvailableCommandInputOther
+	return (*Plain)(v)
+}
+
+var availableCommandInputOtherMembers = []member{{name: "type"}}
+
+func (v *AvailableCommandInputOther) members() []member {
+	return availableCommandInputOtherMembers
 }
 
 func (v *AvailableCommandInputOther) Validate() error {
@@ -1174,52 +1472,38 @@ func (u *AvailableCommandInput) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "AvailableCommandInput"}
 	var disc struct {
 		Value string `json:"type"`
 	}
 	_ = json.Unmarshal(b, &disc)
+	named := true
 	switch disc.Value {
 	case "text":
-		var v AvailableCommandInputText
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("AvailableCommandInput: variant Text: %w", err)
+		if t.fits("Text", decodeVariant(b, &u.Text, opts)) {
+			return nil
 		}
-		u.Text = &v
-		return nil
+	default:
+		named = false
 	}
 	if names, ok := objectMembers(b); ok {
-		if names.has("type") && names.has("hint") {
-			var v AvailableCommandInputText
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("AvailableCommandInput: variant Text: %w", err)
-			}
-			u.Text = &v
+		if names.has("type") && names.has("hint") && disc.Value == "" && t.fits("Text", decodeVariant(b, &u.Text, opts)) {
 			return nil
 		}
-		if names.has("type") {
-			var v AvailableCommandInputOther
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("AvailableCommandInput: variant Other: %w", err)
-			}
-			u.Other = &v
+		if names.has("type") && !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
 			return nil
 		}
 	}
-	{
-		var v AvailableCommandInputText
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Text = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v AvailableCommandInputOther
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Other = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Text", decodeVariant(b, &u.Text, opts)) {
+		return nil
 	}
-	return errors.New("AvailableCommandInput: no matching variant")
+	if !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u AvailableCommandInput) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -1266,9 +1550,28 @@ type AvailableCommandsUpdate struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Commands the Agent can execute.
 	AvailableCommands []AvailableCommand `json:"availableCommands"`
+}
+
+func (v *AvailableCommandsUpdate) fields() any {
+	type Plain AvailableCommandsUpdate
+	return &struct {
+		*Plain
+		AvailableCommands lenientList[AvailableCommand] `json:"availableCommands"`
+	}{Plain: (*Plain)(v), AvailableCommands: lenientList[AvailableCommand]{to: &v.AvailableCommands, strict: true}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *AvailableCommandsUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var availableCommandsUpdateMembers = []member{{name: "availableCommands"}}
+
+func (v *AvailableCommandsUpdate) members() []member {
+	return availableCommandsUpdateMembers
 }
 
 func (v *AvailableCommandsUpdate) Validate() error {
@@ -1285,9 +1588,20 @@ type BackgroundSubagent struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the listed session.
 	SessionId SessionId `json:"sessionId"`
+}
+
+func (v *BackgroundSubagent) fields() any {
+	type Plain BackgroundSubagent
+	return (*Plain)(v)
+}
+
+var backgroundSubagentMembers = []member{{name: "sessionId"}}
+
+func (v *BackgroundSubagent) members() []member {
+	return backgroundSubagentMembers
 }
 
 func (v *BackgroundSubagent) Validate() error {
@@ -1304,9 +1618,20 @@ type BackgroundTerminal struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the listed terminal.
 	TerminalId TerminalId `json:"terminalId"`
+}
+
+func (v *BackgroundTerminal) fields() any {
+	type Plain BackgroundTerminal
+	return (*Plain)(v)
+}
+
+var backgroundTerminalMembers = []member{{name: "terminalId"}}
+
+func (v *BackgroundTerminal) members() []member {
+	return backgroundTerminalMembers
 }
 
 func (v *BackgroundTerminal) Validate() error {
@@ -1323,9 +1648,20 @@ type BackgroundToolCall struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the listed tool call.
 	ToolCallId ToolCallId `json:"toolCallId"`
+}
+
+func (v *BackgroundToolCall) fields() any {
+	type Plain BackgroundToolCall
+	return (*Plain)(v)
+}
+
+var backgroundToolCallMembers = []member{{name: "toolCallId"}}
+
+func (v *BackgroundToolCall) members() []member {
+	return backgroundToolCallMembers
 }
 
 func (v *BackgroundToolCall) Validate() error {
@@ -1362,10 +1698,21 @@ type BackgroundWorkTerminal struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the listed terminal.
 	TerminalId TerminalId `json:"terminalId"`
 	Type       string     `json:"type"`
+}
+
+func (v *BackgroundWorkTerminal) fields() any {
+	type Plain BackgroundWorkTerminal
+	return (*Plain)(v)
+}
+
+var backgroundWorkTerminalMembers = []member{{name: "terminalId"}, {name: "type"}}
+
+func (v *BackgroundWorkTerminal) members() []member {
+	return backgroundWorkTerminalMembers
 }
 
 func (v *BackgroundWorkTerminal) Validate() error {
@@ -1384,10 +1731,21 @@ type BackgroundWorkToolCall struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the listed tool call.
 	ToolCallId ToolCallId `json:"toolCallId"`
 	Type       string     `json:"type"`
+}
+
+func (v *BackgroundWorkToolCall) fields() any {
+	type Plain BackgroundWorkToolCall
+	return (*Plain)(v)
+}
+
+var backgroundWorkToolCallMembers = []member{{name: "toolCallId"}, {name: "type"}}
+
+func (v *BackgroundWorkToolCall) members() []member {
+	return backgroundWorkToolCallMembers
 }
 
 func (v *BackgroundWorkToolCall) Validate() error {
@@ -1405,10 +1763,21 @@ type BackgroundWorkSubagent struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the listed session.
 	SessionId SessionId `json:"sessionId"`
 	Type      string    `json:"type"`
+}
+
+func (v *BackgroundWorkSubagent) fields() any {
+	type Plain BackgroundWorkSubagent
+	return (*Plain)(v)
+}
+
+var backgroundWorkSubagentMembers = []member{{name: "sessionId"}, {name: "type"}}
+
+func (v *BackgroundWorkSubagent) members() []member {
+	return backgroundWorkSubagentMembers
 }
 
 func (v *BackgroundWorkSubagent) Validate() error {
@@ -1433,6 +1802,17 @@ type BackgroundWorkOther struct {
 	// extensions. Unknown values that do not begin with '_' are reserved for
 	// future ACP variants.
 	Type string `json:"type"`
+}
+
+func (v *BackgroundWorkOther) fields() any {
+	type Plain BackgroundWorkOther
+	return (*Plain)(v)
+}
+
+var backgroundWorkOtherMembers = []member{{name: "type"}}
+
+func (v *BackgroundWorkOther) members() []member {
+	return backgroundWorkOtherMembers
 }
 
 func (v *BackgroundWorkOther) Validate() error {
@@ -1467,96 +1847,58 @@ func (u *BackgroundWork) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "BackgroundWork"}
 	var disc struct {
 		Value string `json:"type"`
 	}
 	_ = json.Unmarshal(b, &disc)
+	named := true
 	switch disc.Value {
 	case "terminal":
-		var v BackgroundWorkTerminal
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("BackgroundWork: variant Terminal: %w", err)
+		if t.fits("Terminal", decodeVariant(b, &u.Terminal, opts)) {
+			return nil
 		}
-		u.Terminal = &v
-		return nil
 	case "tool_call":
-		var v BackgroundWorkToolCall
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("BackgroundWork: variant ToolCall: %w", err)
+		if t.fits("ToolCall", decodeVariant(b, &u.ToolCall, opts)) {
+			return nil
 		}
-		u.ToolCall = &v
-		return nil
 	case "subagent":
-		var v BackgroundWorkSubagent
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("BackgroundWork: variant Subagent: %w", err)
+		if t.fits("Subagent", decodeVariant(b, &u.Subagent, opts)) {
+			return nil
 		}
-		u.Subagent = &v
-		return nil
+	default:
+		named = false
 	}
 	if names, ok := objectMembers(b); ok {
-		if names.has("type") && names.has("terminalId") {
-			var v BackgroundWorkTerminal
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("BackgroundWork: variant Terminal: %w", err)
-			}
-			u.Terminal = &v
+		if names.has("type") && names.has("terminalId") && disc.Value == "" && t.fits("Terminal", decodeVariant(b, &u.Terminal, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("toolCallId") {
-			var v BackgroundWorkToolCall
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("BackgroundWork: variant ToolCall: %w", err)
-			}
-			u.ToolCall = &v
+		if names.has("type") && names.has("toolCallId") && disc.Value == "" && t.fits("ToolCall", decodeVariant(b, &u.ToolCall, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("sessionId") {
-			var v BackgroundWorkSubagent
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("BackgroundWork: variant Subagent: %w", err)
-			}
-			u.Subagent = &v
+		if names.has("type") && names.has("sessionId") && disc.Value == "" && t.fits("Subagent", decodeVariant(b, &u.Subagent, opts)) {
 			return nil
 		}
-		if names.has("type") {
-			var v BackgroundWorkOther
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("BackgroundWork: variant Other: %w", err)
-			}
-			u.Other = &v
+		if names.has("type") && !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
 			return nil
 		}
 	}
-	{
-		var v BackgroundWorkTerminal
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Terminal = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v BackgroundWorkToolCall
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.ToolCall = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Terminal", decodeVariant(b, &u.Terminal, opts)) {
+		return nil
 	}
-	{
-		var v BackgroundWorkSubagent
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Subagent = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("ToolCall", decodeVariant(b, &u.ToolCall, opts)) {
+		return nil
 	}
-	{
-		var v BackgroundWorkOther
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Other = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Subagent", decodeVariant(b, &u.Subagent, opts)) {
+		return nil
 	}
-	return errors.New("BackgroundWork: no matching variant")
+	if !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u BackgroundWork) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -1629,7 +1971,7 @@ type BlobResourceContents struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Base64-encoded bytes for a binary resource payload.
 	Blob string `json:"blob"`
 	// MIME type describing the encoded media payload.
@@ -1638,6 +1980,25 @@ type BlobResourceContents struct {
 	MimeType *MediaType `json:"mimeType,omitzero"`
 	// URI associated with this resource or media payload.
 	Uri string `json:"uri"`
+}
+
+func (v *BlobResourceContents) fields() any {
+	type Plain BlobResourceContents
+	return &struct {
+		*Plain
+		MimeType lenient[*MediaType] `json:"mimeType"`
+	}{Plain: (*Plain)(v), MimeType: lenient[*MediaType]{to: &v.MimeType}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *BlobResourceContents) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var blobResourceContentsMembers = []member{{name: "blob"}, {name: "uri"}}
+
+func (v *BlobResourceContents) members() []member {
+	return blobResourceContentsMembers
 }
 
 func (v *BlobResourceContents) Validate() error {
@@ -1651,7 +2012,7 @@ type BooleanPropertySchema struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Default value.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no default value is provided.
@@ -1664,6 +2025,21 @@ type BooleanPropertySchema struct {
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no title is provided.
 	Title *string `json:"title,omitzero"`
+}
+
+func (v *BooleanPropertySchema) fields() any {
+	type Plain BooleanPropertySchema
+	return &struct {
+		*Plain
+		Default     lenient[*bool]   `json:"default"`
+		Description lenient[*string] `json:"description"`
+		Title       lenient[*string] `json:"title"`
+	}{Plain: (*Plain)(v), Default: lenient[*bool]{to: &v.Default}, Description: lenient[*string]{to: &v.Description}, Title: lenient[*string]{to: &v.Title}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *BooleanPropertySchema) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
 }
 
 func (v *BooleanPropertySchema) Validate() error {
@@ -1679,10 +2055,21 @@ type CancelRequestNotification struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the request to cancel: a request that the sender of this notification issued.
 	// Receivers match it only against requests they received from that sender.
 	RequestId RequestId `json:"requestId"`
+}
+
+func (v *CancelRequestNotification) fields() any {
+	type Plain CancelRequestNotification
+	return (*Plain)(v)
+}
+
+var cancelRequestNotificationMembers = []member{{name: "requestId"}}
+
+func (v *CancelRequestNotification) members() []member {
+	return cancelRequestNotificationMembers
 }
 
 func (v *CancelRequestNotification) Validate() error {
@@ -1702,9 +2089,20 @@ type CancelSessionNotification struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the session whose foreground work to cancel.
 	SessionId SessionId `json:"sessionId"`
+}
+
+func (v *CancelSessionNotification) fields() any {
+	type Plain CancelSessionNotification
+	return (*Plain)(v)
+}
+
+var cancelSessionNotificationMembers = []member{{name: "sessionId"}}
+
+func (v *CancelSessionNotification) members() []member {
+	return cancelSessionNotificationMembers
 }
 
 func (v *CancelSessionNotification) Validate() error {
@@ -1737,11 +2135,22 @@ type CancelTerminalRequest struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the session that owns the terminal.
 	SessionId SessionId `json:"sessionId"`
 	// The ID of the terminal to cancel.
 	TerminalId TerminalId `json:"terminalId"`
+}
+
+func (v *CancelTerminalRequest) fields() any {
+	type Plain CancelTerminalRequest
+	return (*Plain)(v)
+}
+
+var cancelTerminalRequestMembers = []member{{name: "sessionId"}, {name: "terminalId"}}
+
+func (v *CancelTerminalRequest) members() []member {
+	return cancelTerminalRequestMembers
 }
 
 func (v *CancelTerminalRequest) Validate() error {
@@ -1761,7 +2170,7 @@ type CancelTerminalResponse struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *CancelTerminalResponse) Validate() error {
@@ -1791,11 +2200,22 @@ type CancelToolCallRequest struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the session that owns the tool call.
 	SessionId SessionId `json:"sessionId"`
 	// The ID of the tool call to cancel.
 	ToolCallId ToolCallId `json:"toolCallId"`
+}
+
+func (v *CancelToolCallRequest) fields() any {
+	type Plain CancelToolCallRequest
+	return (*Plain)(v)
+}
+
+var cancelToolCallRequestMembers = []member{{name: "sessionId"}, {name: "toolCallId"}}
+
+func (v *CancelToolCallRequest) members() []member {
+	return cancelToolCallRequestMembers
 }
 
 func (v *CancelToolCallRequest) Validate() error {
@@ -1815,7 +2235,7 @@ type CancelToolCallResponse struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *CancelToolCallResponse) Validate() error {
@@ -1829,7 +2249,7 @@ type CancelledPermissionOutcome struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *CancelledPermissionOutcome) Validate() error {
@@ -1847,7 +2267,7 @@ type ClientAuthCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Whether the Client supports 'terminal' authentication methods.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Client does not advertise support.
@@ -1855,6 +2275,19 @@ type ClientAuthCapabilities struct {
 	// invocation in an interactive terminal, and the Agent MAY include
 	// 'terminal' entries in its authentication methods.
 	Terminal *TerminalAuthCapabilities `json:"terminal,omitzero"`
+}
+
+func (v *ClientAuthCapabilities) fields() any {
+	type Plain ClientAuthCapabilities
+	return &struct {
+		*Plain
+		Terminal lenient[*TerminalAuthCapabilities] `json:"terminal"`
+	}{Plain: (*Plain)(v), Terminal: lenient[*TerminalAuthCapabilities]{to: &v.Terminal}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *ClientAuthCapabilities) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
 }
 
 func (v *ClientAuthCapabilities) Validate() error {
@@ -1873,7 +2306,7 @@ type ClientCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Authentication capabilities supported by the Client.
 	// Determines which authentication method types the Agent can include
 	// in its 'InitializeResponse'.
@@ -1899,6 +2332,21 @@ type ClientCapabilities struct {
 	Session *ClientSessionCapabilities `json:"session,omitzero"`
 }
 
+func (v *ClientCapabilities) fields() any {
+	type Plain ClientCapabilities
+	return &struct {
+		*Plain
+		Auth        lenient[*ClientAuthCapabilities]    `json:"auth"`
+		Elicitation lenient[*ElicitationCapabilities]   `json:"elicitation"`
+		Session     lenient[*ClientSessionCapabilities] `json:"session"`
+	}{Plain: (*Plain)(v), Auth: lenient[*ClientAuthCapabilities]{to: &v.Auth}, Elicitation: lenient[*ElicitationCapabilities]{to: &v.Elicitation}, Session: lenient[*ClientSessionCapabilities]{to: &v.Session}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *ClientCapabilities) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
 func (v *ClientCapabilities) Validate() error {
 	return nil
 }
@@ -1909,6 +2357,17 @@ type ClientNotification struct {
 	Method string `json:"method"`
 	// Method-specific notification parameters.
 	Params any `json:"params,omitzero"`
+}
+
+func (v *ClientNotification) fields() any {
+	type Plain ClientNotification
+	return (*Plain)(v)
+}
+
+var clientNotificationMembers = []member{{name: "method"}}
+
+func (v *ClientNotification) members() []member {
+	return clientNotificationMembers
 }
 
 func (v *ClientNotification) Validate() error {
@@ -1923,6 +2382,17 @@ type ClientRequest struct {
 	Method string `json:"method"`
 	// Method-specific request parameters.
 	Params any `json:"params,omitzero"`
+}
+
+func (v *ClientRequest) fields() any {
+	type Plain ClientRequest
+	return (*Plain)(v)
+}
+
+var clientRequestMembers = []member{{name: "id"}, {name: "method"}}
+
+func (v *ClientRequest) members() []member {
+	return clientRequestMembers
 }
 
 func (v *ClientRequest) Validate() error {
@@ -1941,6 +2411,17 @@ type ClientResult struct {
 	Result any `json:"result"`
 }
 
+func (v *ClientResult) fields() any {
+	type Plain ClientResult
+	return (*Plain)(v)
+}
+
+var clientResultMembers = []member{{name: "id"}, {name: "result"}}
+
+func (v *ClientResult) members() []member {
+	return clientResultMembers
+}
+
 func (v *ClientResult) Validate() error {
 	if err := v.Id.Validate(); err != nil {
 		return fmt.Errorf("id: %w", err)
@@ -1957,6 +2438,17 @@ type ClientError struct {
 	// Required. 'null' only when the request's id could not be determined, such as
 	// for a parse error or an invalid request.
 	Id any `json:"id"`
+}
+
+func (v *ClientError) fields() any {
+	type Plain ClientError
+	return (*Plain)(v)
+}
+
+var clientErrorMembers = []member{{name: "error"}, {name: "id", null: true}}
+
+func (v *ClientError) members() []member {
+	return clientErrorMembers
 }
 
 func (v *ClientError) Validate() error {
@@ -1979,39 +2471,25 @@ func (u *ClientResponse) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "ClientResponse"}
 	if names, ok := objectMembers(b); ok {
-		if names.has("id") && names.has("result") {
-			var v ClientResult
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("ClientResponse: variant Result: %w", err)
-			}
-			u.Result = &v
+		if names.has("id") && names.has("result") && t.fits("Result", decodeVariant(b, &u.Result, opts)) {
 			return nil
 		}
-		if names.has("id") && names.has("error") {
-			var v ClientError
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("ClientResponse: variant Error: %w", err)
-			}
-			u.Error = &v
+		if names.has("id") && names.has("error") && t.fits("Error", decodeVariant(b, &u.Error, opts)) {
 			return nil
 		}
 	}
-	{
-		var v ClientResult
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Result = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v ClientError
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Error = &v
-			return nil
-		}
+	if t.fits("Result", decodeVariant(b, &u.Result, opts)) {
+		return nil
 	}
-	return errors.New("ClientResponse: no matching variant")
+	if t.fits("Error", decodeVariant(b, &u.Error, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u ClientResponse) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -2065,7 +2543,7 @@ type ClientSessionCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Command types the Client understands in addition to 'command'.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Client does not advertise support
@@ -2083,6 +2561,21 @@ type ClientSessionCapabilities struct {
 	// Optional. An object, including '{}', advertises support. Omitting
 	// 'rewind' or setting it to 'null' means unsupported.
 	Rewind *SessionRewindCapabilities `json:"rewind,omitzero"`
+}
+
+func (v *ClientSessionCapabilities) fields() any {
+	type Plain ClientSessionCapabilities
+	return &struct {
+		*Plain
+		Commands          lenient[*CommandsCapabilities]          `json:"commands"`
+		PromptSuggestions lenient[*PromptSuggestionsCapabilities] `json:"promptSuggestions"`
+		Rewind            lenient[*SessionRewindCapabilities]     `json:"rewind"`
+	}{Plain: (*Plain)(v), Commands: lenient[*CommandsCapabilities]{to: &v.Commands}, PromptSuggestions: lenient[*PromptSuggestionsCapabilities]{to: &v.PromptSuggestions}, Rewind: lenient[*SessionRewindCapabilities]{to: &v.Rewind}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *ClientSessionCapabilities) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
 }
 
 func (v *ClientSessionCapabilities) Validate() error {
@@ -2116,9 +2609,20 @@ type CloseSessionRequest struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the session to close.
 	SessionId SessionId `json:"sessionId"`
+}
+
+func (v *CloseSessionRequest) fields() any {
+	type Plain CloseSessionRequest
+	return (*Plain)(v)
+}
+
+var closeSessionRequestMembers = []member{{name: "sessionId"}}
+
+func (v *CloseSessionRequest) members() []member {
+	return closeSessionRequestMembers
 }
 
 func (v *CloseSessionRequest) Validate() error {
@@ -2135,7 +2639,7 @@ type CloseSessionResponse struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *CloseSessionResponse) Validate() error {
@@ -2151,7 +2655,7 @@ type Command struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Human-readable description of what the command does.
 	// May contain Markdown.
 	Description string `json:"description"`
@@ -2165,6 +2669,25 @@ type Command struct {
 	Name string `json:"name"`
 }
 
+func (v *Command) fields() any {
+	type Plain Command
+	return &struct {
+		*Plain
+		Input lenient[*AvailableCommandInput] `json:"input"`
+	}{Plain: (*Plain)(v), Input: lenient[*AvailableCommandInput]{to: &v.Input}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *Command) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var commandMembers = []member{{name: "description"}, {name: "name"}}
+
+func (v *Command) members() []member {
+	return commandMembers
+}
+
 func (v *Command) Validate() error {
 	return nil
 }
@@ -2176,7 +2699,7 @@ type CommandPermissionSubject struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The command that would be run if permission is granted.
 	Command string `json:"command"`
 	// The absolute working directory for the command.
@@ -2185,6 +2708,26 @@ type CommandPermissionSubject struct {
 	TerminalId *TerminalId `json:"terminalId,omitzero"`
 	// The associated tool call, when known. Omitted and 'null' are equivalent.
 	ToolCallId *ToolCallId `json:"toolCallId,omitzero"`
+}
+
+func (v *CommandPermissionSubject) fields() any {
+	type Plain CommandPermissionSubject
+	return &struct {
+		*Plain
+		TerminalId lenient[*TerminalId] `json:"terminalId"`
+		ToolCallId lenient[*ToolCallId] `json:"toolCallId"`
+	}{Plain: (*Plain)(v), TerminalId: lenient[*TerminalId]{to: &v.TerminalId}, ToolCallId: lenient[*ToolCallId]{to: &v.ToolCallId}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *CommandPermissionSubject) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var commandPermissionSubjectMembers = []member{{name: "command"}, {name: "cwd"}}
+
+func (v *CommandPermissionSubject) members() []member {
+	return commandPermissionSubjectMembers
 }
 
 func (v *CommandPermissionSubject) Validate() error {
@@ -2209,13 +2752,26 @@ type CommandsCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Support for 'skill' command entries.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Client does not advertise support.
 	// Supplying '{}' means the Agent MAY send 'skill' entries in 'availableCommands'. The
 	// Client invokes them with 'skill' content blocks.
 	Skill *CommandsSkillCapabilities `json:"skill,omitzero"`
+}
+
+func (v *CommandsCapabilities) fields() any {
+	type Plain CommandsCapabilities
+	return &struct {
+		*Plain
+		Skill lenient[*CommandsSkillCapabilities] `json:"skill"`
+	}{Plain: (*Plain)(v), Skill: lenient[*CommandsSkillCapabilities]{to: &v.Skill}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *CommandsCapabilities) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
 }
 
 func (v *CommandsCapabilities) Validate() error {
@@ -2236,7 +2792,7 @@ type CommandsSkillCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *CommandsSkillCapabilities) Validate() error {
@@ -2265,11 +2821,22 @@ type CompactionSummaryChunk struct {
 	// This metadata is scoped to the chunk and does not patch stored metadata.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// ID of the compaction whose summary receives this content.
 	CompactionId CompactionId `json:"compactionId"`
 	// One content block to append.
 	Content ContentBlock `json:"content"`
+}
+
+func (v *CompactionSummaryChunk) fields() any {
+	type Plain CompactionSummaryChunk
+	return (*Plain)(v)
+}
+
+var compactionSummaryChunkMembers = []member{{name: "compactionId"}, {name: "content"}}
+
+func (v *CompactionSummaryChunk) members() []member {
+	return compactionSummaryChunkMembers
 }
 
 func (v *CompactionSummaryChunk) Validate() error {
@@ -2313,6 +2880,27 @@ type CompactionUpdate struct {
 	Summary Patch[[]ContentBlock] `json:"summary,omitzero"`
 }
 
+func (v *CompactionUpdate) fields() any {
+	type Plain CompactionUpdate
+	return &struct {
+		*Plain
+		Error   lenient[Patch[string]]           `json:"error"`
+		Status  lenient[Patch[CompactionStatus]] `json:"status"`
+		Summary lenientPatchList[ContentBlock]   `json:"summary"`
+	}{Plain: (*Plain)(v), Error: lenient[Patch[string]]{to: &v.Error}, Status: lenient[Patch[CompactionStatus]]{to: &v.Status}, Summary: lenientPatchList[ContentBlock]{to: &v.Summary}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *CompactionUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var compactionUpdateMembers = []member{{name: "compactionId"}}
+
+func (v *CompactionUpdate) members() []member {
+	return compactionUpdateMembers
+}
+
 func (v *CompactionUpdate) Validate() error {
 	if v.CompactionId == "" {
 		return errors.New("compactionId is required")
@@ -2329,9 +2917,20 @@ type CompleteElicitationNotification struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the elicitation that completed.
 	ElicitationId ElicitationId `json:"elicitationId"`
+}
+
+func (v *CompleteElicitationNotification) fields() any {
+	type Plain CompleteElicitationNotification
+	return (*Plain)(v)
+}
+
+var completeElicitationNotificationMembers = []member{{name: "elicitationId"}}
+
+func (v *CompleteElicitationNotification) members() []member {
+	return completeElicitationNotificationMembers
 }
 
 func (v *CompleteElicitationNotification) Validate() error {
@@ -2348,9 +2947,28 @@ type ConfigOptionUpdate struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The full set of configuration options and their current values.
 	ConfigOptions []SessionConfigOption `json:"configOptions"`
+}
+
+func (v *ConfigOptionUpdate) fields() any {
+	type Plain ConfigOptionUpdate
+	return &struct {
+		*Plain
+		ConfigOptions lenientList[SessionConfigOption] `json:"configOptions"`
+	}{Plain: (*Plain)(v), ConfigOptions: lenientList[SessionConfigOption]{to: &v.ConfigOptions, strict: true}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *ConfigOptionUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var configOptionUpdateMembers = []member{{name: "configOptions"}}
+
+func (v *ConfigOptionUpdate) members() []member {
+	return configOptionUpdateMembers
 }
 
 func (v *ConfigOptionUpdate) Validate() error {
@@ -2367,9 +2985,20 @@ type Content struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The actual content block.
 	Content ContentBlock `json:"content"`
+}
+
+func (v *Content) fields() any {
+	type Plain Content
+	return (*Plain)(v)
+}
+
+var contentMembers = []member{{name: "content"}}
+
+func (v *Content) members() []member {
+	return contentMembers
 }
 
 func (v *Content) Validate() error {
@@ -2403,7 +3032,7 @@ type ContentBlockText struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Optional annotations that help Clients decide how to display or route this content.
 	//
 	// Omitted and 'null' are equivalent and mean no annotations are provided.
@@ -2411,6 +3040,25 @@ type ContentBlockText struct {
 	// Text payload carried by this content block. It may be plain text or Markdown.
 	Text string `json:"text"`
 	Type string `json:"type"`
+}
+
+func (v *ContentBlockText) fields() any {
+	type Plain ContentBlockText
+	return &struct {
+		*Plain
+		Annotations lenient[*Annotations] `json:"annotations"`
+	}{Plain: (*Plain)(v), Annotations: lenient[*Annotations]{to: &v.Annotations}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *ContentBlockText) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var contentBlockTextMembers = []member{{name: "text"}, {name: "type"}}
+
+func (v *ContentBlockText) members() []member {
+	return contentBlockTextMembers
 }
 
 func (v *ContentBlockText) Validate() error {
@@ -2426,7 +3074,7 @@ type ContentBlockImage struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Optional annotations that help Clients decide how to display or route this content.
 	//
 	// Omitted and 'null' are equivalent and mean no annotations are provided.
@@ -2440,6 +3088,26 @@ type ContentBlockImage struct {
 	//
 	// Omitted and 'null' are equivalent and mean no URI is associated with the image.
 	Uri *string `json:"uri,omitzero"`
+}
+
+func (v *ContentBlockImage) fields() any {
+	type Plain ContentBlockImage
+	return &struct {
+		*Plain
+		Annotations lenient[*Annotations] `json:"annotations"`
+		Uri         lenient[*string]      `json:"uri"`
+	}{Plain: (*Plain)(v), Annotations: lenient[*Annotations]{to: &v.Annotations}, Uri: lenient[*string]{to: &v.Uri}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *ContentBlockImage) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var contentBlockImageMembers = []member{{name: "data"}, {name: "mimeType"}, {name: "type"}}
+
+func (v *ContentBlockImage) members() []member {
+	return contentBlockImageMembers
 }
 
 func (v *ContentBlockImage) Validate() error {
@@ -2458,7 +3126,7 @@ type ContentBlockAudio struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Optional annotations that help Clients decide how to display or route this content.
 	//
 	// Omitted and 'null' are equivalent and mean no annotations are provided.
@@ -2468,6 +3136,25 @@ type ContentBlockAudio struct {
 	// MIME type describing the encoded media payload.
 	MimeType MediaType `json:"mimeType"`
 	Type     string    `json:"type"`
+}
+
+func (v *ContentBlockAudio) fields() any {
+	type Plain ContentBlockAudio
+	return &struct {
+		*Plain
+		Annotations lenient[*Annotations] `json:"annotations"`
+	}{Plain: (*Plain)(v), Annotations: lenient[*Annotations]{to: &v.Annotations}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *ContentBlockAudio) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var contentBlockAudioMembers = []member{{name: "data"}, {name: "mimeType"}, {name: "type"}}
+
+func (v *ContentBlockAudio) members() []member {
+	return contentBlockAudioMembers
 }
 
 func (v *ContentBlockAudio) Validate() error {
@@ -2486,7 +3173,7 @@ type ContentBlockResourceLink struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Optional annotations that help Clients decide how to display or route this content.
 	//
 	// Omitted and 'null' are equivalent and mean no annotations are provided.
@@ -2499,7 +3186,7 @@ type ContentBlockResourceLink struct {
 	// Optional set of sized icons that the Client can display in a user interface.
 	//
 	// Omitted and 'null' are equivalent and mean no icons are provided.
-	Icons []Icon `json:"icons,omitempty"`
+	Icons []Icon `json:"icons,omitzero"`
 	// MIME type describing the encoded media payload.
 	//
 	// Omitted and 'null' are equivalent and mean the MIME type is not specified.
@@ -2519,6 +3206,30 @@ type ContentBlockResourceLink struct {
 	Uri string `json:"uri"`
 }
 
+func (v *ContentBlockResourceLink) fields() any {
+	type Plain ContentBlockResourceLink
+	return &struct {
+		*Plain
+		Annotations lenient[*Annotations] `json:"annotations"`
+		Description lenient[*string]      `json:"description"`
+		Icons       lenientList[Icon]     `json:"icons"`
+		MimeType    lenient[*MediaType]   `json:"mimeType"`
+		Size        lenient[*int]         `json:"size"`
+		Title       lenient[*string]      `json:"title"`
+	}{Plain: (*Plain)(v), Annotations: lenient[*Annotations]{to: &v.Annotations}, Description: lenient[*string]{to: &v.Description}, Icons: lenientList[Icon]{to: &v.Icons}, MimeType: lenient[*MediaType]{to: &v.MimeType}, Size: lenient[*int]{to: &v.Size}, Title: lenient[*string]{to: &v.Title}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *ContentBlockResourceLink) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var contentBlockResourceLinkMembers = []member{{name: "name"}, {name: "type"}, {name: "uri"}}
+
+func (v *ContentBlockResourceLink) members() []member {
+	return contentBlockResourceLinkMembers
+}
+
 func (v *ContentBlockResourceLink) Validate() error {
 	return nil
 }
@@ -2534,7 +3245,7 @@ type ContentBlockResource struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Optional annotations that help Clients decide how to display or route this content.
 	//
 	// Omitted and 'null' are equivalent and mean no annotations are provided.
@@ -2542,6 +3253,25 @@ type ContentBlockResource struct {
 	// Embedded resource payload, either text or binary data.
 	Resource EmbeddedResourceResource `json:"resource"`
 	Type     string                   `json:"type"`
+}
+
+func (v *ContentBlockResource) fields() any {
+	type Plain ContentBlockResource
+	return &struct {
+		*Plain
+		Annotations lenient[*Annotations] `json:"annotations"`
+	}{Plain: (*Plain)(v), Annotations: lenient[*Annotations]{to: &v.Annotations}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *ContentBlockResource) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var contentBlockResourceMembers = []member{{name: "resource"}, {name: "type"}}
+
+func (v *ContentBlockResource) members() []member {
+	return contentBlockResourceMembers
 }
 
 func (v *ContentBlockResource) Validate() error {
@@ -2565,13 +3295,24 @@ type ContentBlockSkill struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The 'name' of a 'skill' entry in the session's current command list.
 	//
 	// Required and non-null. The Agent MUST reject the prompt with '-32602'
 	// when it cannot resolve the name to a skill the user can invoke.
 	Name string `json:"name"`
 	Type string `json:"type"`
+}
+
+func (v *ContentBlockSkill) fields() any {
+	type Plain ContentBlockSkill
+	return (*Plain)(v)
+}
+
+var contentBlockSkillMembers = []member{{name: "name"}, {name: "type"}}
+
+func (v *ContentBlockSkill) members() []member {
+	return contentBlockSkillMembers
 }
 
 func (v *ContentBlockSkill) Validate() error {
@@ -2596,6 +3337,17 @@ type ContentBlockOther struct {
 	// extensions. Unknown values that do not begin with '_' are reserved for
 	// future ACP variants.
 	Type string `json:"type"`
+}
+
+func (v *ContentBlockOther) fields() any {
+	type Plain ContentBlockOther
+	return (*Plain)(v)
+}
+
+var contentBlockOtherMembers = []member{{name: "type"}}
+
+func (v *ContentBlockOther) members() []member {
+	return contentBlockOtherMembers
 }
 
 func (v *ContentBlockOther) Validate() error {
@@ -2657,162 +3409,88 @@ func (u *ContentBlock) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "ContentBlock"}
 	var disc struct {
 		Value string `json:"type"`
 	}
 	_ = json.Unmarshal(b, &disc)
+	named := true
 	switch disc.Value {
 	case "text":
-		var v ContentBlockText
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("ContentBlock: variant Text: %w", err)
+		if t.fits("Text", decodeVariant(b, &u.Text, opts)) {
+			return nil
 		}
-		u.Text = &v
-		return nil
 	case "image":
-		var v ContentBlockImage
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("ContentBlock: variant Image: %w", err)
+		if t.fits("Image", decodeVariant(b, &u.Image, opts)) {
+			return nil
 		}
-		u.Image = &v
-		return nil
 	case "audio":
-		var v ContentBlockAudio
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("ContentBlock: variant Audio: %w", err)
+		if t.fits("Audio", decodeVariant(b, &u.Audio, opts)) {
+			return nil
 		}
-		u.Audio = &v
-		return nil
 	case "resource_link":
-		var v ContentBlockResourceLink
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("ContentBlock: variant ResourceLink: %w", err)
+		if t.fits("ResourceLink", decodeVariant(b, &u.ResourceLink, opts)) {
+			return nil
 		}
-		u.ResourceLink = &v
-		return nil
 	case "resource":
-		var v ContentBlockResource
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("ContentBlock: variant Resource: %w", err)
+		if t.fits("Resource", decodeVariant(b, &u.Resource, opts)) {
+			return nil
 		}
-		u.Resource = &v
-		return nil
 	case "skill":
-		var v ContentBlockSkill
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("ContentBlock: variant Skill: %w", err)
+		if t.fits("Skill", decodeVariant(b, &u.Skill, opts)) {
+			return nil
 		}
-		u.Skill = &v
-		return nil
+	default:
+		named = false
 	}
 	if names, ok := objectMembers(b); ok {
-		if names.has("type") && names.has("text") {
-			var v ContentBlockText
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("ContentBlock: variant Text: %w", err)
-			}
-			u.Text = &v
+		if names.has("type") && names.has("text") && disc.Value == "" && t.fits("Text", decodeVariant(b, &u.Text, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("data") && names.has("mimeType") {
-			var v ContentBlockImage
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("ContentBlock: variant Image: %w", err)
-			}
-			u.Image = &v
+		if names.has("type") && names.has("data") && names.has("mimeType") && disc.Value == "" && t.fits("Image", decodeVariant(b, &u.Image, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("data") && names.has("mimeType") {
-			var v ContentBlockAudio
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("ContentBlock: variant Audio: %w", err)
-			}
-			u.Audio = &v
+		if names.has("type") && names.has("data") && names.has("mimeType") && disc.Value == "" && t.fits("Audio", decodeVariant(b, &u.Audio, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("name") && names.has("uri") {
-			var v ContentBlockResourceLink
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("ContentBlock: variant ResourceLink: %w", err)
-			}
-			u.ResourceLink = &v
+		if names.has("type") && names.has("name") && names.has("uri") && disc.Value == "" && t.fits("ResourceLink", decodeVariant(b, &u.ResourceLink, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("resource") {
-			var v ContentBlockResource
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("ContentBlock: variant Resource: %w", err)
-			}
-			u.Resource = &v
+		if names.has("type") && names.has("resource") && disc.Value == "" && t.fits("Resource", decodeVariant(b, &u.Resource, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("name") {
-			var v ContentBlockSkill
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("ContentBlock: variant Skill: %w", err)
-			}
-			u.Skill = &v
+		if names.has("type") && names.has("name") && disc.Value == "" && t.fits("Skill", decodeVariant(b, &u.Skill, opts)) {
 			return nil
 		}
-		if names.has("type") {
-			var v ContentBlockOther
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("ContentBlock: variant Other: %w", err)
-			}
-			u.Other = &v
+		if names.has("type") && !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
 			return nil
 		}
 	}
-	{
-		var v ContentBlockText
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Text = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v ContentBlockImage
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Image = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Text", decodeVariant(b, &u.Text, opts)) {
+		return nil
 	}
-	{
-		var v ContentBlockAudio
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Audio = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Image", decodeVariant(b, &u.Image, opts)) {
+		return nil
 	}
-	{
-		var v ContentBlockResourceLink
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.ResourceLink = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Audio", decodeVariant(b, &u.Audio, opts)) {
+		return nil
 	}
-	{
-		var v ContentBlockResource
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Resource = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("ResourceLink", decodeVariant(b, &u.ResourceLink, opts)) {
+		return nil
 	}
-	{
-		var v ContentBlockSkill
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Skill = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Resource", decodeVariant(b, &u.Resource, opts)) {
+		return nil
 	}
-	{
-		var v ContentBlockOther
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Other = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Skill", decodeVariant(b, &u.Skill, opts)) {
+		return nil
 	}
-	return errors.New("ContentBlock: no matching variant")
+	if !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u ContentBlock) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -2935,7 +3613,7 @@ type ContentChunk struct {
 	// This metadata is scoped to the chunk and does not patch stored metadata.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// A single item of content
 	Content ContentBlock `json:"content"`
 	// A unique identifier for the message this chunk belongs to.
@@ -2943,6 +3621,17 @@ type ContentChunk struct {
 	// All chunks belonging to the same message share the same 'messageId'.
 	// Chunks for different messages can interleave.
 	MessageId MessageId `json:"messageId"`
+}
+
+func (v *ContentChunk) fields() any {
+	type Plain ContentChunk
+	return (*Plain)(v)
+}
+
+var contentChunkMembers = []member{{name: "content"}, {name: "messageId"}}
+
+func (v *ContentChunk) members() []member {
+	return contentChunkMembers
 }
 
 func (v *ContentChunk) Validate() error {
@@ -2962,12 +3651,23 @@ type Cost struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Total cumulative cost for session.
 	Amount float64 `json:"amount"`
 	// Unit of 'amount': an ISO 4217 currency code (e.g., "USD", "EUR") for money, or another
 	// unit such as "credits".
 	Currency string `json:"currency"`
+}
+
+func (v *Cost) fields() any {
+	type Plain Cost
+	return (*Plain)(v)
+}
+
+var costMembers = []member{{name: "amount"}, {name: "currency"}}
+
+func (v *Cost) members() []member {
+	return costMembers
 }
 
 func (v *Cost) Validate() error {
@@ -2999,12 +3699,23 @@ type CreateElicitationForm struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// A plain-text message explaining to the user what the Agent needs and why.
 	Message string `json:"message"`
 	Mode    string `json:"mode"`
 	// A JSON Schema describing the form fields to present to the user.
 	RequestedSchema ElicitationSchema `json:"requestedSchema"`
+}
+
+func (v *CreateElicitationForm) fields() any {
+	type Plain CreateElicitationForm
+	return (*Plain)(v)
+}
+
+var createElicitationFormMembers = []member{{name: "message"}, {name: "mode"}, {name: "requestedSchema"}}
+
+func (v *CreateElicitationForm) members() []member {
+	return createElicitationFormMembers
 }
 
 func (v *CreateElicitationForm) Validate() error {
@@ -3021,7 +3732,7 @@ type CreateElicitationUrl struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The unique identifier for this elicitation.
 	ElicitationId ElicitationId `json:"elicitationId"`
 	// A plain-text message explaining to the user what the Agent needs and why.
@@ -3029,6 +3740,17 @@ type CreateElicitationUrl struct {
 	Mode    string `json:"mode"`
 	// The URL to direct the user to.
 	Url string `json:"url"`
+}
+
+func (v *CreateElicitationUrl) fields() any {
+	type Plain CreateElicitationUrl
+	return (*Plain)(v)
+}
+
+var createElicitationUrlMembers = []member{{name: "elicitationId"}, {name: "message"}, {name: "mode"}, {name: "url"}}
+
+func (v *CreateElicitationUrl) members() []member {
+	return createElicitationUrlMembers
 }
 
 func (v *CreateElicitationUrl) Validate() error {
@@ -3053,7 +3775,7 @@ type CreateElicitationOther struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// A plain-text message explaining to the user what the Agent needs and why.
 	Message string `json:"message"`
 	// Custom or future elicitation mode.
@@ -3062,6 +3784,17 @@ type CreateElicitationOther struct {
 	// extensions. Unknown values that do not begin with '_' are reserved for
 	// future ACP variants.
 	Mode string `json:"mode"`
+}
+
+func (v *CreateElicitationOther) fields() any {
+	type Plain CreateElicitationOther
+	return (*Plain)(v)
+}
+
+var createElicitationOtherMembers = []member{{name: "message"}, {name: "mode"}}
+
+func (v *CreateElicitationOther) members() []member {
+	return createElicitationOtherMembers
 }
 
 func (v *CreateElicitationOther) Validate() error {
@@ -3091,74 +3824,48 @@ func (u *CreateElicitationRequest) UnmarshalJSONFrom(dec *jsontext.Decoder) erro
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "CreateElicitationRequest"}
 	var disc struct {
 		Value string `json:"mode"`
 	}
 	_ = json.Unmarshal(b, &disc)
+	named := true
 	switch disc.Value {
 	case "form":
-		var v CreateElicitationForm
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("CreateElicitationRequest: variant Form: %w", err)
+		if t.fits("Form", decodeVariant(b, &u.Form, opts)) {
+			return nil
 		}
-		u.Form = &v
-		return nil
 	case "url":
-		var v CreateElicitationUrl
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("CreateElicitationRequest: variant Url: %w", err)
+		if t.fits("Url", decodeVariant(b, &u.Url, opts)) {
+			return nil
 		}
-		u.Url = &v
-		return nil
+	default:
+		named = false
 	}
 	if names, ok := objectMembers(b); ok {
-		if names.has("mode") && names.has("requestedSchema") {
-			var v CreateElicitationForm
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("CreateElicitationRequest: variant Form: %w", err)
-			}
-			u.Form = &v
+		if names.has("mode") && names.has("requestedSchema") && disc.Value == "" && t.fits("Form", decodeVariant(b, &u.Form, opts)) {
 			return nil
 		}
-		if names.has("mode") && names.has("elicitationId") && names.has("url") {
-			var v CreateElicitationUrl
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("CreateElicitationRequest: variant Url: %w", err)
-			}
-			u.Url = &v
+		if names.has("mode") && names.has("elicitationId") && names.has("url") && disc.Value == "" && t.fits("Url", decodeVariant(b, &u.Url, opts)) {
 			return nil
 		}
-		if names.has("mode") {
-			var v CreateElicitationOther
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("CreateElicitationRequest: variant Other: %w", err)
-			}
-			u.Other = &v
+		if names.has("mode") && !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
 			return nil
 		}
 	}
-	{
-		var v CreateElicitationForm
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Form = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v CreateElicitationUrl
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Url = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Form", decodeVariant(b, &u.Form, opts)) {
+		return nil
 	}
-	{
-		var v CreateElicitationOther
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Other = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Url", decodeVariant(b, &u.Url, opts)) {
+		return nil
 	}
-	return errors.New("CreateElicitationRequest: no matching variant")
+	if !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u CreateElicitationRequest) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -3219,12 +3926,23 @@ type CreateElicitationAccept struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta   map[string]any `json:"_meta,omitempty"`
+	Meta   map[string]any `json:"_meta,omitzero"`
 	Action string         `json:"action"`
 	// The user-provided content, if any, as an object matching the requested schema.
 	//
 	// Omitted and 'null' are equivalent and mean no content is provided.
-	Content map[string]any `json:"content,omitempty"`
+	Content map[string]any `json:"content,omitzero"`
+}
+
+func (v *CreateElicitationAccept) fields() any {
+	type Plain CreateElicitationAccept
+	return (*Plain)(v)
+}
+
+var createElicitationAcceptMembers = []member{{name: "action"}}
+
+func (v *CreateElicitationAccept) members() []member {
+	return createElicitationAcceptMembers
 }
 
 func (v *CreateElicitationAccept) Validate() error {
@@ -3238,8 +3956,19 @@ type CreateElicitationDecline struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta   map[string]any `json:"_meta,omitempty"`
+	Meta   map[string]any `json:"_meta,omitzero"`
 	Action string         `json:"action"`
+}
+
+func (v *CreateElicitationDecline) fields() any {
+	type Plain CreateElicitationDecline
+	return (*Plain)(v)
+}
+
+var createElicitationDeclineMembers = []member{{name: "action"}}
+
+func (v *CreateElicitationDecline) members() []member {
+	return createElicitationDeclineMembers
 }
 
 func (v *CreateElicitationDecline) Validate() error {
@@ -3253,8 +3982,19 @@ type CreateElicitationCancel struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta   map[string]any `json:"_meta,omitempty"`
+	Meta   map[string]any `json:"_meta,omitzero"`
 	Action string         `json:"action"`
+}
+
+func (v *CreateElicitationCancel) fields() any {
+	type Plain CreateElicitationCancel
+	return (*Plain)(v)
+}
+
+var createElicitationCancelMembers = []member{{name: "action"}}
+
+func (v *CreateElicitationCancel) members() []member {
+	return createElicitationCancelMembers
 }
 
 func (v *CreateElicitationCancel) Validate() error {
@@ -3276,13 +4016,24 @@ type CreateElicitationResponseOther struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Custom or future elicitation action.
 	//
 	// Values beginning with '_' are reserved for implementation-specific
 	// extensions. Unknown values that do not begin with '_' are reserved for
 	// future ACP variants.
 	Action string `json:"action"`
+}
+
+func (v *CreateElicitationResponseOther) fields() any {
+	type Plain CreateElicitationResponseOther
+	return (*Plain)(v)
+}
+
+var createElicitationResponseOtherMembers = []member{{name: "action"}}
+
+func (v *CreateElicitationResponseOther) members() []member {
+	return createElicitationResponseOtherMembers
 }
 
 func (v *CreateElicitationResponseOther) Validate() error {
@@ -3314,96 +4065,58 @@ func (u *CreateElicitationResponse) UnmarshalJSONFrom(dec *jsontext.Decoder) err
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "CreateElicitationResponse"}
 	var disc struct {
 		Value string `json:"action"`
 	}
 	_ = json.Unmarshal(b, &disc)
+	named := true
 	switch disc.Value {
 	case "accept":
-		var v CreateElicitationAccept
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("CreateElicitationResponse: variant Accept: %w", err)
+		if t.fits("Accept", decodeVariant(b, &u.Accept, opts)) {
+			return nil
 		}
-		u.Accept = &v
-		return nil
 	case "decline":
-		var v CreateElicitationDecline
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("CreateElicitationResponse: variant Decline: %w", err)
+		if t.fits("Decline", decodeVariant(b, &u.Decline, opts)) {
+			return nil
 		}
-		u.Decline = &v
-		return nil
 	case "cancel":
-		var v CreateElicitationCancel
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("CreateElicitationResponse: variant Cancel: %w", err)
+		if t.fits("Cancel", decodeVariant(b, &u.Cancel, opts)) {
+			return nil
 		}
-		u.Cancel = &v
-		return nil
+	default:
+		named = false
 	}
 	if names, ok := objectMembers(b); ok {
-		if names.has("action") {
-			var v CreateElicitationAccept
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("CreateElicitationResponse: variant Accept: %w", err)
-			}
-			u.Accept = &v
+		if names.has("action") && disc.Value == "" && t.fits("Accept", decodeVariant(b, &u.Accept, opts)) {
 			return nil
 		}
-		if names.has("action") {
-			var v CreateElicitationDecline
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("CreateElicitationResponse: variant Decline: %w", err)
-			}
-			u.Decline = &v
+		if names.has("action") && disc.Value == "" && t.fits("Decline", decodeVariant(b, &u.Decline, opts)) {
 			return nil
 		}
-		if names.has("action") {
-			var v CreateElicitationCancel
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("CreateElicitationResponse: variant Cancel: %w", err)
-			}
-			u.Cancel = &v
+		if names.has("action") && disc.Value == "" && t.fits("Cancel", decodeVariant(b, &u.Cancel, opts)) {
 			return nil
 		}
-		if names.has("action") {
-			var v CreateElicitationResponseOther
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("CreateElicitationResponse: variant Other: %w", err)
-			}
-			u.Other = &v
+		if names.has("action") && !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
 			return nil
 		}
 	}
-	{
-		var v CreateElicitationAccept
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Accept = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v CreateElicitationDecline
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Decline = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Accept", decodeVariant(b, &u.Accept, opts)) {
+		return nil
 	}
-	{
-		var v CreateElicitationCancel
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Cancel = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Decline", decodeVariant(b, &u.Decline, opts)) {
+		return nil
 	}
-	{
-		var v CreateElicitationResponseOther
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Other = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Cancel", decodeVariant(b, &u.Cancel, opts)) {
+		return nil
 	}
-	return errors.New("CreateElicitationResponse: no matching variant")
+	if !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u CreateElicitationResponse) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -3494,7 +4207,7 @@ type CumulativeUsage struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Input tokens read from the prompt cache. Part of 'inputTokens'.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting this count.
@@ -3514,7 +4227,7 @@ type CumulativeUsage struct {
 	// split. Each model has one entry, and Agents MUST NOT count the same tokens in more
 	// than one entry. The entries add up to the total, or to less when the Agent does not
 	// know which model used some of the tokens.
-	Models []ModelUsage `json:"models,omitempty"`
+	Models []ModelUsage `json:"models,omitzero"`
 	// All generated tokens, including reasoning. Part of 'totalTokens'.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting this count.
@@ -3529,6 +4242,30 @@ type CumulativeUsage struct {
 	// Required and non-null. An Agent that sends both 'inputTokens' and 'outputTokens'
 	// MUST send a 'totalTokens' equal to their sum.
 	TotalTokens int `json:"totalTokens"`
+}
+
+func (v *CumulativeUsage) fields() any {
+	type Plain CumulativeUsage
+	return &struct {
+		*Plain
+		CachedReadTokens  lenient[*int]         `json:"cachedReadTokens"`
+		CachedWriteTokens lenient[*int]         `json:"cachedWriteTokens"`
+		InputTokens       lenient[*int]         `json:"inputTokens"`
+		Models            lenient[[]ModelUsage] `json:"models"`
+		OutputTokens      lenient[*int]         `json:"outputTokens"`
+		ThoughtTokens     lenient[*int]         `json:"thoughtTokens"`
+	}{Plain: (*Plain)(v), CachedReadTokens: lenient[*int]{to: &v.CachedReadTokens}, CachedWriteTokens: lenient[*int]{to: &v.CachedWriteTokens}, InputTokens: lenient[*int]{to: &v.InputTokens}, Models: lenient[[]ModelUsage]{to: &v.Models}, OutputTokens: lenient[*int]{to: &v.OutputTokens}, ThoughtTokens: lenient[*int]{to: &v.ThoughtTokens}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *CumulativeUsage) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var cumulativeUsageMembers = []member{{name: "totalTokens"}}
+
+func (v *CumulativeUsage) members() []member {
+	return cumulativeUsageMembers
 }
 
 func (v *CumulativeUsage) Validate() error {
@@ -3553,12 +4290,23 @@ type CursorAnchorUserMessage struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the anchored message.
 	MessageId MessageId `json:"messageId"`
 	// On which side of the message the cursor is.
 	Position CursorAnchorPosition `json:"position"`
 	Type     string               `json:"type"`
+}
+
+func (v *CursorAnchorUserMessage) fields() any {
+	type Plain CursorAnchorUserMessage
+	return (*Plain)(v)
+}
+
+var cursorAnchorUserMessageMembers = []member{{name: "messageId"}, {name: "position"}, {name: "type"}}
+
+func (v *CursorAnchorUserMessage) members() []member {
+	return cursorAnchorUserMessageMembers
 }
 
 func (v *CursorAnchorUserMessage) Validate() error {
@@ -3578,12 +4326,23 @@ type CursorAnchorAgentMessage struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the anchored message.
 	MessageId MessageId `json:"messageId"`
 	// On which side of the message the cursor is.
 	Position CursorAnchorPosition `json:"position"`
 	Type     string               `json:"type"`
+}
+
+func (v *CursorAnchorAgentMessage) fields() any {
+	type Plain CursorAnchorAgentMessage
+	return (*Plain)(v)
+}
+
+var cursorAnchorAgentMessageMembers = []member{{name: "messageId"}, {name: "position"}, {name: "type"}}
+
+func (v *CursorAnchorAgentMessage) members() []member {
+	return cursorAnchorAgentMessageMembers
 }
 
 func (v *CursorAnchorAgentMessage) Validate() error {
@@ -3603,12 +4362,23 @@ type CursorAnchorAgentThought struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the anchored message.
 	MessageId MessageId `json:"messageId"`
 	// On which side of the message the cursor is.
 	Position CursorAnchorPosition `json:"position"`
 	Type     string               `json:"type"`
+}
+
+func (v *CursorAnchorAgentThought) fields() any {
+	type Plain CursorAnchorAgentThought
+	return (*Plain)(v)
+}
+
+var cursorAnchorAgentThoughtMembers = []member{{name: "messageId"}, {name: "position"}, {name: "type"}}
+
+func (v *CursorAnchorAgentThought) members() []member {
+	return cursorAnchorAgentThoughtMembers
 }
 
 func (v *CursorAnchorAgentThought) Validate() error {
@@ -3628,12 +4398,23 @@ type CursorAnchorSessionMessage struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the anchored message.
 	MessageId MessageId `json:"messageId"`
 	// On which side of the message the cursor is.
 	Position CursorAnchorPosition `json:"position"`
 	Type     string               `json:"type"`
+}
+
+func (v *CursorAnchorSessionMessage) fields() any {
+	type Plain CursorAnchorSessionMessage
+	return (*Plain)(v)
+}
+
+var cursorAnchorSessionMessageMembers = []member{{name: "messageId"}, {name: "position"}, {name: "type"}}
+
+func (v *CursorAnchorSessionMessage) members() []member {
+	return cursorAnchorSessionMessageMembers
 }
 
 func (v *CursorAnchorSessionMessage) Validate() error {
@@ -3653,12 +4434,23 @@ type CursorAnchorToolCall struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// On which side of the tool call the cursor is.
 	Position CursorAnchorPosition `json:"position"`
 	// The ID of the anchored tool call.
 	ToolCallId ToolCallId `json:"toolCallId"`
 	Type       string     `json:"type"`
+}
+
+func (v *CursorAnchorToolCall) fields() any {
+	type Plain CursorAnchorToolCall
+	return (*Plain)(v)
+}
+
+var cursorAnchorToolCallMembers = []member{{name: "position"}, {name: "toolCallId"}, {name: "type"}}
+
+func (v *CursorAnchorToolCall) members() []member {
+	return cursorAnchorToolCallMembers
 }
 
 func (v *CursorAnchorToolCall) Validate() error {
@@ -3678,12 +4470,23 @@ type CursorAnchorCompaction struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the anchored compaction.
 	CompactionId CompactionId `json:"compactionId"`
 	// On which side of the compaction the cursor is.
 	Position CursorAnchorPosition `json:"position"`
 	Type     string               `json:"type"`
+}
+
+func (v *CursorAnchorCompaction) fields() any {
+	type Plain CursorAnchorCompaction
+	return (*Plain)(v)
+}
+
+var cursorAnchorCompactionMembers = []member{{name: "compactionId"}, {name: "position"}, {name: "type"}}
+
+func (v *CursorAnchorCompaction) members() []member {
+	return cursorAnchorCompactionMembers
 }
 
 func (v *CursorAnchorCompaction) Validate() error {
@@ -3711,6 +4514,17 @@ type CursorAnchorOther struct {
 	// extensions. Unknown values that do not begin with '_' are reserved for
 	// future ACP variants.
 	Type string `json:"type"`
+}
+
+func (v *CursorAnchorOther) fields() any {
+	type Plain CursorAnchorOther
+	return (*Plain)(v)
+}
+
+var cursorAnchorOtherMembers = []member{{name: "type"}}
+
+func (v *CursorAnchorOther) members() []member {
+	return cursorAnchorOtherMembers
 }
 
 func (v *CursorAnchorOther) Validate() error {
@@ -3747,162 +4561,88 @@ func (u *CursorAnchor) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "CursorAnchor"}
 	var disc struct {
 		Value string `json:"type"`
 	}
 	_ = json.Unmarshal(b, &disc)
+	named := true
 	switch disc.Value {
 	case "user_message":
-		var v CursorAnchorUserMessage
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("CursorAnchor: variant UserMessage: %w", err)
+		if t.fits("UserMessage", decodeVariant(b, &u.UserMessage, opts)) {
+			return nil
 		}
-		u.UserMessage = &v
-		return nil
 	case "agent_message":
-		var v CursorAnchorAgentMessage
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("CursorAnchor: variant AgentMessage: %w", err)
+		if t.fits("AgentMessage", decodeVariant(b, &u.AgentMessage, opts)) {
+			return nil
 		}
-		u.AgentMessage = &v
-		return nil
 	case "agent_thought":
-		var v CursorAnchorAgentThought
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("CursorAnchor: variant AgentThought: %w", err)
+		if t.fits("AgentThought", decodeVariant(b, &u.AgentThought, opts)) {
+			return nil
 		}
-		u.AgentThought = &v
-		return nil
 	case "session_message":
-		var v CursorAnchorSessionMessage
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("CursorAnchor: variant SessionMessage: %w", err)
+		if t.fits("SessionMessage", decodeVariant(b, &u.SessionMessage, opts)) {
+			return nil
 		}
-		u.SessionMessage = &v
-		return nil
 	case "tool_call":
-		var v CursorAnchorToolCall
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("CursorAnchor: variant ToolCall: %w", err)
+		if t.fits("ToolCall", decodeVariant(b, &u.ToolCall, opts)) {
+			return nil
 		}
-		u.ToolCall = &v
-		return nil
 	case "compaction":
-		var v CursorAnchorCompaction
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("CursorAnchor: variant Compaction: %w", err)
+		if t.fits("Compaction", decodeVariant(b, &u.Compaction, opts)) {
+			return nil
 		}
-		u.Compaction = &v
-		return nil
+	default:
+		named = false
 	}
 	if names, ok := objectMembers(b); ok {
-		if names.has("type") && names.has("messageId") && names.has("position") {
-			var v CursorAnchorUserMessage
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("CursorAnchor: variant UserMessage: %w", err)
-			}
-			u.UserMessage = &v
+		if names.has("type") && names.has("messageId") && names.has("position") && disc.Value == "" && t.fits("UserMessage", decodeVariant(b, &u.UserMessage, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("messageId") && names.has("position") {
-			var v CursorAnchorAgentMessage
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("CursorAnchor: variant AgentMessage: %w", err)
-			}
-			u.AgentMessage = &v
+		if names.has("type") && names.has("messageId") && names.has("position") && disc.Value == "" && t.fits("AgentMessage", decodeVariant(b, &u.AgentMessage, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("messageId") && names.has("position") {
-			var v CursorAnchorAgentThought
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("CursorAnchor: variant AgentThought: %w", err)
-			}
-			u.AgentThought = &v
+		if names.has("type") && names.has("messageId") && names.has("position") && disc.Value == "" && t.fits("AgentThought", decodeVariant(b, &u.AgentThought, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("messageId") && names.has("position") {
-			var v CursorAnchorSessionMessage
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("CursorAnchor: variant SessionMessage: %w", err)
-			}
-			u.SessionMessage = &v
+		if names.has("type") && names.has("messageId") && names.has("position") && disc.Value == "" && t.fits("SessionMessage", decodeVariant(b, &u.SessionMessage, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("toolCallId") && names.has("position") {
-			var v CursorAnchorToolCall
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("CursorAnchor: variant ToolCall: %w", err)
-			}
-			u.ToolCall = &v
+		if names.has("type") && names.has("toolCallId") && names.has("position") && disc.Value == "" && t.fits("ToolCall", decodeVariant(b, &u.ToolCall, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("compactionId") && names.has("position") {
-			var v CursorAnchorCompaction
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("CursorAnchor: variant Compaction: %w", err)
-			}
-			u.Compaction = &v
+		if names.has("type") && names.has("compactionId") && names.has("position") && disc.Value == "" && t.fits("Compaction", decodeVariant(b, &u.Compaction, opts)) {
 			return nil
 		}
-		if names.has("type") {
-			var v CursorAnchorOther
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("CursorAnchor: variant Other: %w", err)
-			}
-			u.Other = &v
+		if names.has("type") && !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
 			return nil
 		}
 	}
-	{
-		var v CursorAnchorUserMessage
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.UserMessage = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v CursorAnchorAgentMessage
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.AgentMessage = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("UserMessage", decodeVariant(b, &u.UserMessage, opts)) {
+		return nil
 	}
-	{
-		var v CursorAnchorAgentThought
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.AgentThought = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("AgentMessage", decodeVariant(b, &u.AgentMessage, opts)) {
+		return nil
 	}
-	{
-		var v CursorAnchorSessionMessage
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.SessionMessage = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("AgentThought", decodeVariant(b, &u.AgentThought, opts)) {
+		return nil
 	}
-	{
-		var v CursorAnchorToolCall
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.ToolCall = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("SessionMessage", decodeVariant(b, &u.SessionMessage, opts)) {
+		return nil
 	}
-	{
-		var v CursorAnchorCompaction
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Compaction = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("ToolCall", decodeVariant(b, &u.ToolCall, opts)) {
+		return nil
 	}
-	{
-		var v CursorAnchorOther
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Other = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Compaction", decodeVariant(b, &u.Compaction, opts)) {
+		return nil
 	}
-	return errors.New("CursorAnchor: no matching variant")
+	if !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u CursorAnchor) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -4032,7 +4772,7 @@ type CursorCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Permits the Client to fork the session at this cursor with 'session/fork'.
 	//
 	// Omitted and 'null' are equivalent and mean unsupported. An object (including '{}')
@@ -4044,6 +4784,20 @@ type CursorCapabilities struct {
 	// 'rewind' or setting it to 'null' means the Client cannot request a
 	// rewind at this cursor.
 	Rewind *CursorRewindCapabilities `json:"rewind,omitzero"`
+}
+
+func (v *CursorCapabilities) fields() any {
+	type Plain CursorCapabilities
+	return &struct {
+		*Plain
+		Fork   lenient[*CursorForkCapabilities]   `json:"fork"`
+		Rewind lenient[*CursorRewindCapabilities] `json:"rewind"`
+	}{Plain: (*Plain)(v), Fork: lenient[*CursorForkCapabilities]{to: &v.Fork}, Rewind: lenient[*CursorRewindCapabilities]{to: &v.Rewind}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *CursorCapabilities) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
 }
 
 func (v *CursorCapabilities) Validate() error {
@@ -4061,11 +4815,22 @@ type CursorCompactionAnchor struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the anchored compaction.
 	CompactionId CompactionId `json:"compactionId"`
 	// On which side of the compaction the cursor is.
 	Position CursorAnchorPosition `json:"position"`
+}
+
+func (v *CursorCompactionAnchor) fields() any {
+	type Plain CursorCompactionAnchor
+	return (*Plain)(v)
+}
+
+var cursorCompactionAnchorMembers = []member{{name: "compactionId"}, {name: "position"}}
+
+func (v *CursorCompactionAnchor) members() []member {
+	return cursorCompactionAnchorMembers
 }
 
 func (v *CursorCompactionAnchor) Validate() error {
@@ -4091,7 +4856,7 @@ type CursorForkCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *CursorForkCapabilities) Validate() error {
@@ -4121,11 +4886,22 @@ type CursorMessageAnchor struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the anchored message.
 	MessageId MessageId `json:"messageId"`
 	// On which side of the message the cursor is.
 	Position CursorAnchorPosition `json:"position"`
+}
+
+func (v *CursorMessageAnchor) fields() any {
+	type Plain CursorMessageAnchor
+	return (*Plain)(v)
+}
+
+var cursorMessageAnchorMembers = []member{{name: "messageId"}, {name: "position"}}
+
+func (v *CursorMessageAnchor) members() []member {
+	return cursorMessageAnchorMembers
 }
 
 func (v *CursorMessageAnchor) Validate() error {
@@ -4155,7 +4931,7 @@ type CursorRewindCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *CursorRewindCapabilities) Validate() error {
@@ -4173,11 +4949,22 @@ type CursorToolCallAnchor struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// On which side of the tool call the cursor is.
 	Position CursorAnchorPosition `json:"position"`
 	// The ID of the anchored tool call.
 	ToolCallId ToolCallId `json:"toolCallId"`
+}
+
+func (v *CursorToolCallAnchor) fields() any {
+	type Plain CursorToolCallAnchor
+	return (*Plain)(v)
+}
+
+var cursorToolCallAnchorMembers = []member{{name: "position"}, {name: "toolCallId"}}
+
+func (v *CursorToolCallAnchor) members() []member {
+	return cursorToolCallAnchorMembers
 }
 
 func (v *CursorToolCallAnchor) Validate() error {
@@ -4230,6 +5017,25 @@ type CursorUpdate struct {
 	CursorId CursorId `json:"cursorId"`
 }
 
+func (v *CursorUpdate) fields() any {
+	type Plain CursorUpdate
+	return &struct {
+		*Plain
+		Capabilities lenient[Patch[CursorCapabilities]] `json:"capabilities"`
+	}{Plain: (*Plain)(v), Capabilities: lenient[Patch[CursorCapabilities]]{to: &v.Capabilities}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *CursorUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var cursorUpdateMembers = []member{{name: "cursorId"}}
+
+func (v *CursorUpdate) members() []member {
+	return cursorUpdateMembers
+}
+
 func (v *CursorUpdate) Validate() error {
 	if v.Anchor != nil {
 		if err := v.Anchor.Validate(); err != nil {
@@ -4251,9 +5057,20 @@ type DeleteSessionRequest struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the session to delete.
 	SessionId SessionId `json:"sessionId"`
+}
+
+func (v *DeleteSessionRequest) fields() any {
+	type Plain DeleteSessionRequest
+	return (*Plain)(v)
+}
+
+var deleteSessionRequestMembers = []member{{name: "sessionId"}}
+
+func (v *DeleteSessionRequest) members() []member {
+	return deleteSessionRequestMembers
 }
 
 func (v *DeleteSessionRequest) Validate() error {
@@ -4270,7 +5087,7 @@ type DeleteSessionResponse struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *DeleteSessionResponse) Validate() error {
@@ -4291,7 +5108,7 @@ type Diff struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Structured file changes described by this diff. Agents MUST include at least one entry.
 	//
 	// Clients can use this field without parsing patch text to determine affected paths.
@@ -4301,6 +5118,26 @@ type Diff struct {
 	// Agents SHOULD provide patch text whenever feasible. Omitted and 'null' are
 	// equivalent and mean no renderable patch text was provided.
 	Patch *DiffPatch `json:"patch,omitzero"`
+}
+
+func (v *Diff) fields() any {
+	type Plain Diff
+	return &struct {
+		*Plain
+		Changes lenientList[DiffChange] `json:"changes"`
+		Patch   lenient[*DiffPatch]     `json:"patch"`
+	}{Plain: (*Plain)(v), Changes: lenientList[DiffChange]{to: &v.Changes, strict: true}, Patch: lenient[*DiffPatch]{to: &v.Patch}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *Diff) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var diffMembers = []member{{name: "changes"}}
+
+func (v *Diff) members() []member {
+	return diffMembers
 }
 
 func (v *Diff) Validate() error {
@@ -4321,7 +5158,7 @@ type DiffChangeAdd struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// File content kind after the operation (for 'delete', of the deleted file).
 	//
 	// Omitted and 'null' are equivalent and mean the content kind is unknown.
@@ -4333,6 +5170,26 @@ type DiffChangeAdd struct {
 	Operation string     `json:"operation"`
 	// Absolute path for the operation.
 	Path AbsolutePath `json:"path"`
+}
+
+func (v *DiffChangeAdd) fields() any {
+	type Plain DiffChangeAdd
+	return &struct {
+		*Plain
+		FileType lenient[*DiffFileType] `json:"fileType"`
+		MimeType lenient[*MediaType]    `json:"mimeType"`
+	}{Plain: (*Plain)(v), FileType: lenient[*DiffFileType]{to: &v.FileType}, MimeType: lenient[*MediaType]{to: &v.MimeType}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *DiffChangeAdd) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var diffChangeAddMembers = []member{{name: "operation"}, {name: "path"}}
+
+func (v *DiffChangeAdd) members() []member {
+	return diffChangeAddMembers
 }
 
 func (v *DiffChangeAdd) Validate() error {
@@ -4349,7 +5206,7 @@ type DiffChangeDelete struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// File content kind after the operation (for 'delete', of the deleted file).
 	//
 	// Omitted and 'null' are equivalent and mean the content kind is unknown.
@@ -4361,6 +5218,26 @@ type DiffChangeDelete struct {
 	Operation string     `json:"operation"`
 	// Absolute path for the operation.
 	Path AbsolutePath `json:"path"`
+}
+
+func (v *DiffChangeDelete) fields() any {
+	type Plain DiffChangeDelete
+	return &struct {
+		*Plain
+		FileType lenient[*DiffFileType] `json:"fileType"`
+		MimeType lenient[*MediaType]    `json:"mimeType"`
+	}{Plain: (*Plain)(v), FileType: lenient[*DiffFileType]{to: &v.FileType}, MimeType: lenient[*MediaType]{to: &v.MimeType}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *DiffChangeDelete) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var diffChangeDeleteMembers = []member{{name: "operation"}, {name: "path"}}
+
+func (v *DiffChangeDelete) members() []member {
+	return diffChangeDeleteMembers
 }
 
 func (v *DiffChangeDelete) Validate() error {
@@ -4377,7 +5254,7 @@ type DiffChangeModify struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// File content kind after the operation (for 'delete', of the deleted file).
 	//
 	// Omitted and 'null' are equivalent and mean the content kind is unknown.
@@ -4389,6 +5266,26 @@ type DiffChangeModify struct {
 	Operation string     `json:"operation"`
 	// Absolute path for the operation.
 	Path AbsolutePath `json:"path"`
+}
+
+func (v *DiffChangeModify) fields() any {
+	type Plain DiffChangeModify
+	return &struct {
+		*Plain
+		FileType lenient[*DiffFileType] `json:"fileType"`
+		MimeType lenient[*MediaType]    `json:"mimeType"`
+	}{Plain: (*Plain)(v), FileType: lenient[*DiffFileType]{to: &v.FileType}, MimeType: lenient[*MediaType]{to: &v.MimeType}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *DiffChangeModify) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var diffChangeModifyMembers = []member{{name: "operation"}, {name: "path"}}
+
+func (v *DiffChangeModify) members() []member {
+	return diffChangeModifyMembers
 }
 
 func (v *DiffChangeModify) Validate() error {
@@ -4405,7 +5302,7 @@ type DiffChangeMove struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// File content kind after the operation (for 'delete', of the deleted file).
 	//
 	// Omitted and 'null' are equivalent and mean the content kind is unknown.
@@ -4419,6 +5316,26 @@ type DiffChangeMove struct {
 	Operation string       `json:"operation"`
 	// Absolute path after the operation.
 	Path AbsolutePath `json:"path"`
+}
+
+func (v *DiffChangeMove) fields() any {
+	type Plain DiffChangeMove
+	return &struct {
+		*Plain
+		FileType lenient[*DiffFileType] `json:"fileType"`
+		MimeType lenient[*MediaType]    `json:"mimeType"`
+	}{Plain: (*Plain)(v), FileType: lenient[*DiffFileType]{to: &v.FileType}, MimeType: lenient[*MediaType]{to: &v.MimeType}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *DiffChangeMove) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var diffChangeMoveMembers = []member{{name: "oldPath"}, {name: "operation"}, {name: "path"}}
+
+func (v *DiffChangeMove) members() []member {
+	return diffChangeMoveMembers
 }
 
 func (v *DiffChangeMove) Validate() error {
@@ -4438,7 +5355,7 @@ type DiffChangeCopy struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// File content kind after the operation (for 'delete', of the deleted file).
 	//
 	// Omitted and 'null' are equivalent and mean the content kind is unknown.
@@ -4452,6 +5369,26 @@ type DiffChangeCopy struct {
 	Operation string       `json:"operation"`
 	// Absolute path after the operation.
 	Path AbsolutePath `json:"path"`
+}
+
+func (v *DiffChangeCopy) fields() any {
+	type Plain DiffChangeCopy
+	return &struct {
+		*Plain
+		FileType lenient[*DiffFileType] `json:"fileType"`
+		MimeType lenient[*MediaType]    `json:"mimeType"`
+	}{Plain: (*Plain)(v), FileType: lenient[*DiffFileType]{to: &v.FileType}, MimeType: lenient[*MediaType]{to: &v.MimeType}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *DiffChangeCopy) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var diffChangeCopyMembers = []member{{name: "oldPath"}, {name: "operation"}, {name: "path"}}
+
+func (v *DiffChangeCopy) members() []member {
+	return diffChangeCopyMembers
 }
 
 func (v *DiffChangeCopy) Validate() error {
@@ -4475,7 +5412,7 @@ type DiffChangeOther struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// File content kind after the operation (for 'delete', of the deleted file).
 	//
 	// Omitted and 'null' are equivalent and mean the content kind is unknown.
@@ -4490,6 +5427,26 @@ type DiffChangeOther struct {
 	// extensions. Unknown values that do not begin with '_' are reserved for
 	// future ACP variants.
 	Operation string `json:"operation"`
+}
+
+func (v *DiffChangeOther) fields() any {
+	type Plain DiffChangeOther
+	return &struct {
+		*Plain
+		FileType lenient[*DiffFileType] `json:"fileType"`
+		MimeType lenient[*MediaType]    `json:"mimeType"`
+	}{Plain: (*Plain)(v), FileType: lenient[*DiffFileType]{to: &v.FileType}, MimeType: lenient[*MediaType]{to: &v.MimeType}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *DiffChangeOther) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var diffChangeOtherMembers = []member{{name: "operation"}}
+
+func (v *DiffChangeOther) members() []member {
+	return diffChangeOtherMembers
 }
 
 func (v *DiffChangeOther) Validate() error {
@@ -4521,140 +5478,78 @@ func (u *DiffChange) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "DiffChange"}
 	var disc struct {
 		Value string `json:"operation"`
 	}
 	_ = json.Unmarshal(b, &disc)
+	named := true
 	switch disc.Value {
 	case "add":
-		var v DiffChangeAdd
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("DiffChange: variant Add: %w", err)
+		if t.fits("Add", decodeVariant(b, &u.Add, opts)) {
+			return nil
 		}
-		u.Add = &v
-		return nil
 	case "delete":
-		var v DiffChangeDelete
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("DiffChange: variant Delete: %w", err)
+		if t.fits("Delete", decodeVariant(b, &u.Delete, opts)) {
+			return nil
 		}
-		u.Delete = &v
-		return nil
 	case "modify":
-		var v DiffChangeModify
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("DiffChange: variant Modify: %w", err)
+		if t.fits("Modify", decodeVariant(b, &u.Modify, opts)) {
+			return nil
 		}
-		u.Modify = &v
-		return nil
 	case "move":
-		var v DiffChangeMove
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("DiffChange: variant Move: %w", err)
+		if t.fits("Move", decodeVariant(b, &u.Move, opts)) {
+			return nil
 		}
-		u.Move = &v
-		return nil
 	case "copy":
-		var v DiffChangeCopy
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("DiffChange: variant Copy: %w", err)
+		if t.fits("Copy", decodeVariant(b, &u.Copy, opts)) {
+			return nil
 		}
-		u.Copy = &v
-		return nil
+	default:
+		named = false
 	}
 	if names, ok := objectMembers(b); ok {
-		if names.has("operation") && names.has("path") {
-			var v DiffChangeAdd
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("DiffChange: variant Add: %w", err)
-			}
-			u.Add = &v
+		if names.has("operation") && names.has("path") && disc.Value == "" && t.fits("Add", decodeVariant(b, &u.Add, opts)) {
 			return nil
 		}
-		if names.has("operation") && names.has("path") {
-			var v DiffChangeDelete
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("DiffChange: variant Delete: %w", err)
-			}
-			u.Delete = &v
+		if names.has("operation") && names.has("path") && disc.Value == "" && t.fits("Delete", decodeVariant(b, &u.Delete, opts)) {
 			return nil
 		}
-		if names.has("operation") && names.has("path") {
-			var v DiffChangeModify
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("DiffChange: variant Modify: %w", err)
-			}
-			u.Modify = &v
+		if names.has("operation") && names.has("path") && disc.Value == "" && t.fits("Modify", decodeVariant(b, &u.Modify, opts)) {
 			return nil
 		}
-		if names.has("operation") && names.has("oldPath") && names.has("path") {
-			var v DiffChangeMove
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("DiffChange: variant Move: %w", err)
-			}
-			u.Move = &v
+		if names.has("operation") && names.has("oldPath") && names.has("path") && disc.Value == "" && t.fits("Move", decodeVariant(b, &u.Move, opts)) {
 			return nil
 		}
-		if names.has("operation") && names.has("oldPath") && names.has("path") {
-			var v DiffChangeCopy
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("DiffChange: variant Copy: %w", err)
-			}
-			u.Copy = &v
+		if names.has("operation") && names.has("oldPath") && names.has("path") && disc.Value == "" && t.fits("Copy", decodeVariant(b, &u.Copy, opts)) {
 			return nil
 		}
-		if names.has("operation") {
-			var v DiffChangeOther
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("DiffChange: variant Other: %w", err)
-			}
-			u.Other = &v
+		if names.has("operation") && !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
 			return nil
 		}
 	}
-	{
-		var v DiffChangeAdd
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Add = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v DiffChangeDelete
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Delete = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Add", decodeVariant(b, &u.Add, opts)) {
+		return nil
 	}
-	{
-		var v DiffChangeModify
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Modify = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Delete", decodeVariant(b, &u.Delete, opts)) {
+		return nil
 	}
-	{
-		var v DiffChangeMove
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Move = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Modify", decodeVariant(b, &u.Modify, opts)) {
+		return nil
 	}
-	{
-		var v DiffChangeCopy
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Copy = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Move", decodeVariant(b, &u.Move, opts)) {
+		return nil
 	}
-	{
-		var v DiffChangeOther
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Other = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Copy", decodeVariant(b, &u.Copy, opts)) {
+		return nil
 	}
-	return errors.New("DiffChange: no matching variant")
+	if !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u DiffChange) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -4763,11 +5658,22 @@ type DiffPatch struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Patch format. The only ACP-defined value is 'git_patch'.
 	Format DiffPatchFormat `json:"format"`
 	// Patch text in the format named by 'format'.
 	Text string `json:"text"`
+}
+
+func (v *DiffPatch) fields() any {
+	type Plain DiffPatch
+	return (*Plain)(v)
+}
+
+var diffPatchMembers = []member{{name: "format"}, {name: "text"}}
+
+func (v *DiffPatch) members() []member {
+	return diffPatchMembers
 }
 
 func (v *DiffPatch) Validate() error {
@@ -4790,6 +5696,17 @@ type DiffPathChange struct {
 	Path AbsolutePath `json:"path"`
 }
 
+func (v *DiffPathChange) fields() any {
+	type Plain DiffPathChange
+	return (*Plain)(v)
+}
+
+var diffPathChangeMembers = []member{{name: "path"}}
+
+func (v *DiffPathChange) members() []member {
+	return diffPathChangeMembers
+}
+
 func (v *DiffPathChange) Validate() error {
 	if v.Path == "" {
 		return errors.New("path is required")
@@ -4803,6 +5720,17 @@ type DiffPathPairChange struct {
 	OldPath AbsolutePath `json:"oldPath"`
 	// Absolute path after the operation.
 	Path AbsolutePath `json:"path"`
+}
+
+func (v *DiffPathPairChange) fields() any {
+	type Plain DiffPathPairChange
+	return (*Plain)(v)
+}
+
+var diffPathPairChangeMembers = []member{{name: "oldPath"}, {name: "path"}}
+
+func (v *DiffPathPairChange) members() []member {
+	return diffPathPairChangeMembers
 }
 
 func (v *DiffPathPairChange) Validate() error {
@@ -4820,7 +5748,7 @@ type ElicitationAcceptAction struct {
 	// The user-provided content, if any, as an object matching the requested schema.
 	//
 	// Omitted and 'null' are equivalent and mean no content is provided.
-	Content map[string]any `json:"content,omitempty"`
+	Content map[string]any `json:"content,omitzero"`
 }
 
 func (v *ElicitationAcceptAction) Validate() error {
@@ -4834,7 +5762,7 @@ type ElicitationCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Whether the Client supports form-based elicitation.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean form support is not advertised.
@@ -4845,6 +5773,20 @@ type ElicitationCapabilities struct {
 	// Optional. Omitted and 'null' are equivalent and mean the Client does not advertise support.
 	// Supplying '{}' means the Client supports URL-based elicitation.
 	Url *ElicitationUrlCapabilities `json:"url,omitzero"`
+}
+
+func (v *ElicitationCapabilities) fields() any {
+	type Plain ElicitationCapabilities
+	return &struct {
+		*Plain
+		Form lenient[*ElicitationFormCapabilities] `json:"form"`
+		Url  lenient[*ElicitationUrlCapabilities]  `json:"url"`
+	}{Plain: (*Plain)(v), Form: lenient[*ElicitationFormCapabilities]{to: &v.Form}, Url: lenient[*ElicitationUrlCapabilities]{to: &v.Url}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *ElicitationCapabilities) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
 }
 
 func (v *ElicitationCapabilities) Validate() error {
@@ -4897,49 +5839,29 @@ func (u *ElicitationContentValue) UnmarshalJSONFrom(dec *jsontext.Decoder) error
 		return err
 	}
 	opts := dec.Options()
-	{
-		var v ElicitationContentValueString
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.String = &v
-			return nil
-		}
+	t := variants{union: "ElicitationContentValue"}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v ElicitationContentValueInteger
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Integer = &v
-			return nil
-		}
+	if t.fits("String", decodeVariant(b, &u.String, opts)) {
+		return nil
 	}
-	{
-		var v ElicitationContentValueNumber
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Number = &v
-			return nil
-		}
+	if t.fits("Integer", decodeVariant(b, &u.Integer, opts)) {
+		return nil
 	}
-	{
-		var v ElicitationContentValueBoolean
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Boolean = &v
-			return nil
-		}
+	if t.fits("Number", decodeVariant(b, &u.Number, opts)) {
+		return nil
 	}
-	{
-		var v ElicitationContentValueStringArray
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.StringArray = &v
-			return nil
-		}
+	if t.fits("Boolean", decodeVariant(b, &u.Boolean, opts)) {
+		return nil
 	}
-	{
-		var v ElicitationContentValueOther
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Other = &v
-			return nil
-		}
+	if t.fits("StringArray", decodeVariant(b, &u.StringArray, opts)) {
+		return nil
 	}
-	return errors.New("ElicitationContentValue: no matching variant")
+	if t.fits("Other", decodeVariant(b, &u.Other, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u ElicitationContentValue) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -4999,7 +5921,7 @@ type ElicitationFormCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *ElicitationFormCapabilities) Validate() error {
@@ -5021,39 +5943,25 @@ func (u *ElicitationFormMode) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "ElicitationFormMode"}
 	if names, ok := objectMembers(b); ok {
-		if names.has("sessionId") {
-			var v ElicitationSessionScope
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("ElicitationFormMode: variant Session: %w", err)
-			}
-			u.Session = &v
+		if names.has("sessionId") && t.fits("Session", decodeVariant(b, &u.Session, opts)) {
 			return nil
 		}
-		if names.has("requestId") {
-			var v ElicitationRequestScope
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("ElicitationFormMode: variant Request: %w", err)
-			}
-			u.Request = &v
+		if names.has("requestId") && t.fits("Request", decodeVariant(b, &u.Request, opts)) {
 			return nil
 		}
 	}
-	{
-		var v ElicitationSessionScope
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Session = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v ElicitationRequestScope
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Request = &v
-			return nil
-		}
+	if t.fits("Session", decodeVariant(b, &u.Session, opts)) {
+		return nil
 	}
-	return errors.New("ElicitationFormMode: no matching variant")
+	if t.fits("Request", decodeVariant(b, &u.Request, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u ElicitationFormMode) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -5107,7 +6015,7 @@ type ElicitationPropertySchemaString struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Default value.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no default value is provided.
@@ -5120,7 +6028,7 @@ type ElicitationPropertySchemaString struct {
 	// Must contain at least one value when present.
 	// Optional. Omitted and 'null' are equivalent and mean no untitled single-select choices are
 	// declared by 'enum'.
-	Enum []string `json:"enum,omitempty"`
+	Enum []string `json:"enum,omitzero"`
 	// String format.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean there is no format constraint.
@@ -5137,12 +6045,33 @@ type ElicitationPropertySchemaString struct {
 	// Must contain at least one option when present.
 	// Optional. Omitted and 'null' are equivalent and mean no titled single-select choices are
 	// declared by 'oneOf'.
-	OneOf []EnumOption `json:"oneOf,omitempty"`
+	OneOf []EnumOption `json:"oneOf,omitzero"`
 	// Optional plain-text label for this field in the form.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no title is provided.
 	Title *string `json:"title,omitzero"`
 	Type  string  `json:"type"`
+}
+
+func (v *ElicitationPropertySchemaString) fields() any {
+	type Plain ElicitationPropertySchemaString
+	return &struct {
+		*Plain
+		Default     lenient[*string] `json:"default"`
+		Description lenient[*string] `json:"description"`
+		Title       lenient[*string] `json:"title"`
+	}{Plain: (*Plain)(v), Default: lenient[*string]{to: &v.Default}, Description: lenient[*string]{to: &v.Description}, Title: lenient[*string]{to: &v.Title}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *ElicitationPropertySchemaString) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var elicitationPropertySchemaStringMembers = []member{{name: "enum", optional: true, null: true, items: true}, {name: "type"}}
+
+func (v *ElicitationPropertySchemaString) members() []member {
+	return elicitationPropertySchemaStringMembers
 }
 
 func (v *ElicitationPropertySchemaString) Validate() error {
@@ -5161,7 +6090,7 @@ type ElicitationPropertySchemaNumber struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Default value.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no default value is provided.
@@ -5185,6 +6114,27 @@ type ElicitationPropertySchemaNumber struct {
 	Type  string  `json:"type"`
 }
 
+func (v *ElicitationPropertySchemaNumber) fields() any {
+	type Plain ElicitationPropertySchemaNumber
+	return &struct {
+		*Plain
+		Default     lenient[*float64] `json:"default"`
+		Description lenient[*string]  `json:"description"`
+		Title       lenient[*string]  `json:"title"`
+	}{Plain: (*Plain)(v), Default: lenient[*float64]{to: &v.Default}, Description: lenient[*string]{to: &v.Description}, Title: lenient[*string]{to: &v.Title}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *ElicitationPropertySchemaNumber) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var elicitationPropertySchemaNumberMembers = []member{{name: "type"}}
+
+func (v *ElicitationPropertySchemaNumber) members() []member {
+	return elicitationPropertySchemaNumberMembers
+}
+
 func (v *ElicitationPropertySchemaNumber) Validate() error {
 	return nil
 }
@@ -5196,7 +6146,7 @@ type ElicitationPropertySchemaInteger struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Default value.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no default value is provided.
@@ -5220,6 +6170,27 @@ type ElicitationPropertySchemaInteger struct {
 	Type  string  `json:"type"`
 }
 
+func (v *ElicitationPropertySchemaInteger) fields() any {
+	type Plain ElicitationPropertySchemaInteger
+	return &struct {
+		*Plain
+		Default     lenient[*int]    `json:"default"`
+		Description lenient[*string] `json:"description"`
+		Title       lenient[*string] `json:"title"`
+	}{Plain: (*Plain)(v), Default: lenient[*int]{to: &v.Default}, Description: lenient[*string]{to: &v.Description}, Title: lenient[*string]{to: &v.Title}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *ElicitationPropertySchemaInteger) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var elicitationPropertySchemaIntegerMembers = []member{{name: "type"}}
+
+func (v *ElicitationPropertySchemaInteger) members() []member {
+	return elicitationPropertySchemaIntegerMembers
+}
+
 func (v *ElicitationPropertySchemaInteger) Validate() error {
 	return nil
 }
@@ -5231,7 +6202,7 @@ type ElicitationPropertySchemaBoolean struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Default value.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no default value is provided.
@@ -5247,6 +6218,27 @@ type ElicitationPropertySchemaBoolean struct {
 	Type  string  `json:"type"`
 }
 
+func (v *ElicitationPropertySchemaBoolean) fields() any {
+	type Plain ElicitationPropertySchemaBoolean
+	return &struct {
+		*Plain
+		Default     lenient[*bool]   `json:"default"`
+		Description lenient[*string] `json:"description"`
+		Title       lenient[*string] `json:"title"`
+	}{Plain: (*Plain)(v), Default: lenient[*bool]{to: &v.Default}, Description: lenient[*string]{to: &v.Description}, Title: lenient[*string]{to: &v.Title}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *ElicitationPropertySchemaBoolean) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var elicitationPropertySchemaBooleanMembers = []member{{name: "type"}}
+
+func (v *ElicitationPropertySchemaBoolean) members() []member {
+	return elicitationPropertySchemaBooleanMembers
+}
+
 func (v *ElicitationPropertySchemaBoolean) Validate() error {
 	return nil
 }
@@ -5258,11 +6250,11 @@ type ElicitationPropertySchemaArray struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Default selected values.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no default selections are provided.
-	Default []string `json:"default,omitempty"`
+	Default []string `json:"default,omitzero"`
 	// Plain-text help for the user filling out this field.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no description is provided.
@@ -5282,6 +6274,27 @@ type ElicitationPropertySchemaArray struct {
 	// Optional. Omitted and 'null' are equivalent and mean no title is provided.
 	Title *string `json:"title,omitzero"`
 	Type  string  `json:"type"`
+}
+
+func (v *ElicitationPropertySchemaArray) fields() any {
+	type Plain ElicitationPropertySchemaArray
+	return &struct {
+		*Plain
+		Default     lenientList[string] `json:"default"`
+		Description lenient[*string]    `json:"description"`
+		Title       lenient[*string]    `json:"title"`
+	}{Plain: (*Plain)(v), Default: lenientList[string]{to: &v.Default}, Description: lenient[*string]{to: &v.Description}, Title: lenient[*string]{to: &v.Title}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *ElicitationPropertySchemaArray) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var elicitationPropertySchemaArrayMembers = []member{{name: "items"}, {name: "type"}}
+
+func (v *ElicitationPropertySchemaArray) members() []member {
+	return elicitationPropertySchemaArrayMembers
 }
 
 func (v *ElicitationPropertySchemaArray) Validate() error {
@@ -5307,6 +6320,17 @@ type ElicitationPropertySchemaOther struct {
 	// extensions. Unknown values that do not begin with '_' are reserved for
 	// future ACP variants.
 	Type string `json:"type"`
+}
+
+func (v *ElicitationPropertySchemaOther) fields() any {
+	type Plain ElicitationPropertySchemaOther
+	return (*Plain)(v)
+}
+
+var elicitationPropertySchemaOtherMembers = []member{{name: "type"}}
+
+func (v *ElicitationPropertySchemaOther) members() []member {
+	return elicitationPropertySchemaOtherMembers
 }
 
 func (v *ElicitationPropertySchemaOther) Validate() error {
@@ -5342,140 +6366,78 @@ func (u *ElicitationPropertySchema) UnmarshalJSONFrom(dec *jsontext.Decoder) err
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "ElicitationPropertySchema"}
 	var disc struct {
 		Value string `json:"type"`
 	}
 	_ = json.Unmarshal(b, &disc)
+	named := true
 	switch disc.Value {
 	case "string":
-		var v ElicitationPropertySchemaString
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("ElicitationPropertySchema: variant String: %w", err)
+		if t.fits("String", decodeVariant(b, &u.String, opts)) {
+			return nil
 		}
-		u.String = &v
-		return nil
 	case "number":
-		var v ElicitationPropertySchemaNumber
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("ElicitationPropertySchema: variant Number: %w", err)
+		if t.fits("Number", decodeVariant(b, &u.Number, opts)) {
+			return nil
 		}
-		u.Number = &v
-		return nil
 	case "integer":
-		var v ElicitationPropertySchemaInteger
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("ElicitationPropertySchema: variant Integer: %w", err)
+		if t.fits("Integer", decodeVariant(b, &u.Integer, opts)) {
+			return nil
 		}
-		u.Integer = &v
-		return nil
 	case "boolean":
-		var v ElicitationPropertySchemaBoolean
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("ElicitationPropertySchema: variant Boolean: %w", err)
+		if t.fits("Boolean", decodeVariant(b, &u.Boolean, opts)) {
+			return nil
 		}
-		u.Boolean = &v
-		return nil
 	case "array":
-		var v ElicitationPropertySchemaArray
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("ElicitationPropertySchema: variant Array: %w", err)
+		if t.fits("Array", decodeVariant(b, &u.Array, opts)) {
+			return nil
 		}
-		u.Array = &v
-		return nil
+	default:
+		named = false
 	}
 	if names, ok := objectMembers(b); ok {
-		if names.has("type") {
-			var v ElicitationPropertySchemaString
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("ElicitationPropertySchema: variant String: %w", err)
-			}
-			u.String = &v
+		if names.has("type") && disc.Value == "" && t.fits("String", decodeVariant(b, &u.String, opts)) {
 			return nil
 		}
-		if names.has("type") {
-			var v ElicitationPropertySchemaNumber
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("ElicitationPropertySchema: variant Number: %w", err)
-			}
-			u.Number = &v
+		if names.has("type") && disc.Value == "" && t.fits("Number", decodeVariant(b, &u.Number, opts)) {
 			return nil
 		}
-		if names.has("type") {
-			var v ElicitationPropertySchemaInteger
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("ElicitationPropertySchema: variant Integer: %w", err)
-			}
-			u.Integer = &v
+		if names.has("type") && disc.Value == "" && t.fits("Integer", decodeVariant(b, &u.Integer, opts)) {
 			return nil
 		}
-		if names.has("type") {
-			var v ElicitationPropertySchemaBoolean
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("ElicitationPropertySchema: variant Boolean: %w", err)
-			}
-			u.Boolean = &v
+		if names.has("type") && disc.Value == "" && t.fits("Boolean", decodeVariant(b, &u.Boolean, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("items") {
-			var v ElicitationPropertySchemaArray
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("ElicitationPropertySchema: variant Array: %w", err)
-			}
-			u.Array = &v
+		if names.has("type") && names.has("items") && disc.Value == "" && t.fits("Array", decodeVariant(b, &u.Array, opts)) {
 			return nil
 		}
-		if names.has("type") {
-			var v ElicitationPropertySchemaOther
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("ElicitationPropertySchema: variant Other: %w", err)
-			}
-			u.Other = &v
+		if names.has("type") && !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
 			return nil
 		}
 	}
-	{
-		var v ElicitationPropertySchemaString
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.String = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v ElicitationPropertySchemaNumber
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Number = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("String", decodeVariant(b, &u.String, opts)) {
+		return nil
 	}
-	{
-		var v ElicitationPropertySchemaInteger
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Integer = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Number", decodeVariant(b, &u.Number, opts)) {
+		return nil
 	}
-	{
-		var v ElicitationPropertySchemaBoolean
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Boolean = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Integer", decodeVariant(b, &u.Integer, opts)) {
+		return nil
 	}
-	{
-		var v ElicitationPropertySchemaArray
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Array = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Boolean", decodeVariant(b, &u.Boolean, opts)) {
+		return nil
 	}
-	{
-		var v ElicitationPropertySchemaOther
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Other = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Array", decodeVariant(b, &u.Array, opts)) {
+		return nil
 	}
-	return errors.New("ElicitationPropertySchema: no matching variant")
+	if !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u ElicitationPropertySchema) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -5574,6 +6536,17 @@ type ElicitationRequestScope struct {
 	RequestId RequestId `json:"requestId"`
 }
 
+func (v *ElicitationRequestScope) fields() any {
+	type Plain ElicitationRequestScope
+	return (*Plain)(v)
+}
+
+var elicitationRequestScopeMembers = []member{{name: "requestId"}}
+
+func (v *ElicitationRequestScope) members() []member {
+	return elicitationRequestScopeMembers
+}
+
 func (v *ElicitationRequestScope) Validate() error {
 	if err := v.RequestId.Validate(); err != nil {
 		return fmt.Errorf("requestId: %w", err)
@@ -5591,7 +6564,7 @@ type ElicitationSchema struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Optional plain-text description of what the form asks the user to provide.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no schema description is provided.
@@ -5601,13 +6574,33 @@ type ElicitationSchema struct {
 	// List of required property names.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no property names are required.
-	Required []string `json:"required,omitempty"`
+	Required []string `json:"required,omitzero"`
 	// Optional plain-text title for the form as a whole.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no title is provided.
 	Title *string `json:"title,omitzero"`
 	// Type discriminator. Always '"object"'. Any other value is rejected.
 	Type ElicitationSchemaType `json:"type"`
+}
+
+func (v *ElicitationSchema) fields() any {
+	type Plain ElicitationSchema
+	return &struct {
+		*Plain
+		Description lenient[*string] `json:"description"`
+		Title       lenient[*string] `json:"title"`
+	}{Plain: (*Plain)(v), Description: lenient[*string]{to: &v.Description}, Title: lenient[*string]{to: &v.Title}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *ElicitationSchema) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var elicitationSchemaMembers = []member{{name: "properties"}, {name: "required", optional: true, null: true, items: true}, {name: "type"}}
+
+func (v *ElicitationSchema) members() []member {
+	return elicitationSchemaMembers
 }
 
 func (v *ElicitationSchema) Validate() error {
@@ -5639,6 +6632,25 @@ type ElicitationSessionScope struct {
 	ToolCallId *ToolCallId `json:"toolCallId,omitzero"`
 }
 
+func (v *ElicitationSessionScope) fields() any {
+	type Plain ElicitationSessionScope
+	return &struct {
+		*Plain
+		ToolCallId lenient[*ToolCallId] `json:"toolCallId"`
+	}{Plain: (*Plain)(v), ToolCallId: lenient[*ToolCallId]{to: &v.ToolCallId}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *ElicitationSessionScope) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var elicitationSessionScopeMembers = []member{{name: "sessionId"}}
+
+func (v *ElicitationSessionScope) members() []member {
+	return elicitationSessionScopeMembers
+}
+
 func (v *ElicitationSessionScope) Validate() error {
 	if v.SessionId == "" {
 		return errors.New("sessionId is required")
@@ -5655,7 +6667,7 @@ type ElicitationUrlCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *ElicitationUrlCapabilities) Validate() error {
@@ -5677,39 +6689,25 @@ func (u *ElicitationUrlMode) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "ElicitationUrlMode"}
 	if names, ok := objectMembers(b); ok {
-		if names.has("sessionId") {
-			var v ElicitationSessionScope
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("ElicitationUrlMode: variant Session: %w", err)
-			}
-			u.Session = &v
+		if names.has("sessionId") && t.fits("Session", decodeVariant(b, &u.Session, opts)) {
 			return nil
 		}
-		if names.has("requestId") {
-			var v ElicitationRequestScope
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("ElicitationUrlMode: variant Request: %w", err)
-			}
-			u.Request = &v
+		if names.has("requestId") && t.fits("Request", decodeVariant(b, &u.Request, opts)) {
 			return nil
 		}
 	}
-	{
-		var v ElicitationSessionScope
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Session = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v ElicitationRequestScope
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Request = &v
-			return nil
-		}
+	if t.fits("Session", decodeVariant(b, &u.Session, opts)) {
+		return nil
 	}
-	return errors.New("ElicitationUrlMode: no matching variant")
+	if t.fits("Request", decodeVariant(b, &u.Request, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u ElicitationUrlMode) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -5755,13 +6753,32 @@ type EmbeddedResource struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Optional annotations that help Clients decide how to display or route this content.
 	//
 	// Omitted and 'null' are equivalent and mean no annotations are provided.
 	Annotations *Annotations `json:"annotations,omitzero"`
 	// Embedded resource payload, either text or binary data.
 	Resource EmbeddedResourceResource `json:"resource"`
+}
+
+func (v *EmbeddedResource) fields() any {
+	type Plain EmbeddedResource
+	return &struct {
+		*Plain
+		Annotations lenient[*Annotations] `json:"annotations"`
+	}{Plain: (*Plain)(v), Annotations: lenient[*Annotations]{to: &v.Annotations}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *EmbeddedResource) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var embeddedResourceMembers = []member{{name: "resource"}}
+
+func (v *EmbeddedResource) members() []member {
+	return embeddedResourceMembers
 }
 
 func (v *EmbeddedResource) Validate() error {
@@ -5785,39 +6802,25 @@ func (u *EmbeddedResourceResource) UnmarshalJSONFrom(dec *jsontext.Decoder) erro
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "EmbeddedResourceResource"}
 	if names, ok := objectMembers(b); ok {
-		if names.has("text") && names.has("uri") {
-			var v TextResourceContents
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("EmbeddedResourceResource: variant TextResourceContents: %w", err)
-			}
-			u.TextResourceContents = &v
+		if names.has("text") && names.has("uri") && t.fits("TextResourceContents", decodeVariant(b, &u.TextResourceContents, opts)) {
 			return nil
 		}
-		if names.has("blob") && names.has("uri") {
-			var v BlobResourceContents
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("EmbeddedResourceResource: variant BlobResourceContents: %w", err)
-			}
-			u.BlobResourceContents = &v
+		if names.has("blob") && names.has("uri") && t.fits("BlobResourceContents", decodeVariant(b, &u.BlobResourceContents, opts)) {
 			return nil
 		}
 	}
-	{
-		var v TextResourceContents
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.TextResourceContents = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v BlobResourceContents
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.BlobResourceContents = &v
-			return nil
-		}
+	if t.fits("TextResourceContents", decodeVariant(b, &u.TextResourceContents, opts)) {
+		return nil
 	}
-	return errors.New("EmbeddedResourceResource: no matching variant")
+	if t.fits("BlobResourceContents", decodeVariant(b, &u.BlobResourceContents, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u EmbeddedResourceResource) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -5863,7 +6866,7 @@ type EnumOption struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The constant value for this option.
 	Const string `json:"const"`
 	// Plain-text description to help the user choose between options.
@@ -5872,6 +6875,25 @@ type EnumOption struct {
 	Description *string `json:"description,omitzero"`
 	// Human-readable title for this choice, in plain text. 'const' holds the corresponding value.
 	Title string `json:"title"`
+}
+
+func (v *EnumOption) fields() any {
+	type Plain EnumOption
+	return &struct {
+		*Plain
+		Description lenient[*string] `json:"description"`
+	}{Plain: (*Plain)(v), Description: lenient[*string]{to: &v.Description}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *EnumOption) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var enumOptionMembers = []member{{name: "const"}, {name: "title"}}
+
+func (v *EnumOption) members() []member {
+	return enumOptionMembers
 }
 
 func (v *EnumOption) Validate() error {
@@ -5885,11 +6907,22 @@ type EnvVariable struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The name of the environment variable.
 	Name string `json:"name"`
 	// The value to set for the environment variable.
 	Value string `json:"value"`
+}
+
+func (v *EnvVariable) fields() any {
+	type Plain EnvVariable
+	return (*Plain)(v)
+}
+
+var envVariableMembers = []member{{name: "name"}, {name: "value"}}
+
+func (v *EnvVariable) members() []member {
+	return envVariableMembers
 }
 
 func (v *EnvVariable) Validate() error {
@@ -5916,6 +6949,25 @@ type Error struct {
 	// A short, human-readable description of the error, in plain text.
 	// The sender SHOULD limit the message to a single concise sentence.
 	Message string `json:"message"`
+}
+
+func (v *Error) fields() any {
+	type Plain Error
+	return &struct {
+		*Plain
+		Data lenient[*ErrorData] `json:"data"`
+	}{Plain: (*Plain)(v), Data: lenient[*ErrorData]{to: &v.Data}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *Error) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var errorMembers = []member{{name: "code"}, {name: "message"}}
+
+func (v *Error) members() []member {
+	return errorMembers
 }
 
 func (v *Error) Validate() error {
@@ -6027,91 +7079,47 @@ func (u *ErrorCode) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
-	{
-		var v ErrorCodeParseError
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.ParseError = &v
-			return nil
-		}
+	t := variants{union: "ErrorCode"}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v ErrorCodeInvalidRequest
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.InvalidRequest = &v
-			return nil
-		}
+	if t.fits("ParseError", decodeVariant(b, &u.ParseError, opts)) {
+		return nil
 	}
-	{
-		var v ErrorCodeMethodNotFound
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.MethodNotFound = &v
-			return nil
-		}
+	if t.fits("InvalidRequest", decodeVariant(b, &u.InvalidRequest, opts)) {
+		return nil
 	}
-	{
-		var v ErrorCodeInvalidParams
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.InvalidParams = &v
-			return nil
-		}
+	if t.fits("MethodNotFound", decodeVariant(b, &u.MethodNotFound, opts)) {
+		return nil
 	}
-	{
-		var v ErrorCodeInternalError
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.InternalError = &v
-			return nil
-		}
+	if t.fits("InvalidParams", decodeVariant(b, &u.InvalidParams, opts)) {
+		return nil
 	}
-	{
-		var v ErrorCodeRequestCancelled
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.RequestCancelled = &v
-			return nil
-		}
+	if t.fits("InternalError", decodeVariant(b, &u.InternalError, opts)) {
+		return nil
 	}
-	{
-		var v ErrorCodeAuthenticationRequired
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.AuthenticationRequired = &v
-			return nil
-		}
+	if t.fits("RequestCancelled", decodeVariant(b, &u.RequestCancelled, opts)) {
+		return nil
 	}
-	{
-		var v ErrorCodeResourceNotFound
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.ResourceNotFound = &v
-			return nil
-		}
+	if t.fits("AuthenticationRequired", decodeVariant(b, &u.AuthenticationRequired, opts)) {
+		return nil
 	}
-	{
-		var v ErrorCodeUnsupportedProtocolVersion
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.UnsupportedProtocolVersion = &v
-			return nil
-		}
+	if t.fits("ResourceNotFound", decodeVariant(b, &u.ResourceNotFound, opts)) {
+		return nil
 	}
-	{
-		var v ErrorCodeQuotaExceeded
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.QuotaExceeded = &v
-			return nil
-		}
+	if t.fits("UnsupportedProtocolVersion", decodeVariant(b, &u.UnsupportedProtocolVersion, opts)) {
+		return nil
 	}
-	{
-		var v ErrorCodeOverloaded
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Overloaded = &v
-			return nil
-		}
+	if t.fits("QuotaExceeded", decodeVariant(b, &u.QuotaExceeded, opts)) {
+		return nil
 	}
-	{
-		var v ErrorCodeOther
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Other = &v
-			return nil
-		}
+	if t.fits("Overloaded", decodeVariant(b, &u.Overloaded, opts)) {
+		return nil
 	}
-	return errors.New("ErrorCode: no matching variant")
+	if t.fits("Other", decodeVariant(b, &u.Other, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u ErrorCode) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -6214,53 +7222,31 @@ func (u *ErrorData) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "ErrorData"}
 	if names, ok := objectMembers(b); ok {
-		if names.has("requested") && names.has("supported") {
-			var v UnsupportedProtocolVersionErrorData
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("ErrorData: variant UnsupportedProtocolVersion: %w", err)
-			}
-			u.UnsupportedProtocolVersion = &v
+		if names.has("requested") && names.has("supported") && t.fits("UnsupportedProtocolVersion", decodeVariant(b, &u.UnsupportedProtocolVersion, opts)) {
 			return nil
 		}
-		if names.has("sessionId") {
-			var v SessionNotFoundErrorData
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("ErrorData: variant SessionNotFound: %w", err)
-			}
-			u.SessionNotFound = &v
+		if names.has("sessionId") && t.fits("SessionNotFound", decodeVariant(b, &u.SessionNotFound, opts)) {
 			return nil
 		}
 	}
-	{
-		var v UnsupportedProtocolVersionErrorData
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.UnsupportedProtocolVersion = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v SessionNotFoundErrorData
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.SessionNotFound = &v
-			return nil
-		}
+	if t.fits("UnsupportedProtocolVersion", decodeVariant(b, &u.UnsupportedProtocolVersion, opts)) {
+		return nil
 	}
-	{
-		var v QuotaExceededErrorData
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.QuotaExceeded = &v
-			return nil
-		}
+	if t.fits("SessionNotFound", decodeVariant(b, &u.SessionNotFound, opts)) {
+		return nil
 	}
-	{
-		var v ErrorDataOther
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Other = &v
-			return nil
-		}
+	if t.fits("QuotaExceeded", decodeVariant(b, &u.QuotaExceeded, opts)) {
+		return nil
 	}
-	return errors.New("ErrorData: no matching variant")
+	if t.fits("Other", decodeVariant(b, &u.Other, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u ErrorData) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -6326,6 +7312,19 @@ type ErrorStopReason struct {
 	Error *Error `json:"error,omitzero"`
 }
 
+func (v *ErrorStopReason) fields() any {
+	type Plain ErrorStopReason
+	return &struct {
+		*Plain
+		Error lenient[*Error] `json:"error"`
+	}{Plain: (*Plain)(v), Error: lenient[*Error]{to: &v.Error}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *ErrorStopReason) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
 func (v *ErrorStopReason) Validate() error {
 	return nil
 }
@@ -6355,11 +7354,22 @@ type HttpHeader struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The name of the HTTP header.
 	Name string `json:"name"`
 	// The value to set for the HTTP header.
 	Value string `json:"value"`
+}
+
+func (v *HttpHeader) fields() any {
+	type Plain HttpHeader
+	return (*Plain)(v)
+}
+
+var httpHeaderMembers = []member{{name: "name"}, {name: "value"}}
+
+func (v *HttpHeader) members() []member {
+	return httpHeaderMembers
 }
 
 func (v *HttpHeader) Validate() error {
@@ -6373,7 +7383,7 @@ type Icon struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Optional MIME type override if the source MIME type is missing or generic.
 	//
 	// Omitted and 'null' are equivalent and mean the source MIME type is used.
@@ -6385,7 +7395,7 @@ type Icon struct {
 	// If not provided, the Client SHOULD assume that the icon can be used at any size.
 	//
 	// Omitted and 'null' are equivalent and mean no sizes are specified.
-	Sizes []string `json:"sizes,omitempty"`
+	Sizes []string `json:"sizes,omitzero"`
 	// A standard URI pointing to an icon resource. May be an HTTP/HTTPS URL or a
 	// 'data:' URI with Base64-encoded image data.
 	//
@@ -6396,6 +7406,27 @@ type Icon struct {
 	//
 	// Omitted and 'null' are equivalent and mean the icon is not theme-specific.
 	Theme *IconTheme `json:"theme,omitzero"`
+}
+
+func (v *Icon) fields() any {
+	type Plain Icon
+	return &struct {
+		*Plain
+		MimeType lenient[*MediaType] `json:"mimeType"`
+		Sizes    lenientList[string] `json:"sizes"`
+		Theme    lenient[*IconTheme] `json:"theme"`
+	}{Plain: (*Plain)(v), MimeType: lenient[*MediaType]{to: &v.MimeType}, Sizes: lenientList[string]{to: &v.Sizes}, Theme: lenient[*IconTheme]{to: &v.Theme}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *Icon) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var iconMembers = []member{{name: "src"}}
+
+func (v *Icon) members() []member {
+	return iconMembers
 }
 
 func (v *Icon) Validate() error {
@@ -6433,7 +7464,7 @@ type IdleStateUpdateEndTurn struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Work running independently of foreground work, as a complete snapshot.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting
@@ -6442,8 +7473,27 @@ type IdleStateUpdateEndTurn struct {
 	// update for the session.
 	//
 	// See protocol docs: [Background Work](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#background-work)
-	Background []BackgroundWork `json:"background,omitempty"`
+	Background []BackgroundWork `json:"background,omitzero"`
 	StopReason string           `json:"stopReason"`
+}
+
+func (v *IdleStateUpdateEndTurn) fields() any {
+	type Plain IdleStateUpdateEndTurn
+	return &struct {
+		*Plain
+		Background lenient[[]BackgroundWork] `json:"background"`
+	}{Plain: (*Plain)(v), Background: lenient[[]BackgroundWork]{to: &v.Background}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *IdleStateUpdateEndTurn) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var idleStateUpdateEndTurnMembers = []member{{name: "stopReason"}}
+
+func (v *IdleStateUpdateEndTurn) members() []member {
+	return idleStateUpdateEndTurnMembers
 }
 
 func (v *IdleStateUpdateEndTurn) Validate() error {
@@ -6457,7 +7507,7 @@ type IdleStateUpdateMaxTokens struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Work running independently of foreground work, as a complete snapshot.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting
@@ -6466,8 +7516,27 @@ type IdleStateUpdateMaxTokens struct {
 	// update for the session.
 	//
 	// See protocol docs: [Background Work](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#background-work)
-	Background []BackgroundWork `json:"background,omitempty"`
+	Background []BackgroundWork `json:"background,omitzero"`
 	StopReason string           `json:"stopReason"`
+}
+
+func (v *IdleStateUpdateMaxTokens) fields() any {
+	type Plain IdleStateUpdateMaxTokens
+	return &struct {
+		*Plain
+		Background lenient[[]BackgroundWork] `json:"background"`
+	}{Plain: (*Plain)(v), Background: lenient[[]BackgroundWork]{to: &v.Background}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *IdleStateUpdateMaxTokens) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var idleStateUpdateMaxTokensMembers = []member{{name: "stopReason"}}
+
+func (v *IdleStateUpdateMaxTokens) members() []member {
+	return idleStateUpdateMaxTokensMembers
 }
 
 func (v *IdleStateUpdateMaxTokens) Validate() error {
@@ -6482,7 +7551,7 @@ type IdleStateUpdateMaxTurnRequests struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Work running independently of foreground work, as a complete snapshot.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting
@@ -6491,8 +7560,27 @@ type IdleStateUpdateMaxTurnRequests struct {
 	// update for the session.
 	//
 	// See protocol docs: [Background Work](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#background-work)
-	Background []BackgroundWork `json:"background,omitempty"`
+	Background []BackgroundWork `json:"background,omitzero"`
 	StopReason string           `json:"stopReason"`
+}
+
+func (v *IdleStateUpdateMaxTurnRequests) fields() any {
+	type Plain IdleStateUpdateMaxTurnRequests
+	return &struct {
+		*Plain
+		Background lenient[[]BackgroundWork] `json:"background"`
+	}{Plain: (*Plain)(v), Background: lenient[[]BackgroundWork]{to: &v.Background}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *IdleStateUpdateMaxTurnRequests) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var idleStateUpdateMaxTurnRequestsMembers = []member{{name: "stopReason"}}
+
+func (v *IdleStateUpdateMaxTurnRequests) members() []member {
+	return idleStateUpdateMaxTurnRequestsMembers
 }
 
 func (v *IdleStateUpdateMaxTurnRequests) Validate() error {
@@ -6506,7 +7594,7 @@ type IdleStateUpdateRefusal struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Work running independently of foreground work, as a complete snapshot.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting
@@ -6515,8 +7603,27 @@ type IdleStateUpdateRefusal struct {
 	// update for the session.
 	//
 	// See protocol docs: [Background Work](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#background-work)
-	Background []BackgroundWork `json:"background,omitempty"`
+	Background []BackgroundWork `json:"background,omitzero"`
 	StopReason string           `json:"stopReason"`
+}
+
+func (v *IdleStateUpdateRefusal) fields() any {
+	type Plain IdleStateUpdateRefusal
+	return &struct {
+		*Plain
+		Background lenient[[]BackgroundWork] `json:"background"`
+	}{Plain: (*Plain)(v), Background: lenient[[]BackgroundWork]{to: &v.Background}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *IdleStateUpdateRefusal) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var idleStateUpdateRefusalMembers = []member{{name: "stopReason"}}
+
+func (v *IdleStateUpdateRefusal) members() []member {
+	return idleStateUpdateRefusalMembers
 }
 
 func (v *IdleStateUpdateRefusal) Validate() error {
@@ -6540,7 +7647,7 @@ type IdleStateUpdateCancelled struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Work running independently of foreground work, as a complete snapshot.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting
@@ -6549,8 +7656,27 @@ type IdleStateUpdateCancelled struct {
 	// update for the session.
 	//
 	// See protocol docs: [Background Work](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#background-work)
-	Background []BackgroundWork `json:"background,omitempty"`
+	Background []BackgroundWork `json:"background,omitzero"`
 	StopReason string           `json:"stopReason"`
+}
+
+func (v *IdleStateUpdateCancelled) fields() any {
+	type Plain IdleStateUpdateCancelled
+	return &struct {
+		*Plain
+		Background lenient[[]BackgroundWork] `json:"background"`
+	}{Plain: (*Plain)(v), Background: lenient[[]BackgroundWork]{to: &v.Background}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *IdleStateUpdateCancelled) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var idleStateUpdateCancelledMembers = []member{{name: "stopReason"}}
+
+func (v *IdleStateUpdateCancelled) members() []member {
+	return idleStateUpdateCancelledMembers
 }
 
 func (v *IdleStateUpdateCancelled) Validate() error {
@@ -6568,7 +7694,7 @@ type IdleStateUpdateError struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Work running independently of foreground work, as a complete snapshot.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting
@@ -6577,13 +7703,33 @@ type IdleStateUpdateError struct {
 	// update for the session.
 	//
 	// See protocol docs: [Background Work](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#background-work)
-	Background []BackgroundWork `json:"background,omitempty"`
+	Background []BackgroundWork `json:"background,omitzero"`
 	// The failure, as a JSON-RPC error object.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting failure details.
 	// Agents SHOULD include it.
 	Error      *Error `json:"error,omitzero"`
 	StopReason string `json:"stopReason"`
+}
+
+func (v *IdleStateUpdateError) fields() any {
+	type Plain IdleStateUpdateError
+	return &struct {
+		*Plain
+		Background lenient[[]BackgroundWork] `json:"background"`
+		Error      lenient[*Error]           `json:"error"`
+	}{Plain: (*Plain)(v), Background: lenient[[]BackgroundWork]{to: &v.Background}, Error: lenient[*Error]{to: &v.Error}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *IdleStateUpdateError) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var idleStateUpdateErrorMembers = []member{{name: "stopReason"}}
+
+func (v *IdleStateUpdateError) members() []member {
+	return idleStateUpdateErrorMembers
 }
 
 func (v *IdleStateUpdateError) Validate() error {
@@ -6601,7 +7747,7 @@ type IdleStateUpdateOther struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Work running independently of foreground work, as a complete snapshot.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting
@@ -6610,13 +7756,32 @@ type IdleStateUpdateOther struct {
 	// update for the session.
 	//
 	// See protocol docs: [Background Work](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#background-work)
-	Background []BackgroundWork `json:"background,omitempty"`
+	Background []BackgroundWork `json:"background,omitzero"`
 	// Custom or future stop reason.
 	//
 	// Values beginning with '_' are reserved for implementation-specific
 	// extensions. Unknown values that do not begin with '_' are reserved for
 	// future ACP variants.
 	StopReason string `json:"stopReason"`
+}
+
+func (v *IdleStateUpdateOther) fields() any {
+	type Plain IdleStateUpdateOther
+	return &struct {
+		*Plain
+		Background lenient[[]BackgroundWork] `json:"background"`
+	}{Plain: (*Plain)(v), Background: lenient[[]BackgroundWork]{to: &v.Background}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *IdleStateUpdateOther) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var idleStateUpdateOtherMembers = []member{{name: "stopReason"}}
+
+func (v *IdleStateUpdateOther) members() []member {
+	return idleStateUpdateOtherMembers
 }
 
 func (v *IdleStateUpdateOther) Validate() error {
@@ -6630,7 +7795,7 @@ type IdleStateUpdateNone struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Work running independently of foreground work, as a complete snapshot.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting
@@ -6639,8 +7804,21 @@ type IdleStateUpdateNone struct {
 	// update for the session.
 	//
 	// See protocol docs: [Background Work](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#background-work)
-	Background []BackgroundWork `json:"background,omitempty"`
+	Background []BackgroundWork `json:"background,omitzero"`
 	StopReason any              `json:"stopReason,omitzero"`
+}
+
+func (v *IdleStateUpdateNone) fields() any {
+	type Plain IdleStateUpdateNone
+	return &struct {
+		*Plain
+		Background lenient[[]BackgroundWork] `json:"background"`
+	}{Plain: (*Plain)(v), Background: lenient[[]BackgroundWork]{to: &v.Background}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *IdleStateUpdateNone) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
 }
 
 func (v *IdleStateUpdateNone) Validate() error {
@@ -6692,169 +7870,91 @@ func (u *IdleStateUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "IdleStateUpdate"}
 	var disc struct {
 		Value string `json:"stopReason"`
 	}
 	_ = json.Unmarshal(b, &disc)
+	named := true
 	switch disc.Value {
 	case "end_turn":
-		var v IdleStateUpdateEndTurn
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("IdleStateUpdate: variant EndTurn: %w", err)
+		if t.fits("EndTurn", decodeVariant(b, &u.EndTurn, opts)) {
+			return nil
 		}
-		u.EndTurn = &v
-		return nil
 	case "max_tokens":
-		var v IdleStateUpdateMaxTokens
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("IdleStateUpdate: variant MaxTokens: %w", err)
+		if t.fits("MaxTokens", decodeVariant(b, &u.MaxTokens, opts)) {
+			return nil
 		}
-		u.MaxTokens = &v
-		return nil
 	case "max_turn_requests":
-		var v IdleStateUpdateMaxTurnRequests
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("IdleStateUpdate: variant MaxTurnRequests: %w", err)
+		if t.fits("MaxTurnRequests", decodeVariant(b, &u.MaxTurnRequests, opts)) {
+			return nil
 		}
-		u.MaxTurnRequests = &v
-		return nil
 	case "refusal":
-		var v IdleStateUpdateRefusal
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("IdleStateUpdate: variant Refusal: %w", err)
+		if t.fits("Refusal", decodeVariant(b, &u.Refusal, opts)) {
+			return nil
 		}
-		u.Refusal = &v
-		return nil
 	case "cancelled":
-		var v IdleStateUpdateCancelled
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("IdleStateUpdate: variant Cancelled: %w", err)
+		if t.fits("Cancelled", decodeVariant(b, &u.Cancelled, opts)) {
+			return nil
 		}
-		u.Cancelled = &v
-		return nil
 	case "error":
-		var v IdleStateUpdateError
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("IdleStateUpdate: variant Error: %w", err)
+		if t.fits("Error", decodeVariant(b, &u.Error, opts)) {
+			return nil
 		}
-		u.Error = &v
-		return nil
+	default:
+		named = false
 	}
 	if names, ok := objectMembers(b); ok {
-		if names.has("stopReason") {
-			var v IdleStateUpdateEndTurn
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("IdleStateUpdate: variant EndTurn: %w", err)
-			}
-			u.EndTurn = &v
+		if names.has("stopReason") && disc.Value == "" && t.fits("EndTurn", decodeVariant(b, &u.EndTurn, opts)) {
 			return nil
 		}
-		if names.has("stopReason") {
-			var v IdleStateUpdateMaxTokens
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("IdleStateUpdate: variant MaxTokens: %w", err)
-			}
-			u.MaxTokens = &v
+		if names.has("stopReason") && disc.Value == "" && t.fits("MaxTokens", decodeVariant(b, &u.MaxTokens, opts)) {
 			return nil
 		}
-		if names.has("stopReason") {
-			var v IdleStateUpdateMaxTurnRequests
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("IdleStateUpdate: variant MaxTurnRequests: %w", err)
-			}
-			u.MaxTurnRequests = &v
+		if names.has("stopReason") && disc.Value == "" && t.fits("MaxTurnRequests", decodeVariant(b, &u.MaxTurnRequests, opts)) {
 			return nil
 		}
-		if names.has("stopReason") {
-			var v IdleStateUpdateRefusal
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("IdleStateUpdate: variant Refusal: %w", err)
-			}
-			u.Refusal = &v
+		if names.has("stopReason") && disc.Value == "" && t.fits("Refusal", decodeVariant(b, &u.Refusal, opts)) {
 			return nil
 		}
-		if names.has("stopReason") {
-			var v IdleStateUpdateCancelled
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("IdleStateUpdate: variant Cancelled: %w", err)
-			}
-			u.Cancelled = &v
+		if names.has("stopReason") && disc.Value == "" && t.fits("Cancelled", decodeVariant(b, &u.Cancelled, opts)) {
 			return nil
 		}
-		if names.has("stopReason") {
-			var v IdleStateUpdateError
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("IdleStateUpdate: variant Error: %w", err)
-			}
-			u.Error = &v
+		if names.has("stopReason") && disc.Value == "" && t.fits("Error", decodeVariant(b, &u.Error, opts)) {
 			return nil
 		}
-		if names.has("stopReason") {
-			var v IdleStateUpdateOther
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("IdleStateUpdate: variant Other: %w", err)
-			}
-			u.Other = &v
+		if names.has("stopReason") && !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
 			return nil
 		}
 	}
-	{
-		var v IdleStateUpdateEndTurn
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.EndTurn = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v IdleStateUpdateMaxTokens
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.MaxTokens = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("EndTurn", decodeVariant(b, &u.EndTurn, opts)) {
+		return nil
 	}
-	{
-		var v IdleStateUpdateMaxTurnRequests
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.MaxTurnRequests = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("MaxTokens", decodeVariant(b, &u.MaxTokens, opts)) {
+		return nil
 	}
-	{
-		var v IdleStateUpdateRefusal
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Refusal = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("MaxTurnRequests", decodeVariant(b, &u.MaxTurnRequests, opts)) {
+		return nil
 	}
-	{
-		var v IdleStateUpdateCancelled
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Cancelled = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Refusal", decodeVariant(b, &u.Refusal, opts)) {
+		return nil
 	}
-	{
-		var v IdleStateUpdateError
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Error = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Cancelled", decodeVariant(b, &u.Cancelled, opts)) {
+		return nil
 	}
-	{
-		var v IdleStateUpdateOther
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Other = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Error", decodeVariant(b, &u.Error, opts)) {
+		return nil
 	}
-	{
-		var v IdleStateUpdateNone
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.None = &v
-			return nil
-		}
+	if !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
+		return nil
 	}
-	return errors.New("IdleStateUpdate: no matching variant")
+	if !named && t.fits("None", decodeVariant(b, &u.None, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u IdleStateUpdate) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -6978,7 +8078,7 @@ type ImageContent struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Optional annotations that help Clients decide how to display or route this content.
 	//
 	// Omitted and 'null' are equivalent and mean no annotations are provided.
@@ -6991,6 +8091,26 @@ type ImageContent struct {
 	//
 	// Omitted and 'null' are equivalent and mean no URI is associated with the image.
 	Uri *string `json:"uri,omitzero"`
+}
+
+func (v *ImageContent) fields() any {
+	type Plain ImageContent
+	return &struct {
+		*Plain
+		Annotations lenient[*Annotations] `json:"annotations"`
+		Uri         lenient[*string]      `json:"uri"`
+	}{Plain: (*Plain)(v), Annotations: lenient[*Annotations]{to: &v.Annotations}, Uri: lenient[*string]{to: &v.Uri}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *ImageContent) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var imageContentMembers = []member{{name: "data"}, {name: "mimeType"}}
+
+func (v *ImageContent) members() []member {
+	return imageContentMembers
 }
 
 func (v *ImageContent) Validate() error {
@@ -7009,7 +8129,7 @@ type Implementation struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Name intended for programmatic or logical use. It can also serve as the
 	// plain-text display name when 'title' is absent.
 	Name string `json:"name"`
@@ -7022,6 +8142,25 @@ type Implementation struct {
 	// Version of the implementation. Can be displayed to the user or used
 	// for debugging or metrics purposes. (e.g. "1.0.0").
 	Version string `json:"version"`
+}
+
+func (v *Implementation) fields() any {
+	type Plain Implementation
+	return &struct {
+		*Plain
+		Title lenient[*string] `json:"title"`
+	}{Plain: (*Plain)(v), Title: lenient[*string]{to: &v.Title}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *Implementation) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var implementationMembers = []member{{name: "name"}, {name: "version"}}
+
+func (v *Implementation) members() []member {
+	return implementationMembers
 }
 
 func (v *Implementation) Validate() error {
@@ -7047,12 +8186,23 @@ type InitialSessionConfigOptionId struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the configuration option to set.
 	ConfigId SessionConfigId `json:"configId"`
 	Type     string          `json:"type"`
 	// The value ID.
 	Value SessionConfigValueId `json:"value"`
+}
+
+func (v *InitialSessionConfigOptionId) fields() any {
+	type Plain InitialSessionConfigOptionId
+	return (*Plain)(v)
+}
+
+var initialSessionConfigOptionIdMembers = []member{{name: "configId"}, {name: "type"}, {name: "value"}}
+
+func (v *InitialSessionConfigOptionId) members() []member {
+	return initialSessionConfigOptionIdMembers
 }
 
 func (v *InitialSessionConfigOptionId) Validate() error {
@@ -7072,12 +8222,23 @@ type InitialSessionConfigOptionBoolean struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the configuration option to set.
 	ConfigId SessionConfigId `json:"configId"`
 	Type     string          `json:"type"`
 	// The boolean value.
 	Value bool `json:"value"`
+}
+
+func (v *InitialSessionConfigOptionBoolean) fields() any {
+	type Plain InitialSessionConfigOptionBoolean
+	return (*Plain)(v)
+}
+
+var initialSessionConfigOptionBooleanMembers = []member{{name: "configId"}, {name: "type"}, {name: "value"}}
+
+func (v *InitialSessionConfigOptionBoolean) members() []member {
+	return initialSessionConfigOptionBooleanMembers
 }
 
 func (v *InitialSessionConfigOptionBoolean) Validate() error {
@@ -7098,7 +8259,7 @@ type InitialSessionConfigOptionOther struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the configuration option to set.
 	ConfigId SessionConfigId `json:"configId"`
 	// The name of the value type. Names that start with '_' are reserved for
@@ -7106,6 +8267,17 @@ type InitialSessionConfigOptionOther struct {
 	Type string `json:"type"`
 	// The JSON value for this type.
 	Value any `json:"value"`
+}
+
+func (v *InitialSessionConfigOptionOther) fields() any {
+	type Plain InitialSessionConfigOptionOther
+	return (*Plain)(v)
+}
+
+var initialSessionConfigOptionOtherMembers = []member{{name: "configId"}, {name: "type"}, {name: "value", null: true}}
+
+func (v *InitialSessionConfigOptionOther) members() []member {
+	return initialSessionConfigOptionOtherMembers
 }
 
 func (v *InitialSessionConfigOptionOther) Validate() error {
@@ -7134,74 +8306,48 @@ func (u *InitialSessionConfigOption) UnmarshalJSONFrom(dec *jsontext.Decoder) er
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "InitialSessionConfigOption"}
 	var disc struct {
 		Value string `json:"type"`
 	}
 	_ = json.Unmarshal(b, &disc)
+	named := true
 	switch disc.Value {
 	case "id":
-		var v InitialSessionConfigOptionId
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("InitialSessionConfigOption: variant Id: %w", err)
+		if t.fits("Id", decodeVariant(b, &u.Id, opts)) {
+			return nil
 		}
-		u.Id = &v
-		return nil
 	case "boolean":
-		var v InitialSessionConfigOptionBoolean
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("InitialSessionConfigOption: variant Boolean: %w", err)
+		if t.fits("Boolean", decodeVariant(b, &u.Boolean, opts)) {
+			return nil
 		}
-		u.Boolean = &v
-		return nil
+	default:
+		named = false
 	}
 	if names, ok := objectMembers(b); ok {
-		if names.has("type") && names.has("value") {
-			var v InitialSessionConfigOptionId
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("InitialSessionConfigOption: variant Id: %w", err)
-			}
-			u.Id = &v
+		if names.has("type") && names.has("value") && disc.Value == "" && t.fits("Id", decodeVariant(b, &u.Id, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("value") {
-			var v InitialSessionConfigOptionBoolean
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("InitialSessionConfigOption: variant Boolean: %w", err)
-			}
-			u.Boolean = &v
+		if names.has("type") && names.has("value") && disc.Value == "" && t.fits("Boolean", decodeVariant(b, &u.Boolean, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("value") {
-			var v InitialSessionConfigOptionOther
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("InitialSessionConfigOption: variant Other: %w", err)
-			}
-			u.Other = &v
+		if names.has("type") && names.has("value") && !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
 			return nil
 		}
 	}
-	{
-		var v InitialSessionConfigOptionId
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Id = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v InitialSessionConfigOptionBoolean
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Boolean = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Id", decodeVariant(b, &u.Id, opts)) {
+		return nil
 	}
-	{
-		var v InitialSessionConfigOptionOther
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Other = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Boolean", decodeVariant(b, &u.Boolean, opts)) {
+		return nil
 	}
-	return errors.New("InitialSessionConfigOption: no matching variant")
+	if !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u InitialSessionConfigOption) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -7265,7 +8411,7 @@ type InitializeRequest struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Capabilities supported by the Client.
 	//
 	// Defaults to {} if unset.
@@ -7282,24 +8428,23 @@ func (v InitializeRequest) MarshalJSONTo(enc *jsontext.Encoder) error {
 	return json.MarshalEncode(enc, &a)
 }
 
+func (v *InitializeRequest) fields() any {
+	type Plain InitializeRequest
+	return &struct {
+		*Plain
+		Capabilities lenient[ClientCapabilities] `json:"capabilities"`
+	}{Plain: (*Plain)(v), Capabilities: lenient[ClientCapabilities]{to: &v.Capabilities}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
 func (v *InitializeRequest) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	b, err := dec.ReadValue()
-	if err != nil {
-		return err
-	}
-	type Alias InitializeRequest
-	var a Alias
-	if err := json.Unmarshal(b, &a, dec.Options()); err != nil {
-		return err
-	}
-	members, _ := objectMembers(b)
-	if members.missingOrNull("capabilities") {
-		if err := json.Unmarshal([]byte("{}"), &a.Capabilities); err != nil {
-			return fmt.Errorf("InitializeRequest.capabilities: default: %w", err)
-		}
-	}
-	*v = InitializeRequest(a)
-	return nil
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var initializeRequestMembers = []member{{name: "info"}, {name: "protocolVersion"}}
+
+func (v *InitializeRequest) members() []member {
+	return initializeRequestMembers
 }
 
 func (v *InitializeRequest) Validate() error {
@@ -7320,13 +8465,13 @@ type InitializeResponse struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Authentication methods supported by the Agent.
 	//
 	// Optional. Omitted or empty means the Agent does not advertise the
 	// 'auth/login' and 'auth/logout' methods. Supplying one or more methods means
 	// the Agent MUST support both 'auth/login' and 'auth/logout'.
-	AuthMethods []AuthMethod `json:"authMethods,omitempty"`
+	AuthMethods []AuthMethod `json:"authMethods,omitzero"`
 	// Capabilities supported by the Agent.
 	//
 	// Defaults to {} if unset.
@@ -7348,24 +8493,24 @@ func (v InitializeResponse) MarshalJSONTo(enc *jsontext.Encoder) error {
 	return json.MarshalEncode(enc, &a)
 }
 
+func (v *InitializeResponse) fields() any {
+	type Plain InitializeResponse
+	return &struct {
+		*Plain
+		AuthMethods  lenientList[AuthMethod]    `json:"authMethods"`
+		Capabilities lenient[AgentCapabilities] `json:"capabilities"`
+	}{Plain: (*Plain)(v), AuthMethods: lenientList[AuthMethod]{to: &v.AuthMethods}, Capabilities: lenient[AgentCapabilities]{to: &v.Capabilities}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
 func (v *InitializeResponse) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	b, err := dec.ReadValue()
-	if err != nil {
-		return err
-	}
-	type Alias InitializeResponse
-	var a Alias
-	if err := json.Unmarshal(b, &a, dec.Options()); err != nil {
-		return err
-	}
-	members, _ := objectMembers(b)
-	if members.missingOrNull("capabilities") {
-		if err := json.Unmarshal([]byte("{}"), &a.Capabilities); err != nil {
-			return fmt.Errorf("InitializeResponse.capabilities: default: %w", err)
-		}
-	}
-	*v = InitializeResponse(a)
-	return nil
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var initializeResponseMembers = []member{{name: "info"}, {name: "protocolVersion"}}
+
+func (v *InitializeResponse) members() []member {
+	return initializeResponseMembers
 }
 
 func (v *InitializeResponse) Validate() error {
@@ -7382,7 +8527,7 @@ type IntegerPropertySchema struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Default value.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no default value is provided.
@@ -7405,6 +8550,21 @@ type IntegerPropertySchema struct {
 	Title *string `json:"title,omitzero"`
 }
 
+func (v *IntegerPropertySchema) fields() any {
+	type Plain IntegerPropertySchema
+	return &struct {
+		*Plain
+		Default     lenient[*int]    `json:"default"`
+		Description lenient[*string] `json:"description"`
+		Title       lenient[*string] `json:"title"`
+	}{Plain: (*Plain)(v), Default: lenient[*int]{to: &v.Default}, Description: lenient[*string]{to: &v.Description}, Title: lenient[*string]{to: &v.Title}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *IntegerPropertySchema) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
 func (v *IntegerPropertySchema) Validate() error {
 	return nil
 }
@@ -7418,7 +8578,7 @@ type ListSessionsRequest struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// **UNSTABLE**
 	//
 	// This capability is not part of the spec yet, and may be removed or changed at any point.
@@ -7456,7 +8616,7 @@ type ListSessionsResponse struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Opaque cursor token. If present, pass this in the next request's cursor parameter
 	// to fetch the next page. Omitted and 'null' are equivalent and mean there are no more
 	// results. An empty string is a valid cursor, not the end of results.
@@ -7465,6 +8625,25 @@ type ListSessionsResponse struct {
 	//
 	// Agents SHOULD return the sessions with the most recent activity first.
 	Sessions []SessionInfo `json:"sessions"`
+}
+
+func (v *ListSessionsResponse) fields() any {
+	type Plain ListSessionsResponse
+	return &struct {
+		*Plain
+		Sessions lenientList[SessionInfo] `json:"sessions"`
+	}{Plain: (*Plain)(v), Sessions: lenientList[SessionInfo]{to: &v.Sessions}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *ListSessionsResponse) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var listSessionsResponseMembers = []member{{name: "sessions", null: true}}
+
+func (v *ListSessionsResponse) members() []member {
+	return listSessionsResponseMembers
 }
 
 func (v *ListSessionsResponse) Validate() error {
@@ -7487,10 +8666,21 @@ type LoginAuthRequest struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the authentication method to use.
 	// Must be one of the methods advertised in the initialize response.
 	MethodId AuthMethodId `json:"methodId"`
+}
+
+func (v *LoginAuthRequest) fields() any {
+	type Plain LoginAuthRequest
+	return (*Plain)(v)
+}
+
+var loginAuthRequestMembers = []member{{name: "methodId"}}
+
+func (v *LoginAuthRequest) members() []member {
+	return loginAuthRequestMembers
 }
 
 func (v *LoginAuthRequest) Validate() error {
@@ -7507,7 +8697,7 @@ type LoginAuthResponse struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *LoginAuthResponse) Validate() error {
@@ -7527,7 +8717,7 @@ type LogoutAuthRequest struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *LogoutAuthRequest) Validate() error {
@@ -7541,7 +8731,7 @@ type LogoutAuthResponse struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *LogoutAuthResponse) Validate() error {
@@ -7561,7 +8751,7 @@ type McpAcpCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *McpAcpCapabilities) Validate() error {
@@ -7575,7 +8765,7 @@ type McpCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// **UNSTABLE**
 	//
 	// This capability is not part of the spec yet, and may be removed or changed at any point.
@@ -7597,6 +8787,21 @@ type McpCapabilities struct {
 	Stdio *McpStdioCapabilities `json:"stdio,omitzero"`
 }
 
+func (v *McpCapabilities) fields() any {
+	type Plain McpCapabilities
+	return &struct {
+		*Plain
+		Acp   lenient[*McpAcpCapabilities]   `json:"acp"`
+		Http  lenient[*McpHttpCapabilities]  `json:"http"`
+		Stdio lenient[*McpStdioCapabilities] `json:"stdio"`
+	}{Plain: (*Plain)(v), Acp: lenient[*McpAcpCapabilities]{to: &v.Acp}, Http: lenient[*McpHttpCapabilities]{to: &v.Http}, Stdio: lenient[*McpStdioCapabilities]{to: &v.Stdio}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *McpCapabilities) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
 func (v *McpCapabilities) Validate() error {
 	return nil
 }
@@ -7610,7 +8815,7 @@ type McpHttpCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *McpHttpCapabilities) Validate() error {
@@ -7632,10 +8837,10 @@ type McpServerHttpInline struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// HTTP headers to set when making requests to the MCP server. Headers the MCP transport
 	// defines are owned by the transport, and Agents use the transport's values for them.
-	Headers []HttpHeader `json:"headers,omitempty"`
+	Headers []HttpHeader `json:"headers,omitzero"`
 	// A human-readable name for this MCP server.
 	//
 	// The Client MUST give each server in 'mcpServers' a unique 'name'.
@@ -7644,6 +8849,17 @@ type McpServerHttpInline struct {
 	Type string `json:"type"`
 	// URL to the MCP server.
 	Url string `json:"url"`
+}
+
+func (v *McpServerHttpInline) fields() any {
+	type Plain McpServerHttpInline
+	return (*Plain)(v)
+}
+
+var mcpServerHttpInlineMembers = []member{{name: "name"}, {name: "type"}, {name: "url"}}
+
+func (v *McpServerHttpInline) members() []member {
+	return mcpServerHttpInlineMembers
 }
 
 func (v *McpServerHttpInline) Validate() error {
@@ -7669,7 +8885,7 @@ type McpServerAcpInline struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// A human-readable name for this MCP server.
 	//
 	// The Client MUST give each server in 'mcpServers' a unique 'name'.
@@ -7681,6 +8897,17 @@ type McpServerAcpInline struct {
 	// on the same ACP connection.
 	ServerId McpServerAcpId `json:"serverId"`
 	Type     string         `json:"type"`
+}
+
+func (v *McpServerAcpInline) fields() any {
+	type Plain McpServerAcpInline
+	return (*Plain)(v)
+}
+
+var mcpServerAcpInlineMembers = []member{{name: "name"}, {name: "serverId"}, {name: "type"}}
+
+func (v *McpServerAcpInline) members() []member {
+	return mcpServerAcpInlineMembers
 }
 
 func (v *McpServerAcpInline) Validate() error {
@@ -7699,22 +8926,33 @@ type McpServerStdioInline struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Command-line arguments to pass to the MCP server.
-	Args []string `json:"args,omitempty"`
+	Args []string `json:"args,omitzero"`
 	// The Client MUST supply an absolute path to the MCP server executable.
 	// If 'command' is relative, the Agent MUST reject the request with
 	// '-32602' (Invalid params).
 	Command AbsolutePath `json:"command"`
 	// Environment variables to set when launching the MCP server. Names SHOULD be unique.
 	// Agents MAY reject duplicates with '-32602', and otherwise the last entry wins.
-	Env []EnvVariable `json:"env,omitempty"`
+	Env []EnvVariable `json:"env,omitzero"`
 	// A human-readable name for this MCP server.
 	//
 	// The Client MUST give each server in 'mcpServers' a unique 'name'.
 	// The Agent MUST reject duplicate names with '-32602' (Invalid params).
 	Name string `json:"name"`
 	Type string `json:"type"`
+}
+
+func (v *McpServerStdioInline) fields() any {
+	type Plain McpServerStdioInline
+	return (*Plain)(v)
+}
+
+var mcpServerStdioInlineMembers = []member{{name: "args", optional: true, null: true, items: true}, {name: "command"}, {name: "name"}, {name: "type"}}
+
+func (v *McpServerStdioInline) members() []member {
+	return mcpServerStdioInlineMembers
 }
 
 func (v *McpServerStdioInline) Validate() error {
@@ -7746,6 +8984,17 @@ type McpServerOther struct {
 	// extensions. Unknown values that do not begin with '_' are reserved for
 	// future ACP variants.
 	Type string `json:"type"`
+}
+
+func (v *McpServerOther) fields() any {
+	type Plain McpServerOther
+	return (*Plain)(v)
+}
+
+var mcpServerOtherMembers = []member{{name: "type"}}
+
+func (v *McpServerOther) members() []member {
+	return mcpServerOtherMembers
 }
 
 func (v *McpServerOther) Validate() error {
@@ -7789,96 +9038,58 @@ func (u *McpServer) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "McpServer"}
 	var disc struct {
 		Value string `json:"type"`
 	}
 	_ = json.Unmarshal(b, &disc)
+	named := true
 	switch disc.Value {
 	case "http":
-		var v McpServerHttpInline
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("McpServer: variant Http: %w", err)
+		if t.fits("Http", decodeVariant(b, &u.Http, opts)) {
+			return nil
 		}
-		u.Http = &v
-		return nil
 	case "acp":
-		var v McpServerAcpInline
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("McpServer: variant Acp: %w", err)
+		if t.fits("Acp", decodeVariant(b, &u.Acp, opts)) {
+			return nil
 		}
-		u.Acp = &v
-		return nil
 	case "stdio":
-		var v McpServerStdioInline
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("McpServer: variant Stdio: %w", err)
+		if t.fits("Stdio", decodeVariant(b, &u.Stdio, opts)) {
+			return nil
 		}
-		u.Stdio = &v
-		return nil
+	default:
+		named = false
 	}
 	if names, ok := objectMembers(b); ok {
-		if names.has("type") && names.has("name") && names.has("url") {
-			var v McpServerHttpInline
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("McpServer: variant Http: %w", err)
-			}
-			u.Http = &v
+		if names.has("type") && names.has("name") && names.has("url") && disc.Value == "" && t.fits("Http", decodeVariant(b, &u.Http, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("name") && names.has("serverId") {
-			var v McpServerAcpInline
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("McpServer: variant Acp: %w", err)
-			}
-			u.Acp = &v
+		if names.has("type") && names.has("name") && names.has("serverId") && disc.Value == "" && t.fits("Acp", decodeVariant(b, &u.Acp, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("name") && names.has("command") {
-			var v McpServerStdioInline
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("McpServer: variant Stdio: %w", err)
-			}
-			u.Stdio = &v
+		if names.has("type") && names.has("name") && names.has("command") && disc.Value == "" && t.fits("Stdio", decodeVariant(b, &u.Stdio, opts)) {
 			return nil
 		}
-		if names.has("type") {
-			var v McpServerOther
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("McpServer: variant Other: %w", err)
-			}
-			u.Other = &v
+		if names.has("type") && !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
 			return nil
 		}
 	}
-	{
-		var v McpServerHttpInline
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Http = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v McpServerAcpInline
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Acp = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Http", decodeVariant(b, &u.Http, opts)) {
+		return nil
 	}
-	{
-		var v McpServerStdioInline
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Stdio = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Acp", decodeVariant(b, &u.Acp, opts)) {
+		return nil
 	}
-	{
-		var v McpServerOther
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Other = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Stdio", decodeVariant(b, &u.Stdio, opts)) {
+		return nil
 	}
-	return errors.New("McpServer: no matching variant")
+	if !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u McpServer) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -7958,7 +9169,7 @@ type McpServerAcp struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// A human-readable name for this MCP server.
 	//
 	// The Client MUST give each server in 'mcpServers' a unique 'name'.
@@ -7969,6 +9180,17 @@ type McpServerAcp struct {
 	// Providers MUST NOT reuse an ID for multiple ACP-transport MCP servers that are visible
 	// on the same ACP connection.
 	ServerId McpServerAcpId `json:"serverId"`
+}
+
+func (v *McpServerAcp) fields() any {
+	type Plain McpServerAcp
+	return (*Plain)(v)
+}
+
+var mcpServerAcpMembers = []member{{name: "name"}, {name: "serverId"}}
+
+func (v *McpServerAcp) members() []member {
+	return mcpServerAcpMembers
 }
 
 func (v *McpServerAcp) Validate() error {
@@ -7995,10 +9217,10 @@ type McpServerHttp struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// HTTP headers to set when making requests to the MCP server. Headers the MCP transport
 	// defines are owned by the transport, and Agents use the transport's values for them.
-	Headers []HttpHeader `json:"headers,omitempty"`
+	Headers []HttpHeader `json:"headers,omitzero"`
 	// A human-readable name for this MCP server.
 	//
 	// The Client MUST give each server in 'mcpServers' a unique 'name'.
@@ -8006,6 +9228,17 @@ type McpServerHttp struct {
 	Name string `json:"name"`
 	// URL to the MCP server.
 	Url string `json:"url"`
+}
+
+func (v *McpServerHttp) fields() any {
+	type Plain McpServerHttp
+	return (*Plain)(v)
+}
+
+var mcpServerHttpMembers = []member{{name: "name"}, {name: "url"}}
+
+func (v *McpServerHttp) members() []member {
+	return mcpServerHttpMembers
 }
 
 func (v *McpServerHttp) Validate() error {
@@ -8024,21 +9257,32 @@ type McpServerStdio struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Command-line arguments to pass to the MCP server.
-	Args []string `json:"args,omitempty"`
+	Args []string `json:"args,omitzero"`
 	// The Client MUST supply an absolute path to the MCP server executable.
 	// If 'command' is relative, the Agent MUST reject the request with
 	// '-32602' (Invalid params).
 	Command AbsolutePath `json:"command"`
 	// Environment variables to set when launching the MCP server. Names SHOULD be unique.
 	// Agents MAY reject duplicates with '-32602', and otherwise the last entry wins.
-	Env []EnvVariable `json:"env,omitempty"`
+	Env []EnvVariable `json:"env,omitzero"`
 	// A human-readable name for this MCP server.
 	//
 	// The Client MUST give each server in 'mcpServers' a unique 'name'.
 	// The Agent MUST reject duplicate names with '-32602' (Invalid params).
 	Name string `json:"name"`
+}
+
+func (v *McpServerStdio) fields() any {
+	type Plain McpServerStdio
+	return (*Plain)(v)
+}
+
+var mcpServerStdioMembers = []member{{name: "args", optional: true, null: true, items: true}, {name: "command"}, {name: "name"}}
+
+func (v *McpServerStdio) members() []member {
+	return mcpServerStdioMembers
 }
 
 func (v *McpServerStdio) Validate() error {
@@ -8062,7 +9306,7 @@ type McpStdioCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *McpStdioCapabilities) Validate() error {
@@ -8092,7 +9336,7 @@ type ModelUsage struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The model that processed these tokens.
 	//
 	// Agents SHOULD send the identifier used for the calls, such as the provider's model
@@ -8100,6 +9344,17 @@ type ModelUsage struct {
 	Model string `json:"model"`
 	// This model's part of the total.
 	Usage Usage `json:"usage"`
+}
+
+func (v *ModelUsage) fields() any {
+	type Plain ModelUsage
+	return (*Plain)(v)
+}
+
+var modelUsageMembers = []member{{name: "model"}, {name: "usage"}}
+
+func (v *ModelUsage) members() []member {
+	return modelUsageMembers
 }
 
 func (v *ModelUsage) Validate() error {
@@ -8117,10 +9372,21 @@ type MultiSelectItemsString struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Allowed enum values. Must contain at least one value.
 	Enum []string `json:"enum"`
 	Type string   `json:"type"`
+}
+
+func (v *MultiSelectItemsString) fields() any {
+	type Plain MultiSelectItemsString
+	return (*Plain)(v)
+}
+
+var multiSelectItemsStringMembers = []member{{name: "enum", items: true}, {name: "type"}}
+
+func (v *MultiSelectItemsString) members() []member {
+	return multiSelectItemsStringMembers
 }
 
 func (v *MultiSelectItemsString) Validate() error {
@@ -8138,6 +9404,17 @@ type MultiSelectItemsOther struct {
 	// extensions. Unknown values that do not begin with '_' are reserved for
 	// future ACP variants.
 	Type string `json:"type"`
+}
+
+func (v *MultiSelectItemsOther) fields() any {
+	type Plain MultiSelectItemsOther
+	return (*Plain)(v)
+}
+
+var multiSelectItemsOtherMembers = []member{{name: "type"}}
+
+func (v *MultiSelectItemsOther) members() []member {
+	return multiSelectItemsOtherMembers
 }
 
 func (v *MultiSelectItemsOther) Validate() error {
@@ -8161,67 +9438,44 @@ func (u *MultiSelectItems) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "MultiSelectItems"}
 	var disc struct {
 		Value string `json:"type"`
 	}
 	_ = json.Unmarshal(b, &disc)
+	named := true
 	switch disc.Value {
 	case "string":
-		var v MultiSelectItemsString
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("MultiSelectItems: variant String: %w", err)
+		if t.fits("String", decodeVariant(b, &u.String, opts)) {
+			return nil
 		}
-		u.String = &v
-		return nil
+	default:
+		named = false
 	}
 	if names, ok := objectMembers(b); ok {
-		if names.has("type") && names.has("enum") {
-			var v MultiSelectItemsString
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("MultiSelectItems: variant String: %w", err)
-			}
-			u.String = &v
+		if names.has("type") && names.has("enum") && disc.Value == "" && t.fits("String", decodeVariant(b, &u.String, opts)) {
 			return nil
 		}
-		if names.has("type") {
-			var v MultiSelectItemsOther
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("MultiSelectItems: variant Other: %w", err)
-			}
-			u.Other = &v
+		if names.has("type") && !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
 			return nil
 		}
-		if names.has("anyOf") {
-			var v TitledMultiSelectItems
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("MultiSelectItems: variant Titled: %w", err)
-			}
-			u.Titled = &v
+		if names.has("anyOf") && t.fits("Titled", decodeVariant(b, &u.Titled, opts)) {
 			return nil
 		}
 	}
-	{
-		var v MultiSelectItemsString
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.String = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v MultiSelectItemsOther
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Other = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("String", decodeVariant(b, &u.String, opts)) {
+		return nil
 	}
-	{
-		var v TitledMultiSelectItems
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Titled = &v
-			return nil
-		}
+	if !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
+		return nil
 	}
-	return errors.New("MultiSelectItems: no matching variant")
+	if t.fits("Titled", decodeVariant(b, &u.Titled, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u MultiSelectItems) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -8280,11 +9534,11 @@ type MultiSelectPropertySchema struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Default selected values.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no default selections are provided.
-	Default []string `json:"default,omitempty"`
+	Default []string `json:"default,omitzero"`
 	// Plain-text help for the user filling out this field.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no description is provided.
@@ -8305,6 +9559,27 @@ type MultiSelectPropertySchema struct {
 	Title *string `json:"title,omitzero"`
 }
 
+func (v *MultiSelectPropertySchema) fields() any {
+	type Plain MultiSelectPropertySchema
+	return &struct {
+		*Plain
+		Default     lenientList[string] `json:"default"`
+		Description lenient[*string]    `json:"description"`
+		Title       lenient[*string]    `json:"title"`
+	}{Plain: (*Plain)(v), Default: lenientList[string]{to: &v.Default}, Description: lenient[*string]{to: &v.Description}, Title: lenient[*string]{to: &v.Title}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *MultiSelectPropertySchema) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var multiSelectPropertySchemaMembers = []member{{name: "items"}}
+
+func (v *MultiSelectPropertySchema) members() []member {
+	return multiSelectPropertySchemaMembers
+}
+
 func (v *MultiSelectPropertySchema) Validate() error {
 	if err := v.Items.Validate(); err != nil {
 		return fmt.Errorf("items: %w", err)
@@ -8321,13 +9596,13 @@ type NewSessionRequest struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Additional workspace roots for this session. Each path MUST be absolute.
 	//
 	// These expand the session's workspace scope without changing 'cwd', which
 	// remains the base for relative paths. When omitted or empty, no
 	// additional roots are activated for the new session.
-	AdditionalDirectories []AbsolutePath `json:"additionalDirectories,omitempty"`
+	AdditionalDirectories []AbsolutePath `json:"additionalDirectories,omitzero"`
 	// Initial values for the new session's configuration options.
 	//
 	// Clients MUST NOT send 'configOptions' unless the Agent advertises 'session.options'.
@@ -8346,18 +9621,29 @@ type NewSessionRequest struct {
 	// It SHOULD NOT send 'config_option_update' notifications for these entries.
 	// It SHOULD NOT send other 'session/update' notifications caused by these
 	// entries before it responds.
-	ConfigOptions []InitialSessionConfigOption `json:"configOptions,omitempty"`
+	ConfigOptions []InitialSessionConfigOption `json:"configOptions,omitzero"`
 	// The working directory for this session. The Client MUST send an absolute path.
 	// If 'cwd' is relative, the Agent MUST reject the request with '-32602' (Invalid params).
 	Cwd AbsolutePath `json:"cwd"`
 	// List of MCP (Model Context Protocol) servers for the Agent to connect to.
-	McpServers []McpServer `json:"mcpServers,omitempty"`
+	McpServers []McpServer `json:"mcpServers,omitzero"`
 	// System-level instructions for the new session.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent uses its
 	// own default instructions. Clients MUST only send this when the Agent
 	// advertises 'session.systemPrompt'.
 	SystemPrompt *SystemPrompt `json:"systemPrompt,omitzero"`
+}
+
+func (v *NewSessionRequest) fields() any {
+	type Plain NewSessionRequest
+	return (*Plain)(v)
+}
+
+var newSessionRequestMembers = []member{{name: "cwd"}}
+
+func (v *NewSessionRequest) members() []member {
+	return newSessionRequestMembers
 }
 
 func (v *NewSessionRequest) Validate() error {
@@ -8398,23 +9684,43 @@ type NewSessionResponse struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Initial commands the Agent can execute in this session.
 	//
 	// Optional. Omitted or empty means no initial commands are advertised.
 	// Senders MUST use an array, not 'null'.
 	// Later 'available_commands_update' notifications replace this list.
-	AvailableCommands []AvailableCommand `json:"availableCommands,omitempty"`
+	AvailableCommands []AvailableCommand `json:"availableCommands,omitzero"`
 	// Initial session configuration options.
 	//
 	// Optional. Omitted or empty means no config options are advertised.
 	// Senders MUST use an array, not 'null'.
 	// Later 'config_option_update' notifications replace this list.
-	ConfigOptions []SessionConfigOption `json:"configOptions,omitempty"`
+	ConfigOptions []SessionConfigOption `json:"configOptions,omitzero"`
 	// Unique identifier for the created session.
 	//
 	// Used in all subsequent requests for this conversation.
 	SessionId SessionId `json:"sessionId"`
+}
+
+func (v *NewSessionResponse) fields() any {
+	type Plain NewSessionResponse
+	return &struct {
+		*Plain
+		AvailableCommands lenientList[AvailableCommand]    `json:"availableCommands"`
+		ConfigOptions     lenientList[SessionConfigOption] `json:"configOptions"`
+	}{Plain: (*Plain)(v), AvailableCommands: lenientList[AvailableCommand]{to: &v.AvailableCommands}, ConfigOptions: lenientList[SessionConfigOption]{to: &v.ConfigOptions}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *NewSessionResponse) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var newSessionResponseMembers = []member{{name: "sessionId"}}
+
+func (v *NewSessionResponse) members() []member {
+	return newSessionResponseMembers
 }
 
 func (v *NewSessionResponse) Validate() error {
@@ -8437,7 +9743,7 @@ type Notice struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Optional plain-text detail or guidance.
 	//
 	// Omitted and 'null' are equivalent and mean no description was supplied.
@@ -8446,6 +9752,25 @@ type Notice struct {
 	Severity NoticeSeverity `json:"severity"`
 	// Required non-empty plain-text title that can stand alone.
 	Title string `json:"title"`
+}
+
+func (v *Notice) fields() any {
+	type Plain Notice
+	return &struct {
+		*Plain
+		Description lenient[*string] `json:"description"`
+	}{Plain: (*Plain)(v), Description: lenient[*string]{to: &v.Description}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *Notice) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var noticeMembers = []member{{name: "severity"}, {name: "title"}}
+
+func (v *Notice) members() []member {
+	return noticeMembers
 }
 
 func (v *Notice) Validate() error {
@@ -8474,7 +9799,7 @@ type NumberPropertySchema struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Default value.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no default value is provided.
@@ -8497,6 +9822,21 @@ type NumberPropertySchema struct {
 	Title *string `json:"title,omitzero"`
 }
 
+func (v *NumberPropertySchema) fields() any {
+	type Plain NumberPropertySchema
+	return &struct {
+		*Plain
+		Default     lenient[*float64] `json:"default"`
+		Description lenient[*string]  `json:"description"`
+		Title       lenient[*string]  `json:"title"`
+	}{Plain: (*Plain)(v), Default: lenient[*float64]{to: &v.Default}, Description: lenient[*string]{to: &v.Description}, Title: lenient[*string]{to: &v.Title}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *NumberPropertySchema) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
 func (v *NumberPropertySchema) Validate() error {
 	return nil
 }
@@ -8508,13 +9848,24 @@ type PermissionOption struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// What selecting this option means. Clients can also use it to choose how to display the option.
 	Kind PermissionOptionKind `json:"kind"`
 	// Human-readable label for this choice, shown to the user as plain text.
 	Name string `json:"name"`
 	// Identifier for this permission option. MUST be unique within the request.
 	OptionId PermissionOptionId `json:"optionId"`
+}
+
+func (v *PermissionOption) fields() any {
+	type Plain PermissionOption
+	return (*Plain)(v)
+}
+
+var permissionOptionMembers = []member{{name: "kind"}, {name: "name"}, {name: "optionId"}}
+
+func (v *PermissionOption) members() []member {
+	return permissionOptionMembers
 }
 
 func (v *PermissionOption) Validate() error {
@@ -8555,7 +9906,7 @@ type PlanEntry struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Human-readable description of what this task aims to accomplish.
 	// May contain Markdown.
 	Content string `json:"content"`
@@ -8564,6 +9915,17 @@ type PlanEntry struct {
 	Priority PlanEntryPriority `json:"priority"`
 	// Current execution status of this task.
 	Status PlanEntryStatus `json:"status"`
+}
+
+func (v *PlanEntry) fields() any {
+	type Plain PlanEntry
+	return (*Plain)(v)
+}
+
+var planEntryMembers = []member{{name: "content"}, {name: "priority"}, {name: "status"}}
+
+func (v *PlanEntry) members() []member {
+	return planEntryMembers
 }
 
 func (v *PlanEntry) Validate() error {
@@ -8612,7 +9974,7 @@ type PlanItems struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The list of tasks to be accomplished.
 	//
 	// The Agent MUST send all entries with their current status.
@@ -8620,6 +9982,25 @@ type PlanItems struct {
 	Entries []PlanEntry `json:"entries"`
 	// The plan ID to update.
 	PlanId PlanId `json:"planId"`
+}
+
+func (v *PlanItems) fields() any {
+	type Plain PlanItems
+	return &struct {
+		*Plain
+		Entries lenientList[PlanEntry] `json:"entries"`
+	}{Plain: (*Plain)(v), Entries: lenientList[PlanEntry]{to: &v.Entries, strict: true}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *PlanItems) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var planItemsMembers = []member{{name: "entries"}, {name: "planId"}}
+
+func (v *PlanItems) members() []member {
+	return planItemsMembers
 }
 
 func (v *PlanItems) Validate() error {
@@ -8639,7 +10020,7 @@ type PlanMarkdown struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The complete plan as Markdown, not just the text that changed.
 	Content string `json:"content"`
 	// The absolute path of the file that holds this plan.
@@ -8650,6 +10031,25 @@ type PlanMarkdown struct {
 	Path *AbsolutePath `json:"path,omitzero"`
 	// The plan ID to update.
 	PlanId PlanId `json:"planId"`
+}
+
+func (v *PlanMarkdown) fields() any {
+	type Plain PlanMarkdown
+	return &struct {
+		*Plain
+		Path lenient[*AbsolutePath] `json:"path"`
+	}{Plain: (*Plain)(v), Path: lenient[*AbsolutePath]{to: &v.Path}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *PlanMarkdown) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var planMarkdownMembers = []member{{name: "content"}, {name: "planId"}}
+
+func (v *PlanMarkdown) members() []member {
+	return planMarkdownMembers
 }
 
 func (v *PlanMarkdown) Validate() error {
@@ -8666,9 +10066,20 @@ type PlanRemoved struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The plan ID to remove. Clients MUST ignore a removal for an unknown ID.
 	PlanId PlanId `json:"planId"`
+}
+
+func (v *PlanRemoved) fields() any {
+	type Plain PlanRemoved
+	return (*Plain)(v)
+}
+
+var planRemovedMembers = []member{{name: "planId"}}
+
+func (v *PlanRemoved) members() []member {
+	return planRemovedMembers
 }
 
 func (v *PlanRemoved) Validate() error {
@@ -8685,9 +10096,20 @@ type PlanUpdate struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Replaces the whole plan with this 'planId', even if its 'type' changes.
 	Plan PlanUpdateContent `json:"plan"`
+}
+
+func (v *PlanUpdate) fields() any {
+	type Plain PlanUpdate
+	return (*Plain)(v)
+}
+
+var planUpdateMembers = []member{{name: "plan"}}
+
+func (v *PlanUpdate) members() []member {
+	return planUpdateMembers
 }
 
 func (v *PlanUpdate) Validate() error {
@@ -8705,7 +10127,7 @@ type PlanUpdateContentItems struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The list of tasks to be accomplished.
 	//
 	// The Agent MUST send all entries with their current status.
@@ -8714,6 +10136,25 @@ type PlanUpdateContentItems struct {
 	// The plan ID to update.
 	PlanId PlanId `json:"planId"`
 	Type   string `json:"type"`
+}
+
+func (v *PlanUpdateContentItems) fields() any {
+	type Plain PlanUpdateContentItems
+	return &struct {
+		*Plain
+		Entries lenientList[PlanEntry] `json:"entries"`
+	}{Plain: (*Plain)(v), Entries: lenientList[PlanEntry]{to: &v.Entries, strict: true}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *PlanUpdateContentItems) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var planUpdateContentItemsMembers = []member{{name: "entries"}, {name: "planId"}, {name: "type"}}
+
+func (v *PlanUpdateContentItems) members() []member {
+	return planUpdateContentItemsMembers
 }
 
 func (v *PlanUpdateContentItems) Validate() error {
@@ -8733,7 +10174,7 @@ type PlanUpdateContentMarkdown struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The complete plan as Markdown, not just the text that changed.
 	Content string `json:"content"`
 	// The absolute path of the file that holds this plan.
@@ -8745,6 +10186,25 @@ type PlanUpdateContentMarkdown struct {
 	// The plan ID to update.
 	PlanId PlanId `json:"planId"`
 	Type   string `json:"type"`
+}
+
+func (v *PlanUpdateContentMarkdown) fields() any {
+	type Plain PlanUpdateContentMarkdown
+	return &struct {
+		*Plain
+		Path lenient[*AbsolutePath] `json:"path"`
+	}{Plain: (*Plain)(v), Path: lenient[*AbsolutePath]{to: &v.Path}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *PlanUpdateContentMarkdown) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var planUpdateContentMarkdownMembers = []member{{name: "content"}, {name: "planId"}, {name: "type"}}
+
+func (v *PlanUpdateContentMarkdown) members() []member {
+	return planUpdateContentMarkdownMembers
 }
 
 func (v *PlanUpdateContentMarkdown) Validate() error {
@@ -8773,6 +10233,17 @@ type PlanUpdateContentOther struct {
 	// extensions. Unknown values that do not begin with '_' are reserved for
 	// future ACP variants.
 	Type string `json:"type"`
+}
+
+func (v *PlanUpdateContentOther) fields() any {
+	type Plain PlanUpdateContentOther
+	return (*Plain)(v)
+}
+
+var planUpdateContentOtherMembers = []member{{name: "planId"}, {name: "type"}}
+
+func (v *PlanUpdateContentOther) members() []member {
+	return planUpdateContentOtherMembers
 }
 
 func (v *PlanUpdateContentOther) Validate() error {
@@ -8806,74 +10277,48 @@ func (u *PlanUpdateContent) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "PlanUpdateContent"}
 	var disc struct {
 		Value string `json:"type"`
 	}
 	_ = json.Unmarshal(b, &disc)
+	named := true
 	switch disc.Value {
 	case "items":
-		var v PlanUpdateContentItems
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("PlanUpdateContent: variant Items: %w", err)
+		if t.fits("Items", decodeVariant(b, &u.Items, opts)) {
+			return nil
 		}
-		u.Items = &v
-		return nil
 	case "markdown":
-		var v PlanUpdateContentMarkdown
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("PlanUpdateContent: variant Markdown: %w", err)
+		if t.fits("Markdown", decodeVariant(b, &u.Markdown, opts)) {
+			return nil
 		}
-		u.Markdown = &v
-		return nil
+	default:
+		named = false
 	}
 	if names, ok := objectMembers(b); ok {
-		if names.has("type") && names.has("planId") && names.has("entries") {
-			var v PlanUpdateContentItems
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("PlanUpdateContent: variant Items: %w", err)
-			}
-			u.Items = &v
+		if names.has("type") && names.has("planId") && names.has("entries") && disc.Value == "" && t.fits("Items", decodeVariant(b, &u.Items, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("planId") && names.has("content") {
-			var v PlanUpdateContentMarkdown
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("PlanUpdateContent: variant Markdown: %w", err)
-			}
-			u.Markdown = &v
+		if names.has("type") && names.has("planId") && names.has("content") && disc.Value == "" && t.fits("Markdown", decodeVariant(b, &u.Markdown, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("planId") {
-			var v PlanUpdateContentOther
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("PlanUpdateContent: variant Other: %w", err)
-			}
-			u.Other = &v
+		if names.has("type") && names.has("planId") && !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
 			return nil
 		}
 	}
-	{
-		var v PlanUpdateContentItems
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Items = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v PlanUpdateContentMarkdown
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Markdown = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Items", decodeVariant(b, &u.Items, opts)) {
+		return nil
 	}
-	{
-		var v PlanUpdateContentOther
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Other = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Markdown", decodeVariant(b, &u.Markdown, opts)) {
+		return nil
 	}
-	return errors.New("PlanUpdateContent: no matching variant")
+	if !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u PlanUpdateContent) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -8935,7 +10380,7 @@ type PromptAudioCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *PromptAudioCapabilities) Validate() error {
@@ -8960,7 +10405,7 @@ type PromptCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Agent supports 'audio' content blocks.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent does not advertise support.
@@ -8991,6 +10436,22 @@ type PromptCapabilities struct {
 	Skill *PromptSkillCapabilities `json:"skill,omitzero"`
 }
 
+func (v *PromptCapabilities) fields() any {
+	type Plain PromptCapabilities
+	return &struct {
+		*Plain
+		Audio           lenient[*PromptAudioCapabilities]           `json:"audio"`
+		EmbeddedContext lenient[*PromptEmbeddedContextCapabilities] `json:"embeddedContext"`
+		Image           lenient[*PromptImageCapabilities]           `json:"image"`
+		Skill           lenient[*PromptSkillCapabilities]           `json:"skill"`
+	}{Plain: (*Plain)(v), Audio: lenient[*PromptAudioCapabilities]{to: &v.Audio}, EmbeddedContext: lenient[*PromptEmbeddedContextCapabilities]{to: &v.EmbeddedContext}, Image: lenient[*PromptImageCapabilities]{to: &v.Image}, Skill: lenient[*PromptSkillCapabilities]{to: &v.Skill}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *PromptCapabilities) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
 func (v *PromptCapabilities) Validate() error {
 	return nil
 }
@@ -9004,7 +10465,7 @@ type PromptEmbeddedContextCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *PromptEmbeddedContextCapabilities) Validate() error {
@@ -9020,7 +10481,7 @@ type PromptImageCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *PromptImageCapabilities) Validate() error {
@@ -9038,7 +10499,7 @@ type PromptRequest struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Identifies one prompt submission within this session.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no key. The Agent then handles
@@ -9082,6 +10543,17 @@ type PromptRequest struct {
 	SessionId SessionId `json:"sessionId"`
 }
 
+func (v *PromptRequest) fields() any {
+	type Plain PromptRequest
+	return (*Plain)(v)
+}
+
+var promptRequestMembers = []member{{name: "prompt"}, {name: "sessionId"}}
+
+func (v *PromptRequest) members() []member {
+	return promptRequestMembers
+}
+
 func (v *PromptRequest) Validate() error {
 	if v.Prompt == nil {
 		return errors.New("prompt is required")
@@ -9113,7 +10585,7 @@ type PromptResponse struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Identifies the user message inserted into the ACP conversation.
 	//
 	// Required and non-null. Omission and explicit 'null' are both invalid.
@@ -9122,6 +10594,17 @@ type PromptResponse struct {
 	// before or after this response. Agents MUST echo the message during the live session, but are
 	// not required to retain it. If retained and replayed, the message keeps this identifier.
 	MessageId MessageId `json:"messageId"`
+}
+
+func (v *PromptResponse) fields() any {
+	type Plain PromptResponse
+	return (*Plain)(v)
+}
+
+var promptResponseMembers = []member{{name: "messageId"}}
+
+func (v *PromptResponse) members() []member {
+	return promptResponseMembers
 }
 
 func (v *PromptResponse) Validate() error {
@@ -9145,13 +10628,26 @@ type PromptSkillCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Agent supports 'skill' content blocks at any position in a prompt.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent does not advertise support.
 	// Supplying '{}' means a prompt may contain any number of 'skill' content blocks, at any
 	// position.
 	Inline *PromptSkillInlineCapabilities `json:"inline,omitzero"`
+}
+
+func (v *PromptSkillCapabilities) fields() any {
+	type Plain PromptSkillCapabilities
+	return &struct {
+		*Plain
+		Inline lenient[*PromptSkillInlineCapabilities] `json:"inline"`
+	}{Plain: (*Plain)(v), Inline: lenient[*PromptSkillInlineCapabilities]{to: &v.Inline}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *PromptSkillCapabilities) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
 }
 
 func (v *PromptSkillCapabilities) Validate() error {
@@ -9172,7 +10668,7 @@ type PromptSkillInlineCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *PromptSkillInlineCapabilities) Validate() error {
@@ -9190,7 +10686,7 @@ type PromptSuggestion struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The content of the suggested prompt.
 	//
 	// Required and non-null. Must contain at least one content block. This is
@@ -9203,6 +10699,17 @@ type PromptSuggestion struct {
 	// advertise. Agents MUST NOT send a prompt whose only content is empty
 	// or whitespace-only text.
 	Prompt []ContentBlock `json:"prompt"`
+}
+
+func (v *PromptSuggestion) fields() any {
+	type Plain PromptSuggestion
+	return (*Plain)(v)
+}
+
+var promptSuggestionMembers = []member{{name: "prompt"}}
+
+func (v *PromptSuggestion) members() []member {
+	return promptSuggestionMembers
 }
 
 func (v *PromptSuggestion) Validate() error {
@@ -9230,7 +10737,7 @@ type PromptSuggestionsAudioCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *PromptSuggestionsAudioCapabilities) Validate() error {
@@ -9253,7 +10760,7 @@ type PromptSuggestionsCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Whether prompt suggestions may include 'audio' content blocks.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Client does not advertise support.
@@ -9270,6 +10777,21 @@ type PromptSuggestionsCapabilities struct {
 	// Optional. Omitted and 'null' are equivalent and mean the Client does not advertise support.
 	// Supplying '{}' means the Client can offer suggestions that include images.
 	Image *PromptSuggestionsImageCapabilities `json:"image,omitzero"`
+}
+
+func (v *PromptSuggestionsCapabilities) fields() any {
+	type Plain PromptSuggestionsCapabilities
+	return &struct {
+		*Plain
+		Audio           lenient[*PromptSuggestionsAudioCapabilities]           `json:"audio"`
+		EmbeddedContext lenient[*PromptSuggestionsEmbeddedContextCapabilities] `json:"embeddedContext"`
+		Image           lenient[*PromptSuggestionsImageCapabilities]           `json:"image"`
+	}{Plain: (*Plain)(v), Audio: lenient[*PromptSuggestionsAudioCapabilities]{to: &v.Audio}, EmbeddedContext: lenient[*PromptSuggestionsEmbeddedContextCapabilities]{to: &v.EmbeddedContext}, Image: lenient[*PromptSuggestionsImageCapabilities]{to: &v.Image}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *PromptSuggestionsCapabilities) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
 }
 
 func (v *PromptSuggestionsCapabilities) Validate() error {
@@ -9290,7 +10812,7 @@ type PromptSuggestionsEmbeddedContextCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *PromptSuggestionsEmbeddedContextCapabilities) Validate() error {
@@ -9310,7 +10832,7 @@ type PromptSuggestionsImageCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *PromptSuggestionsImageCapabilities) Validate() error {
@@ -9339,12 +10861,31 @@ type PromptSuggestionsUpdate struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The suggestions the Client can offer, ordered most likely first.
 	//
 	// Required and non-null. An empty list withdraws the suggestions the
 	// Client is offering.
 	Suggestions []PromptSuggestion `json:"suggestions"`
+}
+
+func (v *PromptSuggestionsUpdate) fields() any {
+	type Plain PromptSuggestionsUpdate
+	return &struct {
+		*Plain
+		Suggestions lenientList[PromptSuggestion] `json:"suggestions"`
+	}{Plain: (*Plain)(v), Suggestions: lenientList[PromptSuggestion]{to: &v.Suggestions, strict: true}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *PromptSuggestionsUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var promptSuggestionsUpdateMembers = []member{{name: "suggestions"}}
+
+func (v *PromptSuggestionsUpdate) members() []member {
+	return promptSuggestionsUpdateMembers
 }
 
 func (v *PromptSuggestionsUpdate) Validate() error {
@@ -9373,7 +10914,7 @@ type ProvidersCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *ProvidersCapabilities) Validate() error {
@@ -9394,7 +10935,7 @@ type QuotaCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *QuotaCapabilities) Validate() error {
@@ -9416,7 +10957,7 @@ type QuotaExceededErrorData struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The meter whose limit was reached. Matches a 'meterId' in that pool.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the meter is not reported.
@@ -9430,6 +10971,21 @@ type QuotaExceededErrorData struct {
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no reset time is reported.
 	ResetsAt *string `json:"resetsAt,omitzero"`
+}
+
+func (v *QuotaExceededErrorData) fields() any {
+	type Plain QuotaExceededErrorData
+	return &struct {
+		*Plain
+		MeterId  lenient[*QuotaMeterId] `json:"meterId"`
+		PoolId   lenient[*QuotaPoolId]  `json:"poolId"`
+		ResetsAt lenient[*string]       `json:"resetsAt"`
+	}{Plain: (*Plain)(v), MeterId: lenient[*QuotaMeterId]{to: &v.MeterId}, PoolId: lenient[*QuotaPoolId]{to: &v.PoolId}, ResetsAt: lenient[*string]{to: &v.ResetsAt}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *QuotaExceededErrorData) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
 }
 
 func (v *QuotaExceededErrorData) Validate() error {
@@ -9472,7 +11028,7 @@ type ReplayComplete struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *ReplayComplete) Validate() error {
@@ -9489,8 +11045,19 @@ type ReplayFromStartInline struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	Type string         `json:"type"`
+}
+
+func (v *ReplayFromStartInline) fields() any {
+	type Plain ReplayFromStartInline
+	return (*Plain)(v)
+}
+
+var replayFromStartInlineMembers = []member{{name: "type"}}
+
+func (v *ReplayFromStartInline) members() []member {
+	return replayFromStartInlineMembers
 }
 
 func (v *ReplayFromStartInline) Validate() error {
@@ -9514,6 +11081,17 @@ type ReplayFromOther struct {
 	// extensions. Unknown values that do not begin with '_' are reserved for
 	// future ACP variants.
 	Type string `json:"type"`
+}
+
+func (v *ReplayFromOther) fields() any {
+	type Plain ReplayFromOther
+	return (*Plain)(v)
+}
+
+var replayFromOtherMembers = []member{{name: "type"}}
+
+func (v *ReplayFromOther) members() []member {
+	return replayFromOtherMembers
 }
 
 func (v *ReplayFromOther) Validate() error {
@@ -9542,52 +11120,38 @@ func (u *ReplayFrom) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "ReplayFrom"}
 	var disc struct {
 		Value string `json:"type"`
 	}
 	_ = json.Unmarshal(b, &disc)
+	named := true
 	switch disc.Value {
 	case "start":
-		var v ReplayFromStartInline
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("ReplayFrom: variant Start: %w", err)
+		if t.fits("Start", decodeVariant(b, &u.Start, opts)) {
+			return nil
 		}
-		u.Start = &v
-		return nil
+	default:
+		named = false
 	}
 	if names, ok := objectMembers(b); ok {
-		if names.has("type") {
-			var v ReplayFromStartInline
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("ReplayFrom: variant Start: %w", err)
-			}
-			u.Start = &v
+		if names.has("type") && disc.Value == "" && t.fits("Start", decodeVariant(b, &u.Start, opts)) {
 			return nil
 		}
-		if names.has("type") {
-			var v ReplayFromOther
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("ReplayFrom: variant Other: %w", err)
-			}
-			u.Other = &v
+		if names.has("type") && !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
 			return nil
 		}
 	}
-	{
-		var v ReplayFromStartInline
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Start = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v ReplayFromOther
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Other = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Start", decodeVariant(b, &u.Start, opts)) {
+		return nil
 	}
-	return errors.New("ReplayFrom: no matching variant")
+	if !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u ReplayFrom) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -9634,7 +11198,7 @@ type ReplayFromStart struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *ReplayFromStart) Validate() error {
@@ -9669,21 +11233,17 @@ func (u *RequestId) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
-	{
-		var v RequestIdNumber
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Number = &v
-			return nil
-		}
+	t := variants{union: "RequestId"}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v RequestIdStr
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Str = &v
-			return nil
-		}
+	if t.fits("Number", decodeVariant(b, &u.Number, opts)) {
+		return nil
 	}
-	return errors.New("RequestId: no matching variant")
+	if t.fits("Str", decodeVariant(b, &u.Str, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u RequestId) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -9727,8 +11287,19 @@ type RequestPermissionOutcomeCancelled struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta    map[string]any `json:"_meta,omitempty"`
+	Meta    map[string]any `json:"_meta,omitzero"`
 	Outcome string         `json:"outcome"`
+}
+
+func (v *RequestPermissionOutcomeCancelled) fields() any {
+	type Plain RequestPermissionOutcomeCancelled
+	return (*Plain)(v)
+}
+
+var requestPermissionOutcomeCancelledMembers = []member{{name: "outcome"}}
+
+func (v *RequestPermissionOutcomeCancelled) members() []member {
+	return requestPermissionOutcomeCancelledMembers
 }
 
 func (v *RequestPermissionOutcomeCancelled) Validate() error {
@@ -9747,10 +11318,21 @@ type RequestPermissionOutcomeSelected struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the option the user selected from this request's 'options'.
 	OptionId PermissionOptionId `json:"optionId"`
 	Outcome  string             `json:"outcome"`
+}
+
+func (v *RequestPermissionOutcomeSelected) fields() any {
+	type Plain RequestPermissionOutcomeSelected
+	return (*Plain)(v)
+}
+
+var requestPermissionOutcomeSelectedMembers = []member{{name: "optionId"}, {name: "outcome"}}
+
+func (v *RequestPermissionOutcomeSelected) members() []member {
+	return requestPermissionOutcomeSelectedMembers
 }
 
 func (v *RequestPermissionOutcomeSelected) Validate() error {
@@ -9777,6 +11359,17 @@ type RequestPermissionOutcomeOther struct {
 	// extensions. Unknown values that do not begin with '_' are reserved for
 	// future ACP variants.
 	Outcome string `json:"outcome"`
+}
+
+func (v *RequestPermissionOutcomeOther) fields() any {
+	type Plain RequestPermissionOutcomeOther
+	return (*Plain)(v)
+}
+
+var requestPermissionOutcomeOtherMembers = []member{{name: "outcome"}}
+
+func (v *RequestPermissionOutcomeOther) members() []member {
+	return requestPermissionOutcomeOtherMembers
 }
 
 func (v *RequestPermissionOutcomeOther) Validate() error {
@@ -9821,74 +11414,48 @@ func (u *RequestPermissionOutcome) UnmarshalJSONFrom(dec *jsontext.Decoder) erro
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "RequestPermissionOutcome"}
 	var disc struct {
 		Value string `json:"outcome"`
 	}
 	_ = json.Unmarshal(b, &disc)
+	named := true
 	switch disc.Value {
 	case "cancelled":
-		var v RequestPermissionOutcomeCancelled
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("RequestPermissionOutcome: variant Cancelled: %w", err)
+		if t.fits("Cancelled", decodeVariant(b, &u.Cancelled, opts)) {
+			return nil
 		}
-		u.Cancelled = &v
-		return nil
 	case "selected":
-		var v RequestPermissionOutcomeSelected
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("RequestPermissionOutcome: variant Selected: %w", err)
+		if t.fits("Selected", decodeVariant(b, &u.Selected, opts)) {
+			return nil
 		}
-		u.Selected = &v
-		return nil
+	default:
+		named = false
 	}
 	if names, ok := objectMembers(b); ok {
-		if names.has("outcome") {
-			var v RequestPermissionOutcomeCancelled
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("RequestPermissionOutcome: variant Cancelled: %w", err)
-			}
-			u.Cancelled = &v
+		if names.has("outcome") && disc.Value == "" && t.fits("Cancelled", decodeVariant(b, &u.Cancelled, opts)) {
 			return nil
 		}
-		if names.has("outcome") && names.has("optionId") {
-			var v RequestPermissionOutcomeSelected
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("RequestPermissionOutcome: variant Selected: %w", err)
-			}
-			u.Selected = &v
+		if names.has("outcome") && names.has("optionId") && disc.Value == "" && t.fits("Selected", decodeVariant(b, &u.Selected, opts)) {
 			return nil
 		}
-		if names.has("outcome") {
-			var v RequestPermissionOutcomeOther
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("RequestPermissionOutcome: variant Other: %w", err)
-			}
-			u.Other = &v
+		if names.has("outcome") && !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
 			return nil
 		}
 	}
-	{
-		var v RequestPermissionOutcomeCancelled
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Cancelled = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v RequestPermissionOutcomeSelected
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Selected = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Cancelled", decodeVariant(b, &u.Cancelled, opts)) {
+		return nil
 	}
-	{
-		var v RequestPermissionOutcomeOther
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Other = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Selected", decodeVariant(b, &u.Selected, opts)) {
+		return nil
 	}
-	return errors.New("RequestPermissionOutcome: no matching variant")
+	if !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u RequestPermissionOutcome) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -9952,7 +11519,7 @@ type RequestPermissionRequest struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Optional human-readable explanation of why permission is needed.
 	// May contain Markdown.
 	//
@@ -9974,6 +11541,25 @@ type RequestPermissionRequest struct {
 	// This title is specific to the permission prompt and does not update any
 	// subject's displayed title.
 	Title string `json:"title"`
+}
+
+func (v *RequestPermissionRequest) fields() any {
+	type Plain RequestPermissionRequest
+	return &struct {
+		*Plain
+		Description lenient[*string] `json:"description"`
+	}{Plain: (*Plain)(v), Description: lenient[*string]{to: &v.Description}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *RequestPermissionRequest) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var requestPermissionRequestMembers = []member{{name: "options"}, {name: "sessionId"}, {name: "title"}}
+
+func (v *RequestPermissionRequest) members() []member {
+	return requestPermissionRequestMembers
 }
 
 func (v *RequestPermissionRequest) Validate() error {
@@ -10003,9 +11589,20 @@ type RequestPermissionResponse struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The user's decision on the permission request.
 	Outcome RequestPermissionOutcome `json:"outcome"`
+}
+
+func (v *RequestPermissionResponse) fields() any {
+	type Plain RequestPermissionResponse
+	return (*Plain)(v)
+}
+
+var requestPermissionResponseMembers = []member{{name: "outcome"}}
+
+func (v *RequestPermissionResponse) members() []member {
+	return requestPermissionResponseMembers
 }
 
 func (v *RequestPermissionResponse) Validate() error {
@@ -10023,7 +11620,7 @@ type RequestPermissionSubjectToolCall struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Details about the tool call requiring permission.
 	//
 	// Clients apply this to their stored tool call exactly like a 'tool_call_update'
@@ -10031,6 +11628,17 @@ type RequestPermissionSubjectToolCall struct {
 	// 'toolCallId' creates the tool call.
 	ToolCall ToolCallUpdate `json:"toolCall"`
 	Type     string         `json:"type"`
+}
+
+func (v *RequestPermissionSubjectToolCall) fields() any {
+	type Plain RequestPermissionSubjectToolCall
+	return (*Plain)(v)
+}
+
+var requestPermissionSubjectToolCallMembers = []member{{name: "toolCall"}, {name: "type"}}
+
+func (v *RequestPermissionSubjectToolCall) members() []member {
+	return requestPermissionSubjectToolCallMembers
 }
 
 func (v *RequestPermissionSubjectToolCall) Validate() error {
@@ -10047,7 +11655,7 @@ type RequestPermissionSubjectCommand struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The command that would be run if permission is granted.
 	Command string `json:"command"`
 	// The absolute working directory for the command.
@@ -10057,6 +11665,26 @@ type RequestPermissionSubjectCommand struct {
 	// The associated tool call, when known. Omitted and 'null' are equivalent.
 	ToolCallId *ToolCallId `json:"toolCallId,omitzero"`
 	Type       string      `json:"type"`
+}
+
+func (v *RequestPermissionSubjectCommand) fields() any {
+	type Plain RequestPermissionSubjectCommand
+	return &struct {
+		*Plain
+		TerminalId lenient[*TerminalId] `json:"terminalId"`
+		ToolCallId lenient[*ToolCallId] `json:"toolCallId"`
+	}{Plain: (*Plain)(v), TerminalId: lenient[*TerminalId]{to: &v.TerminalId}, ToolCallId: lenient[*ToolCallId]{to: &v.ToolCallId}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *RequestPermissionSubjectCommand) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var requestPermissionSubjectCommandMembers = []member{{name: "command"}, {name: "cwd"}, {name: "type"}}
+
+func (v *RequestPermissionSubjectCommand) members() []member {
+	return requestPermissionSubjectCommandMembers
 }
 
 func (v *RequestPermissionSubjectCommand) Validate() error {
@@ -10083,6 +11711,17 @@ type RequestPermissionSubjectOther struct {
 	// extensions. Unknown values that do not begin with '_' are reserved for
 	// future ACP variants.
 	Type string `json:"type"`
+}
+
+func (v *RequestPermissionSubjectOther) fields() any {
+	type Plain RequestPermissionSubjectOther
+	return (*Plain)(v)
+}
+
+var requestPermissionSubjectOtherMembers = []member{{name: "type"}}
+
+func (v *RequestPermissionSubjectOther) members() []member {
+	return requestPermissionSubjectOtherMembers
 }
 
 func (v *RequestPermissionSubjectOther) Validate() error {
@@ -10113,74 +11752,48 @@ func (u *RequestPermissionSubject) UnmarshalJSONFrom(dec *jsontext.Decoder) erro
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "RequestPermissionSubject"}
 	var disc struct {
 		Value string `json:"type"`
 	}
 	_ = json.Unmarshal(b, &disc)
+	named := true
 	switch disc.Value {
 	case "tool_call":
-		var v RequestPermissionSubjectToolCall
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("RequestPermissionSubject: variant ToolCall: %w", err)
+		if t.fits("ToolCall", decodeVariant(b, &u.ToolCall, opts)) {
+			return nil
 		}
-		u.ToolCall = &v
-		return nil
 	case "command":
-		var v RequestPermissionSubjectCommand
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("RequestPermissionSubject: variant Command: %w", err)
+		if t.fits("Command", decodeVariant(b, &u.Command, opts)) {
+			return nil
 		}
-		u.Command = &v
-		return nil
+	default:
+		named = false
 	}
 	if names, ok := objectMembers(b); ok {
-		if names.has("type") && names.has("toolCall") {
-			var v RequestPermissionSubjectToolCall
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("RequestPermissionSubject: variant ToolCall: %w", err)
-			}
-			u.ToolCall = &v
+		if names.has("type") && names.has("toolCall") && disc.Value == "" && t.fits("ToolCall", decodeVariant(b, &u.ToolCall, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("command") && names.has("cwd") {
-			var v RequestPermissionSubjectCommand
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("RequestPermissionSubject: variant Command: %w", err)
-			}
-			u.Command = &v
+		if names.has("type") && names.has("command") && names.has("cwd") && disc.Value == "" && t.fits("Command", decodeVariant(b, &u.Command, opts)) {
 			return nil
 		}
-		if names.has("type") {
-			var v RequestPermissionSubjectOther
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("RequestPermissionSubject: variant Other: %w", err)
-			}
-			u.Other = &v
+		if names.has("type") && !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
 			return nil
 		}
 	}
-	{
-		var v RequestPermissionSubjectToolCall
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.ToolCall = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v RequestPermissionSubjectCommand
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Command = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("ToolCall", decodeVariant(b, &u.ToolCall, opts)) {
+		return nil
 	}
-	{
-		var v RequestPermissionSubjectOther
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Other = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Command", decodeVariant(b, &u.Command, opts)) {
+		return nil
 	}
-	return errors.New("RequestPermissionSubject: no matching variant")
+	if !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u RequestPermissionSubject) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -10247,7 +11860,7 @@ type RequiresActionStateUpdate struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Work running independently of foreground work, as a complete snapshot.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting
@@ -10256,7 +11869,20 @@ type RequiresActionStateUpdate struct {
 	// update for the session.
 	//
 	// See protocol docs: [Background Work](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#background-work)
-	Background []BackgroundWork `json:"background,omitempty"`
+	Background []BackgroundWork `json:"background,omitzero"`
+}
+
+func (v *RequiresActionStateUpdate) fields() any {
+	type Plain RequiresActionStateUpdate
+	return &struct {
+		*Plain
+		Background lenient[[]BackgroundWork] `json:"background"`
+	}{Plain: (*Plain)(v), Background: lenient[[]BackgroundWork]{to: &v.Background}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *RequiresActionStateUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
 }
 
 func (v *RequiresActionStateUpdate) Validate() error {
@@ -10270,7 +11896,7 @@ type ResourceLink struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Optional annotations that help Clients decide how to display or route this content.
 	//
 	// Omitted and 'null' are equivalent and mean no annotations are provided.
@@ -10283,7 +11909,7 @@ type ResourceLink struct {
 	// Optional set of sized icons that the Client can display in a user interface.
 	//
 	// Omitted and 'null' are equivalent and mean no icons are provided.
-	Icons []Icon `json:"icons,omitempty"`
+	Icons []Icon `json:"icons,omitzero"`
 	// MIME type describing the encoded media payload.
 	//
 	// Omitted and 'null' are equivalent and mean the MIME type is not specified.
@@ -10302,6 +11928,30 @@ type ResourceLink struct {
 	Uri string `json:"uri"`
 }
 
+func (v *ResourceLink) fields() any {
+	type Plain ResourceLink
+	return &struct {
+		*Plain
+		Annotations lenient[*Annotations] `json:"annotations"`
+		Description lenient[*string]      `json:"description"`
+		Icons       lenientList[Icon]     `json:"icons"`
+		MimeType    lenient[*MediaType]   `json:"mimeType"`
+		Size        lenient[*int]         `json:"size"`
+		Title       lenient[*string]      `json:"title"`
+	}{Plain: (*Plain)(v), Annotations: lenient[*Annotations]{to: &v.Annotations}, Description: lenient[*string]{to: &v.Description}, Icons: lenientList[Icon]{to: &v.Icons}, MimeType: lenient[*MediaType]{to: &v.MimeType}, Size: lenient[*int]{to: &v.Size}, Title: lenient[*string]{to: &v.Title}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *ResourceLink) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var resourceLinkMembers = []member{{name: "name"}, {name: "uri"}}
+
+func (v *ResourceLink) members() []member {
+	return resourceLinkMembers
+}
+
 func (v *ResourceLink) Validate() error {
 	return nil
 }
@@ -10316,14 +11966,14 @@ type ResumeSessionRequest struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Additional workspace roots to activate for this session. Each path MUST be absolute.
 	//
 	// When omitted or empty, no additional roots are activated. When non-empty,
 	// this is the complete resulting additional-root list for the resumed
 	// session. It MAY differ from any previously used or reported list as long as
 	// the request 'cwd' matches the session's 'cwd'.
-	AdditionalDirectories []AbsolutePath `json:"additionalDirectories,omitempty"`
+	AdditionalDirectories []AbsolutePath `json:"additionalDirectories,omitzero"`
 	// Initial values for the resumed session's configuration options.
 	//
 	// Clients MUST NOT send 'configOptions' unless the Agent advertises 'session.options'.
@@ -10345,7 +11995,7 @@ type ResumeSessionRequest struct {
 	// It SHOULD NOT send 'config_option_update' notifications for these entries on
 	// the requesting connection. If the session is active on other connections,
 	// the Agent SHOULD send 'config_option_update' on those connections.
-	ConfigOptions []InitialSessionConfigOption `json:"configOptions,omitempty"`
+	ConfigOptions []InitialSessionConfigOption `json:"configOptions,omitzero"`
 	// The Client MUST send the absolute path to the session's working directory.
 	// The Agent MUST reject a relative path with '-32602' (Invalid params).
 	//
@@ -10356,7 +12006,7 @@ type ResumeSessionRequest struct {
 	//
 	// The complete set of Client-provided servers. Omitted and '[]' mean none. Agents SHOULD
 	// NOT restore servers from earlier requests.
-	McpServers []McpServer `json:"mcpServers,omitempty"`
+	McpServers []McpServer `json:"mcpServers,omitzero"`
 	// Inclusive cursor describing where conversation replay begins.
 	//
 	// Optional. Omitted and 'null' are equivalent, and the Agent MUST NOT replay
@@ -10379,6 +12029,17 @@ type ResumeSessionRequest struct {
 	// 'session.systemPrompt', and SHOULD send the same value they used when the
 	// session was created.
 	SystemPrompt *SystemPrompt `json:"systemPrompt,omitzero"`
+}
+
+func (v *ResumeSessionRequest) fields() any {
+	type Plain ResumeSessionRequest
+	return (*Plain)(v)
+}
+
+var resumeSessionRequestMembers = []member{{name: "cwd"}, {name: "sessionId"}}
+
+func (v *ResumeSessionRequest) members() []member {
+	return resumeSessionRequestMembers
 }
 
 func (v *ResumeSessionRequest) Validate() error {
@@ -10424,19 +12085,33 @@ type ResumeSessionResponse struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Current commands the Agent can execute in this session.
 	//
 	// Optional. Omitted or empty means no initial commands are advertised.
 	// Senders MUST use an array, not 'null'.
 	// Later 'available_commands_update' notifications replace this list.
-	AvailableCommands []AvailableCommand `json:"availableCommands,omitempty"`
+	AvailableCommands []AvailableCommand `json:"availableCommands,omitzero"`
 	// Current session configuration options.
 	//
 	// Optional. Omitted or empty means no config options are advertised.
 	// Senders MUST use an array, not 'null'.
 	// Later 'config_option_update' notifications replace this list.
-	ConfigOptions []SessionConfigOption `json:"configOptions,omitempty"`
+	ConfigOptions []SessionConfigOption `json:"configOptions,omitzero"`
+}
+
+func (v *ResumeSessionResponse) fields() any {
+	type Plain ResumeSessionResponse
+	return &struct {
+		*Plain
+		AvailableCommands lenientList[AvailableCommand]    `json:"availableCommands"`
+		ConfigOptions     lenientList[SessionConfigOption] `json:"configOptions"`
+	}{Plain: (*Plain)(v), AvailableCommands: lenientList[AvailableCommand]{to: &v.AvailableCommands}, ConfigOptions: lenientList[SessionConfigOption]{to: &v.ConfigOptions}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *ResumeSessionResponse) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
 }
 
 func (v *ResumeSessionResponse) Validate() error {
@@ -10458,7 +12133,7 @@ type RunningStateUpdate struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Work running independently of foreground work, as a complete snapshot.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting
@@ -10467,7 +12142,20 @@ type RunningStateUpdate struct {
 	// update for the session.
 	//
 	// See protocol docs: [Background Work](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#background-work)
-	Background []BackgroundWork `json:"background,omitempty"`
+	Background []BackgroundWork `json:"background,omitzero"`
+}
+
+func (v *RunningStateUpdate) fields() any {
+	type Plain RunningStateUpdate
+	return &struct {
+		*Plain
+		Background lenient[[]BackgroundWork] `json:"background"`
+	}{Plain: (*Plain)(v), Background: lenient[[]BackgroundWork]{to: &v.Background}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *RunningStateUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
 }
 
 func (v *RunningStateUpdate) Validate() error {
@@ -10481,9 +12169,20 @@ type SelectedPermissionOutcome struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the option the user selected from this request's 'options'.
 	OptionId PermissionOptionId `json:"optionId"`
+}
+
+func (v *SelectedPermissionOutcome) fields() any {
+	type Plain SelectedPermissionOutcome
+	return (*Plain)(v)
+}
+
+var selectedPermissionOutcomeMembers = []member{{name: "optionId"}}
+
+func (v *SelectedPermissionOutcome) members() []member {
+	return selectedPermissionOutcomeMembers
 }
 
 func (v *SelectedPermissionOutcome) Validate() error {
@@ -10505,7 +12204,7 @@ type SessionAdditionalDirectoriesCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *SessionAdditionalDirectoriesCapabilities) Validate() error {
@@ -10526,7 +12225,7 @@ type SessionArchiveCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *SessionArchiveCapabilities) Validate() error {
@@ -10558,7 +12257,7 @@ type SessionCancelCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *SessionCancelCapabilities) Validate() error {
@@ -10582,7 +12281,7 @@ type SessionCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Whether the Agent supports 'additionalDirectories' on supported session lifecycle requests.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent does not advertise support.
@@ -10657,6 +12356,28 @@ type SessionCapabilities struct {
 	Title *SessionTitleCapabilities `json:"title,omitzero"`
 }
 
+func (v *SessionCapabilities) fields() any {
+	type Plain SessionCapabilities
+	return &struct {
+		*Plain
+		AdditionalDirectories lenient[*SessionAdditionalDirectoriesCapabilities] `json:"additionalDirectories"`
+		Archive               lenient[*SessionArchiveCapabilities]               `json:"archive"`
+		Delete                lenient[*SessionDeleteCapabilities]                `json:"delete"`
+		Fork                  lenient[*SessionForkCapabilities]                  `json:"fork"`
+		Mcp                   lenient[*McpCapabilities]                          `json:"mcp"`
+		Options               lenient[*SessionOptionsCapabilities]               `json:"options"`
+		Prompt                lenient[*PromptCapabilities]                       `json:"prompt"`
+		Status                lenient[*SessionStatusCapabilities]                `json:"status"`
+		SystemPrompt          lenient[*SessionSystemPromptCapabilities]          `json:"systemPrompt"`
+		Title                 lenient[*SessionTitleCapabilities]                 `json:"title"`
+	}{Plain: (*Plain)(v), AdditionalDirectories: lenient[*SessionAdditionalDirectoriesCapabilities]{to: &v.AdditionalDirectories}, Archive: lenient[*SessionArchiveCapabilities]{to: &v.Archive}, Delete: lenient[*SessionDeleteCapabilities]{to: &v.Delete}, Fork: lenient[*SessionForkCapabilities]{to: &v.Fork}, Mcp: lenient[*McpCapabilities]{to: &v.Mcp}, Options: lenient[*SessionOptionsCapabilities]{to: &v.Options}, Prompt: lenient[*PromptCapabilities]{to: &v.Prompt}, Status: lenient[*SessionStatusCapabilities]{to: &v.Status}, SystemPrompt: lenient[*SessionSystemPromptCapabilities]{to: &v.SystemPrompt}, Title: lenient[*SessionTitleCapabilities]{to: &v.Title}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *SessionCapabilities) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
 func (v *SessionCapabilities) Validate() error {
 	return nil
 }
@@ -10665,6 +12386,17 @@ func (v *SessionCapabilities) Validate() error {
 type SessionConfigBoolean struct {
 	// The current value of the boolean option.
 	CurrentValue bool `json:"currentValue"`
+}
+
+func (v *SessionConfigBoolean) fields() any {
+	type Plain SessionConfigBoolean
+	return (*Plain)(v)
+}
+
+var sessionConfigBooleanMembers = []member{{name: "currentValue"}}
+
+func (v *SessionConfigBoolean) members() []member {
+	return sessionConfigBooleanMembers
 }
 
 func (v *SessionConfigBoolean) Validate() error {
@@ -10685,7 +12417,7 @@ type SessionConfigOptionSelect struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Optional semantic category for this option (UX only).
 	//
 	// Omitted and 'null' are equivalent and mean no category is provided.
@@ -10705,6 +12437,26 @@ type SessionConfigOptionSelect struct {
 	// unique within the option, including across groups.
 	Options SessionConfigSelectOptions `json:"options"`
 	Type    string                     `json:"type"`
+}
+
+func (v *SessionConfigOptionSelect) fields() any {
+	type Plain SessionConfigOptionSelect
+	return &struct {
+		*Plain
+		Category    lenient[*SessionConfigOptionCategory] `json:"category"`
+		Description lenient[*string]                      `json:"description"`
+	}{Plain: (*Plain)(v), Category: lenient[*SessionConfigOptionCategory]{to: &v.Category}, Description: lenient[*string]{to: &v.Description}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *SessionConfigOptionSelect) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var sessionConfigOptionSelectMembers = []member{{name: "configId"}, {name: "currentValue"}, {name: "name"}, {name: "options"}, {name: "type"}}
+
+func (v *SessionConfigOptionSelect) members() []member {
+	return sessionConfigOptionSelectMembers
 }
 
 func (v *SessionConfigOptionSelect) Validate() error {
@@ -10727,7 +12479,7 @@ type SessionConfigOptionBoolean struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Optional semantic category for this option (UX only).
 	//
 	// Omitted and 'null' are equivalent and mean no category is provided.
@@ -10744,6 +12496,26 @@ type SessionConfigOptionBoolean struct {
 	// Human-readable label the Client can display for the option, in plain text.
 	Name string `json:"name"`
 	Type string `json:"type"`
+}
+
+func (v *SessionConfigOptionBoolean) fields() any {
+	type Plain SessionConfigOptionBoolean
+	return &struct {
+		*Plain
+		Category    lenient[*SessionConfigOptionCategory] `json:"category"`
+		Description lenient[*string]                      `json:"description"`
+	}{Plain: (*Plain)(v), Category: lenient[*SessionConfigOptionCategory]{to: &v.Category}, Description: lenient[*string]{to: &v.Description}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *SessionConfigOptionBoolean) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var sessionConfigOptionBooleanMembers = []member{{name: "configId"}, {name: "currentValue"}, {name: "name"}, {name: "type"}}
+
+func (v *SessionConfigOptionBoolean) members() []member {
+	return sessionConfigOptionBooleanMembers
 }
 
 func (v *SessionConfigOptionBoolean) Validate() error {
@@ -10768,7 +12540,7 @@ type SessionConfigOptionOther struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Optional semantic category for this option (UX only).
 	//
 	// Omitted and 'null' are equivalent and mean no category is provided.
@@ -10788,6 +12560,26 @@ type SessionConfigOptionOther struct {
 	// extensions. Unknown values that do not begin with '_' are reserved for
 	// future ACP variants.
 	Type string `json:"type"`
+}
+
+func (v *SessionConfigOptionOther) fields() any {
+	type Plain SessionConfigOptionOther
+	return &struct {
+		*Plain
+		Category    lenient[*SessionConfigOptionCategory] `json:"category"`
+		Description lenient[*string]                      `json:"description"`
+	}{Plain: (*Plain)(v), Category: lenient[*SessionConfigOptionCategory]{to: &v.Category}, Description: lenient[*string]{to: &v.Description}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *SessionConfigOptionOther) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var sessionConfigOptionOtherMembers = []member{{name: "configId"}, {name: "name"}, {name: "type"}}
+
+func (v *SessionConfigOptionOther) members() []member {
+	return sessionConfigOptionOtherMembers
 }
 
 func (v *SessionConfigOptionOther) Validate() error {
@@ -10820,74 +12612,48 @@ func (u *SessionConfigOption) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "SessionConfigOption"}
 	var disc struct {
 		Value string `json:"type"`
 	}
 	_ = json.Unmarshal(b, &disc)
+	named := true
 	switch disc.Value {
 	case "select":
-		var v SessionConfigOptionSelect
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("SessionConfigOption: variant Select: %w", err)
+		if t.fits("Select", decodeVariant(b, &u.Select, opts)) {
+			return nil
 		}
-		u.Select = &v
-		return nil
 	case "boolean":
-		var v SessionConfigOptionBoolean
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("SessionConfigOption: variant Boolean: %w", err)
+		if t.fits("Boolean", decodeVariant(b, &u.Boolean, opts)) {
+			return nil
 		}
-		u.Boolean = &v
-		return nil
+	default:
+		named = false
 	}
 	if names, ok := objectMembers(b); ok {
-		if names.has("type") && names.has("currentValue") && names.has("options") {
-			var v SessionConfigOptionSelect
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("SessionConfigOption: variant Select: %w", err)
-			}
-			u.Select = &v
+		if names.has("type") && names.has("currentValue") && names.has("options") && disc.Value == "" && t.fits("Select", decodeVariant(b, &u.Select, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("currentValue") {
-			var v SessionConfigOptionBoolean
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("SessionConfigOption: variant Boolean: %w", err)
-			}
-			u.Boolean = &v
+		if names.has("type") && names.has("currentValue") && disc.Value == "" && t.fits("Boolean", decodeVariant(b, &u.Boolean, opts)) {
 			return nil
 		}
-		if names.has("type") {
-			var v SessionConfigOptionOther
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("SessionConfigOption: variant Other: %w", err)
-			}
-			u.Other = &v
+		if names.has("type") && !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
 			return nil
 		}
 	}
-	{
-		var v SessionConfigOptionSelect
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Select = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v SessionConfigOptionBoolean
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Boolean = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Select", decodeVariant(b, &u.Select, opts)) {
+		return nil
 	}
-	{
-		var v SessionConfigOptionOther
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Other = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Boolean", decodeVariant(b, &u.Boolean, opts)) {
+		return nil
 	}
-	return errors.New("SessionConfigOption: no matching variant")
+	if !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u SessionConfigOption) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -10968,6 +12734,17 @@ type SessionConfigSelect struct {
 	Options SessionConfigSelectOptions `json:"options"`
 }
 
+func (v *SessionConfigSelect) fields() any {
+	type Plain SessionConfigSelect
+	return (*Plain)(v)
+}
+
+var sessionConfigSelectMembers = []member{{name: "currentValue"}, {name: "options"}}
+
+func (v *SessionConfigSelect) members() []member {
+	return sessionConfigSelectMembers
+}
+
 func (v *SessionConfigSelect) Validate() error {
 	if v.CurrentValue == "" {
 		return errors.New("currentValue is required")
@@ -10985,13 +12762,32 @@ type SessionConfigSelectGroup struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Identifier for this group. MUST be unique within the option.
 	GroupId SessionConfigGroupId `json:"groupId"`
 	// Human-readable label the Client can display as a plain-text group header.
 	Name string `json:"name"`
 	// The set of option values in this group. MUST contain at least one value.
 	Options []SessionConfigSelectOption `json:"options"`
+}
+
+func (v *SessionConfigSelectGroup) fields() any {
+	type Plain SessionConfigSelectGroup
+	return &struct {
+		*Plain
+		Options lenientList[SessionConfigSelectOption] `json:"options"`
+	}{Plain: (*Plain)(v), Options: lenientList[SessionConfigSelectOption]{to: &v.Options}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *SessionConfigSelectGroup) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var sessionConfigSelectGroupMembers = []member{{name: "groupId"}, {name: "name"}, {name: "options", null: true}}
+
+func (v *SessionConfigSelectGroup) members() []member {
+	return sessionConfigSelectGroupMembers
 }
 
 func (v *SessionConfigSelectGroup) Validate() error {
@@ -11011,7 +12807,7 @@ type SessionConfigSelectOption struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Optional description for this option value.
 	// May contain Markdown.
 	//
@@ -11021,6 +12817,25 @@ type SessionConfigSelectOption struct {
 	Name string `json:"name"`
 	// Unique identifier for this option value.
 	Value SessionConfigValueId `json:"value"`
+}
+
+func (v *SessionConfigSelectOption) fields() any {
+	type Plain SessionConfigSelectOption
+	return &struct {
+		*Plain
+		Description lenient[*string] `json:"description"`
+	}{Plain: (*Plain)(v), Description: lenient[*string]{to: &v.Description}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *SessionConfigSelectOption) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var sessionConfigSelectOptionMembers = []member{{name: "name"}, {name: "value"}}
+
+func (v *SessionConfigSelectOption) members() []member {
+	return sessionConfigSelectOptionMembers
 }
 
 func (v *SessionConfigSelectOption) Validate() error {
@@ -11050,39 +12865,25 @@ func (u *SessionConfigSelectOptions) UnmarshalJSONFrom(dec *jsontext.Decoder) er
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "SessionConfigSelectOptions"}
 	if items, ok := arrayItemMembers(b); ok {
-		if items.allHave("name", "value") {
-			var v SessionConfigSelectOptionsUngrouped
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("SessionConfigSelectOptions: variant Ungrouped: %w", err)
-			}
-			u.Ungrouped = &v
+		if items.allHave("name", "value") && t.fits("Ungrouped", decodeVariant(b, &u.Ungrouped, opts)) {
 			return nil
 		}
-		if items.allHave("groupId", "name", "options") {
-			var v SessionConfigSelectOptionsGrouped
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("SessionConfigSelectOptions: variant Grouped: %w", err)
-			}
-			u.Grouped = &v
+		if items.allHave("groupId", "name", "options") && t.fits("Grouped", decodeVariant(b, &u.Grouped, opts)) {
 			return nil
 		}
 	}
-	{
-		var v SessionConfigSelectOptionsUngrouped
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Ungrouped = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v SessionConfigSelectOptionsGrouped
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Grouped = &v
-			return nil
-		}
+	if t.fits("Ungrouped", decodeVariant(b, &u.Ungrouped, opts)) {
+		return nil
 	}
-	return errors.New("SessionConfigSelectOptions: no matching variant")
+	if t.fits("Grouped", decodeVariant(b, &u.Grouped, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u SessionConfigSelectOptions) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -11121,7 +12922,7 @@ type SessionDeleteCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *SessionDeleteCapabilities) Validate() error {
@@ -11141,7 +12942,7 @@ type SessionForkCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *SessionForkCapabilities) Validate() error {
@@ -11163,13 +12964,13 @@ type SessionInfo struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Additional workspace roots reported for this session. Each path MUST be absolute.
 	//
 	// When present, this is the complete ordered additional-root list reported
 	// by the Agent. Omitted and empty values are equivalent: the response
 	// reports no additional roots.
-	AdditionalDirectories []AbsolutePath `json:"additionalDirectories,omitempty"`
+	AdditionalDirectories []AbsolutePath `json:"additionalDirectories,omitzero"`
 	// **UNSTABLE**
 	//
 	// This capability is not part of the spec yet, and may be removed or changed at any point.
@@ -11191,6 +12992,27 @@ type SessionInfo struct {
 	//
 	// Omitted and 'null' are equivalent and mean the last activity time is not reported.
 	UpdatedAt *string `json:"updatedAt,omitzero"`
+}
+
+func (v *SessionInfo) fields() any {
+	type Plain SessionInfo
+	return &struct {
+		*Plain
+		Archived  lenient[*bool]   `json:"archived"`
+		Title     lenient[*string] `json:"title"`
+		UpdatedAt lenient[*string] `json:"updatedAt"`
+	}{Plain: (*Plain)(v), Archived: lenient[*bool]{to: &v.Archived}, Title: lenient[*string]{to: &v.Title}, UpdatedAt: lenient[*string]{to: &v.UpdatedAt}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *SessionInfo) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var sessionInfoMembers = []member{{name: "cwd"}, {name: "sessionId"}}
+
+func (v *SessionInfo) members() []member {
+	return sessionInfoMembers
 }
 
 func (v *SessionInfo) Validate() error {
@@ -11225,6 +13047,20 @@ type SessionInfoUpdate struct {
 	Title Patch[string] `json:"title,omitzero"`
 	// RFC 3339 timestamp of last activity. Set to null to clear.
 	UpdatedAt Patch[string] `json:"updatedAt,omitzero"`
+}
+
+func (v *SessionInfoUpdate) fields() any {
+	type Plain SessionInfoUpdate
+	return &struct {
+		*Plain
+		Title     lenient[Patch[string]] `json:"title"`
+		UpdatedAt lenient[Patch[string]] `json:"updatedAt"`
+	}{Plain: (*Plain)(v), Title: lenient[Patch[string]]{to: &v.Title}, UpdatedAt: lenient[Patch[string]]{to: &v.UpdatedAt}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *SessionInfoUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
 }
 
 func (v *SessionInfoUpdate) Validate() error {
@@ -11272,6 +13108,29 @@ type SessionMessage struct {
 	SenderSessionId Patch[SessionId] `json:"senderSessionId,omitzero"`
 }
 
+func (v *SessionMessage) fields() any {
+	type Plain SessionMessage
+	return &struct {
+		*Plain
+		Content            lenientPatchList[ContentBlock] `json:"content"`
+		RecipientMessageId lenient[Patch[MessageId]]      `json:"recipientMessageId"`
+		RecipientSessionId lenient[Patch[SessionId]]      `json:"recipientSessionId"`
+		SenderMessageId    lenient[Patch[MessageId]]      `json:"senderMessageId"`
+		SenderSessionId    lenient[Patch[SessionId]]      `json:"senderSessionId"`
+	}{Plain: (*Plain)(v), Content: lenientPatchList[ContentBlock]{to: &v.Content}, RecipientMessageId: lenient[Patch[MessageId]]{to: &v.RecipientMessageId}, RecipientSessionId: lenient[Patch[SessionId]]{to: &v.RecipientSessionId}, SenderMessageId: lenient[Patch[MessageId]]{to: &v.SenderMessageId}, SenderSessionId: lenient[Patch[SessionId]]{to: &v.SenderSessionId}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *SessionMessage) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var sessionMessageMembers = []member{{name: "messageId"}}
+
+func (v *SessionMessage) members() []member {
+	return sessionMessageMembers
+}
+
 func (v *SessionMessage) Validate() error {
 	if v.MessageId == "" {
 		return errors.New("messageId is required")
@@ -11290,11 +13149,22 @@ type SessionMessageChunk struct {
 	// This metadata is scoped to the chunk and does not patch stored metadata.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// A single content block appended to the message.
 	Content ContentBlock `json:"content"`
 	// Identifier of this message within the enclosing session's transcript.
 	MessageId MessageId `json:"messageId"`
+}
+
+func (v *SessionMessageChunk) fields() any {
+	type Plain SessionMessageChunk
+	return (*Plain)(v)
+}
+
+var sessionMessageChunkMembers = []member{{name: "content"}, {name: "messageId"}}
+
+func (v *SessionMessageChunk) members() []member {
+	return sessionMessageChunkMembers
 }
 
 func (v *SessionMessageChunk) Validate() error {
@@ -11317,9 +13187,20 @@ type SessionNotFoundErrorData struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The session ID from the request.
 	SessionId SessionId `json:"sessionId"`
+}
+
+func (v *SessionNotFoundErrorData) fields() any {
+	type Plain SessionNotFoundErrorData
+	return (*Plain)(v)
+}
+
+var sessionNotFoundErrorDataMembers = []member{{name: "sessionId"}}
+
+func (v *SessionNotFoundErrorData) members() []member {
+	return sessionNotFoundErrorDataMembers
 }
 
 func (v *SessionNotFoundErrorData) Validate() error {
@@ -11341,7 +13222,7 @@ type SessionOptionsCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *SessionOptionsCapabilities) Validate() error {
@@ -11365,12 +13246,12 @@ type SessionOptionsRequest struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Additional workspace roots the session would use alongside 'cwd'.
 	//
 	// If a Client includes 'additionalDirectories', it MUST send an array of absolute
 	// paths. Omit the field or send '[]' to use 'cwd' as the only workspace root.
-	AdditionalDirectories []AbsolutePath `json:"additionalDirectories,omitempty"`
+	AdditionalDirectories []AbsolutePath `json:"additionalDirectories,omitzero"`
 	// The working directory the session would use. Must be an absolute path.
 	Cwd AbsolutePath `json:"cwd"`
 	// The ID of an existing session.
@@ -11384,6 +13265,17 @@ type SessionOptionsRequest struct {
 	// active on this connection. If the session does not exist, the Agent MUST
 	// respond with '-32002' (Resource not found).
 	SessionId *SessionId `json:"sessionId,omitzero"`
+}
+
+func (v *SessionOptionsRequest) fields() any {
+	type Plain SessionOptionsRequest
+	return (*Plain)(v)
+}
+
+var sessionOptionsRequestMembers = []member{{name: "cwd"}}
+
+func (v *SessionOptionsRequest) members() []member {
+	return sessionOptionsRequestMembers
 }
 
 func (v *SessionOptionsRequest) Validate() error {
@@ -11405,7 +13297,7 @@ type SessionOptionsResponse struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Commands the Agent knows the session would have.
 	//
 	// Optional. Omitted or empty means no commands are advertised.
@@ -11414,13 +13306,27 @@ type SessionOptionsResponse struct {
 	// The list is advisory. Agents MAY return a partial list. Clients MUST use the
 	// commands from the 'session/new' or 'session/resume' response and later
 	// 'available_commands_update' notifications for the session itself.
-	AvailableCommands []AvailableCommand `json:"availableCommands,omitempty"`
+	AvailableCommands []AvailableCommand `json:"availableCommands,omitzero"`
 	// The config options the session would start with. They follow the same rules as
 	// 'configOptions' in the 'session/new' response.
 	//
 	// Optional. Omitted or empty means no config options are advertised.
 	// Senders MUST use an array, not 'null'.
-	ConfigOptions []SessionConfigOption `json:"configOptions,omitempty"`
+	ConfigOptions []SessionConfigOption `json:"configOptions,omitzero"`
+}
+
+func (v *SessionOptionsResponse) fields() any {
+	type Plain SessionOptionsResponse
+	return &struct {
+		*Plain
+		AvailableCommands lenientList[AvailableCommand]    `json:"availableCommands"`
+		ConfigOptions     lenientList[SessionConfigOption] `json:"configOptions"`
+	}{Plain: (*Plain)(v), AvailableCommands: lenientList[AvailableCommand]{to: &v.AvailableCommands}, ConfigOptions: lenientList[SessionConfigOption]{to: &v.ConfigOptions}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *SessionOptionsResponse) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
 }
 
 func (v *SessionOptionsResponse) Validate() error {
@@ -11447,9 +13353,20 @@ type SessionReference struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The referenced session.
 	SessionId SessionId `json:"sessionId"`
+}
+
+func (v *SessionReference) fields() any {
+	type Plain SessionReference
+	return (*Plain)(v)
+}
+
+var sessionReferenceMembers = []member{{name: "sessionId"}}
+
+func (v *SessionReference) members() []member {
+	return sessionReferenceMembers
 }
 
 func (v *SessionReference) Validate() error {
@@ -11477,7 +13394,7 @@ type SessionRewindCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *SessionRewindCapabilities) Validate() error {
@@ -11507,12 +13424,23 @@ type SessionRewound struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the cursor at the rewind point.
 	//
 	// If the Agent initiated the rewind, the cursor does not need to
 	// advertise 'capabilities.rewind'.
 	CursorId CursorId `json:"cursorId"`
+}
+
+func (v *SessionRewound) fields() any {
+	type Plain SessionRewound
+	return (*Plain)(v)
+}
+
+var sessionRewoundMembers = []member{{name: "cursorId"}}
+
+func (v *SessionRewound) members() []member {
+	return sessionRewoundMembers
 }
 
 func (v *SessionRewound) Validate() error {
@@ -11535,7 +13463,7 @@ type SessionStatusCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *SessionStatusCapabilities) Validate() error {
@@ -11552,11 +13480,24 @@ type SessionSystemPromptCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Delivery modes the Agent supports in addition to 'append'.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent supports only 'append'.
 	Mode *SessionSystemPromptModeCapabilities `json:"mode,omitzero"`
+}
+
+func (v *SessionSystemPromptCapabilities) fields() any {
+	type Plain SessionSystemPromptCapabilities
+	return &struct {
+		*Plain
+		Mode lenient[*SessionSystemPromptModeCapabilities] `json:"mode"`
+	}{Plain: (*Plain)(v), Mode: lenient[*SessionSystemPromptModeCapabilities]{to: &v.Mode}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *SessionSystemPromptCapabilities) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
 }
 
 func (v *SessionSystemPromptCapabilities) Validate() error {
@@ -11573,13 +13514,26 @@ type SessionSystemPromptModeCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Whether the Agent supports 'override' mode.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent does not advertise support.
 	// Supplying '{}' means the Agent supports replacing its built-in default
 	// instructions with the Client-provided system prompt.
 	Override *SessionSystemPromptOverrideCapabilities `json:"override,omitzero"`
+}
+
+func (v *SessionSystemPromptModeCapabilities) fields() any {
+	type Plain SessionSystemPromptModeCapabilities
+	return &struct {
+		*Plain
+		Override lenient[*SessionSystemPromptOverrideCapabilities] `json:"override"`
+	}{Plain: (*Plain)(v), Override: lenient[*SessionSystemPromptOverrideCapabilities]{to: &v.Override}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *SessionSystemPromptModeCapabilities) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
 }
 
 func (v *SessionSystemPromptModeCapabilities) Validate() error {
@@ -11596,7 +13550,7 @@ type SessionSystemPromptOverrideCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *SessionSystemPromptOverrideCapabilities) Validate() error {
@@ -11614,7 +13568,7 @@ type SessionTitleCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *SessionTitleCapabilities) Validate() error {
@@ -11634,7 +13588,7 @@ type SessionUpdateUserMessageChunk struct {
 	// This metadata is scoped to the chunk and does not patch stored metadata.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// A single item of content
 	Content ContentBlock `json:"content"`
 	// A unique identifier for the message this chunk belongs to.
@@ -11643,6 +13597,17 @@ type SessionUpdateUserMessageChunk struct {
 	// Chunks for different messages can interleave.
 	MessageId     MessageId `json:"messageId"`
 	SessionUpdate string    `json:"sessionUpdate"`
+}
+
+func (v *SessionUpdateUserMessageChunk) fields() any {
+	type Plain SessionUpdateUserMessageChunk
+	return (*Plain)(v)
+}
+
+var sessionUpdateUserMessageChunkMembers = []member{{name: "content"}, {name: "messageId"}, {name: "sessionUpdate"}}
+
+func (v *SessionUpdateUserMessageChunk) members() []member {
+	return sessionUpdateUserMessageChunkMembers
 }
 
 func (v *SessionUpdateUserMessageChunk) Validate() error {
@@ -11671,10 +13636,29 @@ type SessionUpdateUserMessage struct {
 	// See protocol docs: [Metadata Patches](https://agentclientprotocol.com/protocol/v2/draft/extensibility#metadata-patches)
 	Meta Patch[map[string]any] `json:"_meta,omitzero"`
 	// Complete replacement content for this message.
-	Content []ContentBlock `json:"content,omitempty"`
+	Content []ContentBlock `json:"content,omitzero"`
 	// A unique identifier for the message.
 	MessageId     MessageId `json:"messageId"`
 	SessionUpdate string    `json:"sessionUpdate"`
+}
+
+func (v *SessionUpdateUserMessage) fields() any {
+	type Plain SessionUpdateUserMessage
+	return &struct {
+		*Plain
+		Content lenientList[ContentBlock] `json:"content"`
+	}{Plain: (*Plain)(v), Content: lenientList[ContentBlock]{to: &v.Content}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *SessionUpdateUserMessage) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var sessionUpdateUserMessageMembers = []member{{name: "messageId"}, {name: "sessionUpdate"}}
+
+func (v *SessionUpdateUserMessage) members() []member {
+	return sessionUpdateUserMessageMembers
 }
 
 func (v *SessionUpdateUserMessage) Validate() error {
@@ -11692,7 +13676,7 @@ type SessionUpdateAgentMessageChunk struct {
 	// This metadata is scoped to the chunk and does not patch stored metadata.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// A single item of content
 	Content ContentBlock `json:"content"`
 	// A unique identifier for the message this chunk belongs to.
@@ -11701,6 +13685,17 @@ type SessionUpdateAgentMessageChunk struct {
 	// Chunks for different messages can interleave.
 	MessageId     MessageId `json:"messageId"`
 	SessionUpdate string    `json:"sessionUpdate"`
+}
+
+func (v *SessionUpdateAgentMessageChunk) fields() any {
+	type Plain SessionUpdateAgentMessageChunk
+	return (*Plain)(v)
+}
+
+var sessionUpdateAgentMessageChunkMembers = []member{{name: "content"}, {name: "messageId"}, {name: "sessionUpdate"}}
+
+func (v *SessionUpdateAgentMessageChunk) members() []member {
+	return sessionUpdateAgentMessageChunkMembers
 }
 
 func (v *SessionUpdateAgentMessageChunk) Validate() error {
@@ -11729,10 +13724,29 @@ type SessionUpdateAgentMessage struct {
 	// See protocol docs: [Metadata Patches](https://agentclientprotocol.com/protocol/v2/draft/extensibility#metadata-patches)
 	Meta Patch[map[string]any] `json:"_meta,omitzero"`
 	// Complete replacement content for this message.
-	Content []ContentBlock `json:"content,omitempty"`
+	Content []ContentBlock `json:"content,omitzero"`
 	// A unique identifier for the message.
 	MessageId     MessageId `json:"messageId"`
 	SessionUpdate string    `json:"sessionUpdate"`
+}
+
+func (v *SessionUpdateAgentMessage) fields() any {
+	type Plain SessionUpdateAgentMessage
+	return &struct {
+		*Plain
+		Content lenientList[ContentBlock] `json:"content"`
+	}{Plain: (*Plain)(v), Content: lenientList[ContentBlock]{to: &v.Content}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *SessionUpdateAgentMessage) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var sessionUpdateAgentMessageMembers = []member{{name: "messageId"}, {name: "sessionUpdate"}}
+
+func (v *SessionUpdateAgentMessage) members() []member {
+	return sessionUpdateAgentMessageMembers
 }
 
 func (v *SessionUpdateAgentMessage) Validate() error {
@@ -11750,7 +13764,7 @@ type SessionUpdateAgentThoughtChunk struct {
 	// This metadata is scoped to the chunk and does not patch stored metadata.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// A single item of content
 	Content ContentBlock `json:"content"`
 	// A unique identifier for the message this chunk belongs to.
@@ -11759,6 +13773,17 @@ type SessionUpdateAgentThoughtChunk struct {
 	// Chunks for different messages can interleave.
 	MessageId     MessageId `json:"messageId"`
 	SessionUpdate string    `json:"sessionUpdate"`
+}
+
+func (v *SessionUpdateAgentThoughtChunk) fields() any {
+	type Plain SessionUpdateAgentThoughtChunk
+	return (*Plain)(v)
+}
+
+var sessionUpdateAgentThoughtChunkMembers = []member{{name: "content"}, {name: "messageId"}, {name: "sessionUpdate"}}
+
+func (v *SessionUpdateAgentThoughtChunk) members() []member {
+	return sessionUpdateAgentThoughtChunkMembers
 }
 
 func (v *SessionUpdateAgentThoughtChunk) Validate() error {
@@ -11787,10 +13812,29 @@ type SessionUpdateAgentThought struct {
 	// See protocol docs: [Metadata Patches](https://agentclientprotocol.com/protocol/v2/draft/extensibility#metadata-patches)
 	Meta Patch[map[string]any] `json:"_meta,omitzero"`
 	// Complete replacement content for this thought message.
-	Content []ContentBlock `json:"content,omitempty"`
+	Content []ContentBlock `json:"content,omitzero"`
 	// A unique identifier for the thought message.
 	MessageId     MessageId `json:"messageId"`
 	SessionUpdate string    `json:"sessionUpdate"`
+}
+
+func (v *SessionUpdateAgentThought) fields() any {
+	type Plain SessionUpdateAgentThought
+	return &struct {
+		*Plain
+		Content lenientList[ContentBlock] `json:"content"`
+	}{Plain: (*Plain)(v), Content: lenientList[ContentBlock]{to: &v.Content}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *SessionUpdateAgentThought) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var sessionUpdateAgentThoughtMembers = []member{{name: "messageId"}, {name: "sessionUpdate"}}
+
+func (v *SessionUpdateAgentThought) members() []member {
+	return sessionUpdateAgentThoughtMembers
 }
 
 func (v *SessionUpdateAgentThought) Validate() error {
@@ -11807,7 +13851,7 @@ type SessionStateUpdate struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Work running independently of foreground work, as a complete snapshot.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting
@@ -11816,7 +13860,7 @@ type SessionStateUpdate struct {
 	// update for the session.
 	//
 	// See protocol docs: [Background Work](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#background-work)
-	Background    []BackgroundWork `json:"background,omitempty"`
+	Background    []BackgroundWork `json:"background,omitzero"`
 	SessionUpdate string           `json:"sessionUpdate"`
 	State         string           `json:"state,omitzero"`
 	// Why foreground work stopped. The value selects one of this type's variants, which may add fields of their own.
@@ -11825,6 +13869,26 @@ type SessionStateUpdate struct {
 	//
 	// See protocol docs: [Stop Reasons](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#stop-reasons)
 	StopReason *string `json:"stopReason,omitzero"`
+}
+
+func (v *SessionStateUpdate) fields() any {
+	type Plain SessionStateUpdate
+	return &struct {
+		*Plain
+		Background lenient[[]BackgroundWork] `json:"background"`
+		StopReason lenient[*string]          `json:"stopReason"`
+	}{Plain: (*Plain)(v), Background: lenient[[]BackgroundWork]{to: &v.Background}, StopReason: lenient[*string]{to: &v.StopReason}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *SessionStateUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var sessionStateUpdateMembers = []member{{name: "sessionUpdate"}}
+
+func (v *SessionStateUpdate) members() []member {
+	return sessionStateUpdateMembers
 }
 
 func (v *SessionStateUpdate) Validate() error {
@@ -11839,12 +13903,23 @@ type SessionUpdateToolCallContentChunk struct {
 	// This metadata is scoped to the chunk and does not patch stored metadata.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// A single item of content produced by the tool call.
 	Content       ToolCallContent `json:"content"`
 	SessionUpdate string          `json:"sessionUpdate"`
 	// The ID of the tool call this content belongs to.
 	ToolCallId ToolCallId `json:"toolCallId"`
+}
+
+func (v *SessionUpdateToolCallContentChunk) fields() any {
+	type Plain SessionUpdateToolCallContentChunk
+	return (*Plain)(v)
+}
+
+var sessionUpdateToolCallContentChunkMembers = []member{{name: "content"}, {name: "sessionUpdate"}, {name: "toolCallId"}}
+
+func (v *SessionUpdateToolCallContentChunk) members() []member {
+	return sessionUpdateToolCallContentChunkMembers
 }
 
 func (v *SessionUpdateToolCallContentChunk) Validate() error {
@@ -11874,7 +13949,7 @@ type SessionToolCallUpdate struct {
 	// the whole previous value. A new tool call starts with none.
 	Capabilities Patch[ToolCallCapabilities] `json:"capabilities,omitzero"`
 	// Content produced by the tool call.
-	Content []ToolCallContent `json:"content,omitempty"`
+	Content []ToolCallContent `json:"content,omitzero"`
 	// The category of tool being invoked.
 	// Helps Clients choose appropriate icons and UI treatment.
 	//
@@ -11883,7 +13958,7 @@ type SessionToolCallUpdate struct {
 	Kind Patch[ToolKind] `json:"kind,omitzero"`
 	// File locations affected by this tool call.
 	// Enables "follow-along" features in Clients.
-	Locations []ToolCallLocation `json:"locations,omitempty"`
+	Locations []ToolCallLocation `json:"locations,omitzero"`
 	// Programmatic name of the tool being invoked.
 	//
 	// This field is optional and has patch semantics. Omission means no
@@ -11909,6 +13984,31 @@ type SessionToolCallUpdate struct {
 	Title Patch[string] `json:"title,omitzero"`
 	// Unique identifier for this tool call within the session.
 	ToolCallId ToolCallId `json:"toolCallId"`
+}
+
+func (v *SessionToolCallUpdate) fields() any {
+	type Plain SessionToolCallUpdate
+	return &struct {
+		*Plain
+		Capabilities lenient[Patch[ToolCallCapabilities]] `json:"capabilities"`
+		Content      lenientList[ToolCallContent]         `json:"content"`
+		Kind         lenient[Patch[ToolKind]]             `json:"kind"`
+		Locations    lenientList[ToolCallLocation]        `json:"locations"`
+		Name         lenient[Patch[string]]               `json:"name"`
+		Status       lenient[Patch[ToolCallStatus]]       `json:"status"`
+		Title        lenient[Patch[string]]               `json:"title"`
+	}{Plain: (*Plain)(v), Capabilities: lenient[Patch[ToolCallCapabilities]]{to: &v.Capabilities}, Content: lenientList[ToolCallContent]{to: &v.Content}, Kind: lenient[Patch[ToolKind]]{to: &v.Kind}, Locations: lenientList[ToolCallLocation]{to: &v.Locations}, Name: lenient[Patch[string]]{to: &v.Name}, Status: lenient[Patch[ToolCallStatus]]{to: &v.Status}, Title: lenient[Patch[string]]{to: &v.Title}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *SessionToolCallUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var sessionToolCallUpdateMembers = []member{{name: "sessionUpdate"}, {name: "toolCallId"}}
+
+func (v *SessionToolCallUpdate) members() []member {
+	return sessionToolCallUpdateMembers
 }
 
 func (v *SessionToolCallUpdate) Validate() error {
@@ -11952,6 +14052,30 @@ type SessionTerminalUpdate struct {
 	TerminalId TerminalId `json:"terminalId"`
 }
 
+func (v *SessionTerminalUpdate) fields() any {
+	type Plain SessionTerminalUpdate
+	return &struct {
+		*Plain
+		Capabilities lenient[Patch[TerminalCapabilities]] `json:"capabilities"`
+		Command      lenient[*string]                     `json:"command"`
+		Cwd          lenient[*AbsolutePath]               `json:"cwd"`
+		ExitStatus   lenient[*TerminalExitStatus]         `json:"exitStatus"`
+		Output       lenient[*TerminalOutput]             `json:"output"`
+		Size         lenient[*TerminalSize]               `json:"size"`
+	}{Plain: (*Plain)(v), Capabilities: lenient[Patch[TerminalCapabilities]]{to: &v.Capabilities}, Command: lenient[*string]{to: &v.Command}, Cwd: lenient[*AbsolutePath]{to: &v.Cwd}, ExitStatus: lenient[*TerminalExitStatus]{to: &v.ExitStatus}, Output: lenient[*TerminalOutput]{to: &v.Output}, Size: lenient[*TerminalSize]{to: &v.Size}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *SessionTerminalUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var sessionTerminalUpdateMembers = []member{{name: "sessionUpdate"}, {name: "terminalId"}}
+
+func (v *SessionTerminalUpdate) members() []member {
+	return sessionTerminalUpdateMembers
+}
+
 func (v *SessionTerminalUpdate) Validate() error {
 	if v.TerminalId == "" {
 		return errors.New("terminalId is required")
@@ -11967,12 +14091,23 @@ type SessionUpdateTerminalOutputChunk struct {
 	// This metadata is scoped to the chunk and does not patch stored metadata.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Independently base64-encoded terminal output bytes.
 	Data          string `json:"data"`
 	SessionUpdate string `json:"sessionUpdate"`
 	// The terminal receiving these bytes.
 	TerminalId TerminalId `json:"terminalId"`
+}
+
+func (v *SessionUpdateTerminalOutputChunk) fields() any {
+	type Plain SessionUpdateTerminalOutputChunk
+	return (*Plain)(v)
+}
+
+var sessionUpdateTerminalOutputChunkMembers = []member{{name: "data"}, {name: "sessionUpdate"}, {name: "terminalId"}}
+
+func (v *SessionUpdateTerminalOutputChunk) members() []member {
+	return sessionUpdateTerminalOutputChunkMembers
 }
 
 func (v *SessionUpdateTerminalOutputChunk) Validate() error {
@@ -11990,10 +14125,21 @@ type SessionPlanUpdate struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Replaces the whole plan with this 'planId', even if its 'type' changes.
 	Plan          PlanUpdateContent `json:"plan"`
 	SessionUpdate string            `json:"sessionUpdate"`
+}
+
+func (v *SessionPlanUpdate) fields() any {
+	type Plain SessionPlanUpdate
+	return (*Plain)(v)
+}
+
+var sessionPlanUpdateMembers = []member{{name: "plan"}, {name: "sessionUpdate"}}
+
+func (v *SessionPlanUpdate) members() []member {
+	return sessionPlanUpdateMembers
 }
 
 func (v *SessionPlanUpdate) Validate() error {
@@ -12010,10 +14156,21 @@ type SessionUpdatePlanRemoved struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The plan ID to remove. Clients MUST ignore a removal for an unknown ID.
 	PlanId        PlanId `json:"planId"`
 	SessionUpdate string `json:"sessionUpdate"`
+}
+
+func (v *SessionUpdatePlanRemoved) fields() any {
+	type Plain SessionUpdatePlanRemoved
+	return (*Plain)(v)
+}
+
+var sessionUpdatePlanRemovedMembers = []member{{name: "planId"}, {name: "sessionUpdate"}}
+
+func (v *SessionUpdatePlanRemoved) members() []member {
+	return sessionUpdatePlanRemovedMembers
 }
 
 func (v *SessionUpdatePlanRemoved) Validate() error {
@@ -12030,10 +14187,29 @@ type SessionAvailableCommandsUpdate struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Commands the Agent can execute.
 	AvailableCommands []AvailableCommand `json:"availableCommands"`
 	SessionUpdate     string             `json:"sessionUpdate"`
+}
+
+func (v *SessionAvailableCommandsUpdate) fields() any {
+	type Plain SessionAvailableCommandsUpdate
+	return &struct {
+		*Plain
+		AvailableCommands lenientList[AvailableCommand] `json:"availableCommands"`
+	}{Plain: (*Plain)(v), AvailableCommands: lenientList[AvailableCommand]{to: &v.AvailableCommands, strict: true}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *SessionAvailableCommandsUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var sessionAvailableCommandsUpdateMembers = []member{{name: "availableCommands"}, {name: "sessionUpdate"}}
+
+func (v *SessionAvailableCommandsUpdate) members() []member {
+	return sessionAvailableCommandsUpdateMembers
 }
 
 func (v *SessionAvailableCommandsUpdate) Validate() error {
@@ -12050,10 +14226,29 @@ type SessionConfigOptionUpdate struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The full set of configuration options and their current values.
 	ConfigOptions []SessionConfigOption `json:"configOptions"`
 	SessionUpdate string                `json:"sessionUpdate"`
+}
+
+func (v *SessionConfigOptionUpdate) fields() any {
+	type Plain SessionConfigOptionUpdate
+	return &struct {
+		*Plain
+		ConfigOptions lenientList[SessionConfigOption] `json:"configOptions"`
+	}{Plain: (*Plain)(v), ConfigOptions: lenientList[SessionConfigOption]{to: &v.ConfigOptions, strict: true}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *SessionConfigOptionUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var sessionConfigOptionUpdateMembers = []member{{name: "configOptions"}, {name: "sessionUpdate"}}
+
+func (v *SessionConfigOptionUpdate) members() []member {
+	return sessionConfigOptionUpdateMembers
 }
 
 func (v *SessionConfigOptionUpdate) Validate() error {
@@ -12079,6 +14274,26 @@ type SessionSessionInfoUpdate struct {
 	Title Patch[string] `json:"title,omitzero"`
 	// RFC 3339 timestamp of last activity. Set to null to clear.
 	UpdatedAt Patch[string] `json:"updatedAt,omitzero"`
+}
+
+func (v *SessionSessionInfoUpdate) fields() any {
+	type Plain SessionSessionInfoUpdate
+	return &struct {
+		*Plain
+		Title     lenient[Patch[string]] `json:"title"`
+		UpdatedAt lenient[Patch[string]] `json:"updatedAt"`
+	}{Plain: (*Plain)(v), Title: lenient[Patch[string]]{to: &v.Title}, UpdatedAt: lenient[Patch[string]]{to: &v.UpdatedAt}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *SessionSessionInfoUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var sessionSessionInfoUpdateMembers = []member{{name: "sessionUpdate"}}
+
+func (v *SessionSessionInfoUpdate) members() []member {
+	return sessionSessionInfoUpdateMembers
 }
 
 func (v *SessionSessionInfoUpdate) Validate() error {
@@ -12120,6 +14335,26 @@ type SessionUsageUpdate struct {
 	Used Patch[int] `json:"used,omitzero"`
 }
 
+func (v *SessionUsageUpdate) fields() any {
+	type Plain SessionUsageUpdate
+	return &struct {
+		*Plain
+		Cost            lenient[Patch[Cost]]            `json:"cost"`
+		CumulativeUsage lenient[Patch[CumulativeUsage]] `json:"cumulativeUsage"`
+	}{Plain: (*Plain)(v), Cost: lenient[Patch[Cost]]{to: &v.Cost}, CumulativeUsage: lenient[Patch[CumulativeUsage]]{to: &v.CumulativeUsage}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *SessionUsageUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var sessionUsageUpdateMembers = []member{{name: "sessionUpdate"}}
+
+func (v *SessionUsageUpdate) members() []member {
+	return sessionUsageUpdateMembers
+}
+
 func (v *SessionUsageUpdate) Validate() error {
 	return nil
 }
@@ -12134,7 +14369,7 @@ type SessionUpdateNotice struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Optional plain-text detail or guidance.
 	//
 	// Omitted and 'null' are equivalent and mean no description was supplied.
@@ -12144,6 +14379,25 @@ type SessionUpdateNotice struct {
 	Severity NoticeSeverity `json:"severity"`
 	// Required non-empty plain-text title that can stand alone.
 	Title string `json:"title"`
+}
+
+func (v *SessionUpdateNotice) fields() any {
+	type Plain SessionUpdateNotice
+	return &struct {
+		*Plain
+		Description lenient[*string] `json:"description"`
+	}{Plain: (*Plain)(v), Description: lenient[*string]{to: &v.Description}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *SessionUpdateNotice) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var sessionUpdateNoticeMembers = []member{{name: "sessionUpdate"}, {name: "severity"}, {name: "title"}}
+
+func (v *SessionUpdateNotice) members() []member {
+	return sessionUpdateNoticeMembers
 }
 
 func (v *SessionUpdateNotice) Validate() error {
@@ -12181,6 +14435,27 @@ type SessionCompactionUpdate struct {
 	Summary Patch[[]ContentBlock] `json:"summary,omitzero"`
 }
 
+func (v *SessionCompactionUpdate) fields() any {
+	type Plain SessionCompactionUpdate
+	return &struct {
+		*Plain
+		Error   lenient[Patch[string]]           `json:"error"`
+		Status  lenient[Patch[CompactionStatus]] `json:"status"`
+		Summary lenientPatchList[ContentBlock]   `json:"summary"`
+	}{Plain: (*Plain)(v), Error: lenient[Patch[string]]{to: &v.Error}, Status: lenient[Patch[CompactionStatus]]{to: &v.Status}, Summary: lenientPatchList[ContentBlock]{to: &v.Summary}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *SessionCompactionUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var sessionCompactionUpdateMembers = []member{{name: "compactionId"}, {name: "sessionUpdate"}}
+
+func (v *SessionCompactionUpdate) members() []member {
+	return sessionCompactionUpdateMembers
+}
+
 func (v *SessionCompactionUpdate) Validate() error {
 	if v.CompactionId == "" {
 		return errors.New("compactionId is required")
@@ -12196,12 +14471,23 @@ type SessionUpdateCompactionSummaryChunk struct {
 	// This metadata is scoped to the chunk and does not patch stored metadata.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// ID of the compaction whose summary receives this content.
 	CompactionId CompactionId `json:"compactionId"`
 	// One content block to append.
 	Content       ContentBlock `json:"content"`
 	SessionUpdate string       `json:"sessionUpdate"`
+}
+
+func (v *SessionUpdateCompactionSummaryChunk) fields() any {
+	type Plain SessionUpdateCompactionSummaryChunk
+	return (*Plain)(v)
+}
+
+var sessionUpdateCompactionSummaryChunkMembers = []member{{name: "compactionId"}, {name: "content"}, {name: "sessionUpdate"}}
+
+func (v *SessionUpdateCompactionSummaryChunk) members() []member {
+	return sessionUpdateCompactionSummaryChunkMembers
 }
 
 func (v *SessionUpdateCompactionSummaryChunk) Validate() error {
@@ -12228,8 +14514,19 @@ type SessionUpdateReplayComplete struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta          map[string]any `json:"_meta,omitempty"`
+	Meta          map[string]any `json:"_meta,omitzero"`
 	SessionUpdate string         `json:"sessionUpdate"`
+}
+
+func (v *SessionUpdateReplayComplete) fields() any {
+	type Plain SessionUpdateReplayComplete
+	return (*Plain)(v)
+}
+
+var sessionUpdateReplayCompleteMembers = []member{{name: "sessionUpdate"}}
+
+func (v *SessionUpdateReplayComplete) members() []member {
+	return sessionUpdateReplayCompleteMembers
 }
 
 func (v *SessionUpdateReplayComplete) Validate() error {
@@ -12250,13 +14547,32 @@ type SessionPromptSuggestionsUpdate struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta          map[string]any `json:"_meta,omitempty"`
+	Meta          map[string]any `json:"_meta,omitzero"`
 	SessionUpdate string         `json:"sessionUpdate"`
 	// The suggestions the Client can offer, ordered most likely first.
 	//
 	// Required and non-null. An empty list withdraws the suggestions the
 	// Client is offering.
 	Suggestions []PromptSuggestion `json:"suggestions"`
+}
+
+func (v *SessionPromptSuggestionsUpdate) fields() any {
+	type Plain SessionPromptSuggestionsUpdate
+	return &struct {
+		*Plain
+		Suggestions lenientList[PromptSuggestion] `json:"suggestions"`
+	}{Plain: (*Plain)(v), Suggestions: lenientList[PromptSuggestion]{to: &v.Suggestions, strict: true}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *SessionPromptSuggestionsUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var sessionPromptSuggestionsUpdateMembers = []member{{name: "sessionUpdate"}, {name: "suggestions"}}
+
+func (v *SessionPromptSuggestionsUpdate) members() []member {
+	return sessionPromptSuggestionsUpdateMembers
 }
 
 func (v *SessionPromptSuggestionsUpdate) Validate() error {
@@ -12300,6 +14616,25 @@ type SessionCursorUpdate struct {
 	SessionUpdate string   `json:"sessionUpdate"`
 }
 
+func (v *SessionCursorUpdate) fields() any {
+	type Plain SessionCursorUpdate
+	return &struct {
+		*Plain
+		Capabilities lenient[Patch[CursorCapabilities]] `json:"capabilities"`
+	}{Plain: (*Plain)(v), Capabilities: lenient[Patch[CursorCapabilities]]{to: &v.Capabilities}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *SessionCursorUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var sessionCursorUpdateMembers = []member{{name: "cursorId"}, {name: "sessionUpdate"}}
+
+func (v *SessionCursorUpdate) members() []member {
+	return sessionCursorUpdateMembers
+}
+
 func (v *SessionCursorUpdate) Validate() error {
 	if v.Anchor != nil {
 		if err := v.Anchor.Validate(); err != nil {
@@ -12327,13 +14662,24 @@ type SessionUpdateSessionRewound struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the cursor at the rewind point.
 	//
 	// If the Agent initiated the rewind, the cursor does not need to
 	// advertise 'capabilities.rewind'.
 	CursorId      CursorId `json:"cursorId"`
 	SessionUpdate string   `json:"sessionUpdate"`
+}
+
+func (v *SessionUpdateSessionRewound) fields() any {
+	type Plain SessionUpdateSessionRewound
+	return (*Plain)(v)
+}
+
+var sessionUpdateSessionRewoundMembers = []member{{name: "cursorId"}, {name: "sessionUpdate"}}
+
+func (v *SessionUpdateSessionRewound) members() []member {
+	return sessionUpdateSessionRewoundMembers
 }
 
 func (v *SessionUpdateSessionRewound) Validate() error {
@@ -12356,7 +14702,7 @@ type SessionUpdateTokenUsage struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The model that processed these tokens. An update that has a 'model' covers calls
 	// to that model only.
 	//
@@ -12370,6 +14716,25 @@ type SessionUpdateTokenUsage struct {
 	SessionUpdate string  `json:"sessionUpdate"`
 	// The token counts that this update reports.
 	Usage Usage `json:"usage"`
+}
+
+func (v *SessionUpdateTokenUsage) fields() any {
+	type Plain SessionUpdateTokenUsage
+	return &struct {
+		*Plain
+		Model lenient[*string] `json:"model"`
+	}{Plain: (*Plain)(v), Model: lenient[*string]{to: &v.Model}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *SessionUpdateTokenUsage) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var sessionUpdateTokenUsageMembers = []member{{name: "sessionUpdate"}, {name: "usage"}}
+
+func (v *SessionUpdateTokenUsage) members() []member {
+	return sessionUpdateTokenUsageMembers
 }
 
 func (v *SessionUpdateTokenUsage) Validate() error {
@@ -12431,6 +14796,28 @@ type SessionSubagentUpdate struct {
 	Title Patch[string] `json:"title,omitzero"`
 }
 
+func (v *SessionSubagentUpdate) fields() any {
+	type Plain SessionSubagentUpdate
+	return &struct {
+		*Plain
+		Capabilities lenient[*SubagentSessionCapabilities] `json:"capabilities"`
+		Description  lenient[Patch[string]]                `json:"description"`
+		State        lenient[Patch[StateUpdate]]           `json:"state"`
+		Title        lenient[Patch[string]]                `json:"title"`
+	}{Plain: (*Plain)(v), Capabilities: lenient[*SubagentSessionCapabilities]{to: &v.Capabilities}, Description: lenient[Patch[string]]{to: &v.Description}, State: lenient[Patch[StateUpdate]]{to: &v.State}, Title: lenient[Patch[string]]{to: &v.Title}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *SessionSubagentUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var sessionSubagentUpdateMembers = []member{{name: "sessionId"}, {name: "sessionUpdate"}}
+
+func (v *SessionSubagentUpdate) members() []member {
+	return sessionSubagentUpdateMembers
+}
+
 func (v *SessionSubagentUpdate) Validate() error {
 	if v.SessionId == "" {
 		return errors.New("sessionId is required")
@@ -12478,6 +14865,29 @@ type SessionUpdateSessionMessage struct {
 	SessionUpdate   string           `json:"sessionUpdate"`
 }
 
+func (v *SessionUpdateSessionMessage) fields() any {
+	type Plain SessionUpdateSessionMessage
+	return &struct {
+		*Plain
+		Content            lenientPatchList[ContentBlock] `json:"content"`
+		RecipientMessageId lenient[Patch[MessageId]]      `json:"recipientMessageId"`
+		RecipientSessionId lenient[Patch[SessionId]]      `json:"recipientSessionId"`
+		SenderMessageId    lenient[Patch[MessageId]]      `json:"senderMessageId"`
+		SenderSessionId    lenient[Patch[SessionId]]      `json:"senderSessionId"`
+	}{Plain: (*Plain)(v), Content: lenientPatchList[ContentBlock]{to: &v.Content}, RecipientMessageId: lenient[Patch[MessageId]]{to: &v.RecipientMessageId}, RecipientSessionId: lenient[Patch[SessionId]]{to: &v.RecipientSessionId}, SenderMessageId: lenient[Patch[MessageId]]{to: &v.SenderMessageId}, SenderSessionId: lenient[Patch[SessionId]]{to: &v.SenderSessionId}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *SessionUpdateSessionMessage) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var sessionUpdateSessionMessageMembers = []member{{name: "messageId"}, {name: "sessionUpdate"}}
+
+func (v *SessionUpdateSessionMessage) members() []member {
+	return sessionUpdateSessionMessageMembers
+}
+
 func (v *SessionUpdateSessionMessage) Validate() error {
 	if v.MessageId == "" {
 		return errors.New("messageId is required")
@@ -12493,12 +14903,23 @@ type SessionUpdateSessionMessageChunk struct {
 	// This metadata is scoped to the chunk and does not patch stored metadata.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// A single content block appended to the message.
 	Content ContentBlock `json:"content"`
 	// Identifier of this message within the enclosing session's transcript.
 	MessageId     MessageId `json:"messageId"`
 	SessionUpdate string    `json:"sessionUpdate"`
+}
+
+func (v *SessionUpdateSessionMessageChunk) fields() any {
+	type Plain SessionUpdateSessionMessageChunk
+	return (*Plain)(v)
+}
+
+var sessionUpdateSessionMessageChunkMembers = []member{{name: "content"}, {name: "messageId"}, {name: "sessionUpdate"}}
+
+func (v *SessionUpdateSessionMessageChunk) members() []member {
+	return sessionUpdateSessionMessageChunkMembers
 }
 
 func (v *SessionUpdateSessionMessageChunk) Validate() error {
@@ -12527,6 +14948,17 @@ type SessionUpdateOther struct {
 	// extensions. Unknown values that do not begin with '_' are reserved for
 	// future ACP variants.
 	SessionUpdate string `json:"sessionUpdate"`
+}
+
+func (v *SessionUpdateOther) fields() any {
+	type Plain SessionUpdateOther
+	return (*Plain)(v)
+}
+
+var sessionUpdateOtherMembers = []member{{name: "sessionUpdate"}}
+
+func (v *SessionUpdateOther) members() []member {
+	return sessionUpdateOtherMembers
 }
 
 func (v *SessionUpdateOther) Validate() error {
@@ -12661,646 +15093,308 @@ func (u *SessionUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "SessionUpdate"}
 	var disc struct {
 		Value string `json:"sessionUpdate"`
 	}
 	_ = json.Unmarshal(b, &disc)
+	named := true
 	switch disc.Value {
 	case "user_message_chunk":
-		var v SessionUpdateUserMessageChunk
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("SessionUpdate: variant UserMessageChunk: %w", err)
+		if t.fits("UserMessageChunk", decodeVariant(b, &u.UserMessageChunk, opts)) {
+			return nil
 		}
-		u.UserMessageChunk = &v
-		return nil
 	case "user_message":
-		var v SessionUpdateUserMessage
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("SessionUpdate: variant UserMessage: %w", err)
+		if t.fits("UserMessage", decodeVariant(b, &u.UserMessage, opts)) {
+			return nil
 		}
-		u.UserMessage = &v
-		return nil
 	case "agent_message_chunk":
-		var v SessionUpdateAgentMessageChunk
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("SessionUpdate: variant AgentMessageChunk: %w", err)
+		if t.fits("AgentMessageChunk", decodeVariant(b, &u.AgentMessageChunk, opts)) {
+			return nil
 		}
-		u.AgentMessageChunk = &v
-		return nil
 	case "agent_message":
-		var v SessionUpdateAgentMessage
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("SessionUpdate: variant AgentMessage: %w", err)
+		if t.fits("AgentMessage", decodeVariant(b, &u.AgentMessage, opts)) {
+			return nil
 		}
-		u.AgentMessage = &v
-		return nil
 	case "agent_thought_chunk":
-		var v SessionUpdateAgentThoughtChunk
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("SessionUpdate: variant AgentThoughtChunk: %w", err)
+		if t.fits("AgentThoughtChunk", decodeVariant(b, &u.AgentThoughtChunk, opts)) {
+			return nil
 		}
-		u.AgentThoughtChunk = &v
-		return nil
 	case "agent_thought":
-		var v SessionUpdateAgentThought
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("SessionUpdate: variant AgentThought: %w", err)
+		if t.fits("AgentThought", decodeVariant(b, &u.AgentThought, opts)) {
+			return nil
 		}
-		u.AgentThought = &v
-		return nil
 	case "state_update":
-		var v SessionStateUpdate
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("SessionUpdate: variant StateUpdate: %w", err)
+		if t.fits("StateUpdate", decodeVariant(b, &u.StateUpdate, opts)) {
+			return nil
 		}
-		u.StateUpdate = &v
-		return nil
 	case "tool_call_content_chunk":
-		var v SessionUpdateToolCallContentChunk
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("SessionUpdate: variant ToolCallContentChunk: %w", err)
+		if t.fits("ToolCallContentChunk", decodeVariant(b, &u.ToolCallContentChunk, opts)) {
+			return nil
 		}
-		u.ToolCallContentChunk = &v
-		return nil
 	case "tool_call_update":
-		var v SessionToolCallUpdate
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("SessionUpdate: variant ToolCallUpdate: %w", err)
+		if t.fits("ToolCallUpdate", decodeVariant(b, &u.ToolCallUpdate, opts)) {
+			return nil
 		}
-		u.ToolCallUpdate = &v
-		return nil
 	case "terminal_update":
-		var v SessionTerminalUpdate
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("SessionUpdate: variant TerminalUpdate: %w", err)
+		if t.fits("TerminalUpdate", decodeVariant(b, &u.TerminalUpdate, opts)) {
+			return nil
 		}
-		u.TerminalUpdate = &v
-		return nil
 	case "terminal_output_chunk":
-		var v SessionUpdateTerminalOutputChunk
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("SessionUpdate: variant TerminalOutputChunk: %w", err)
+		if t.fits("TerminalOutputChunk", decodeVariant(b, &u.TerminalOutputChunk, opts)) {
+			return nil
 		}
-		u.TerminalOutputChunk = &v
-		return nil
 	case "plan_update":
-		var v SessionPlanUpdate
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("SessionUpdate: variant PlanUpdate: %w", err)
+		if t.fits("PlanUpdate", decodeVariant(b, &u.PlanUpdate, opts)) {
+			return nil
 		}
-		u.PlanUpdate = &v
-		return nil
 	case "plan_removed":
-		var v SessionUpdatePlanRemoved
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("SessionUpdate: variant PlanRemoved: %w", err)
+		if t.fits("PlanRemoved", decodeVariant(b, &u.PlanRemoved, opts)) {
+			return nil
 		}
-		u.PlanRemoved = &v
-		return nil
 	case "available_commands_update":
-		var v SessionAvailableCommandsUpdate
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("SessionUpdate: variant AvailableCommandsUpdate: %w", err)
+		if t.fits("AvailableCommandsUpdate", decodeVariant(b, &u.AvailableCommandsUpdate, opts)) {
+			return nil
 		}
-		u.AvailableCommandsUpdate = &v
-		return nil
 	case "config_option_update":
-		var v SessionConfigOptionUpdate
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("SessionUpdate: variant ConfigOptionUpdate: %w", err)
+		if t.fits("ConfigOptionUpdate", decodeVariant(b, &u.ConfigOptionUpdate, opts)) {
+			return nil
 		}
-		u.ConfigOptionUpdate = &v
-		return nil
 	case "session_info_update":
-		var v SessionSessionInfoUpdate
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("SessionUpdate: variant SessionInfoUpdate: %w", err)
+		if t.fits("SessionInfoUpdate", decodeVariant(b, &u.SessionInfoUpdate, opts)) {
+			return nil
 		}
-		u.SessionInfoUpdate = &v
-		return nil
 	case "usage_update":
-		var v SessionUsageUpdate
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("SessionUpdate: variant UsageUpdate: %w", err)
+		if t.fits("UsageUpdate", decodeVariant(b, &u.UsageUpdate, opts)) {
+			return nil
 		}
-		u.UsageUpdate = &v
-		return nil
 	case "notice":
-		var v SessionUpdateNotice
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("SessionUpdate: variant Notice: %w", err)
+		if t.fits("Notice", decodeVariant(b, &u.Notice, opts)) {
+			return nil
 		}
-		u.Notice = &v
-		return nil
 	case "compaction_update":
-		var v SessionCompactionUpdate
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("SessionUpdate: variant CompactionUpdate: %w", err)
+		if t.fits("CompactionUpdate", decodeVariant(b, &u.CompactionUpdate, opts)) {
+			return nil
 		}
-		u.CompactionUpdate = &v
-		return nil
 	case "compaction_summary_chunk":
-		var v SessionUpdateCompactionSummaryChunk
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("SessionUpdate: variant CompactionSummaryChunk: %w", err)
+		if t.fits("CompactionSummaryChunk", decodeVariant(b, &u.CompactionSummaryChunk, opts)) {
+			return nil
 		}
-		u.CompactionSummaryChunk = &v
-		return nil
 	case "replay_complete":
-		var v SessionUpdateReplayComplete
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("SessionUpdate: variant ReplayComplete: %w", err)
+		if t.fits("ReplayComplete", decodeVariant(b, &u.ReplayComplete, opts)) {
+			return nil
 		}
-		u.ReplayComplete = &v
-		return nil
 	case "prompt_suggestions_update":
-		var v SessionPromptSuggestionsUpdate
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("SessionUpdate: variant PromptSuggestionsUpdate: %w", err)
+		if t.fits("PromptSuggestionsUpdate", decodeVariant(b, &u.PromptSuggestionsUpdate, opts)) {
+			return nil
 		}
-		u.PromptSuggestionsUpdate = &v
-		return nil
 	case "cursor_update":
-		var v SessionCursorUpdate
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("SessionUpdate: variant CursorUpdate: %w", err)
+		if t.fits("CursorUpdate", decodeVariant(b, &u.CursorUpdate, opts)) {
+			return nil
 		}
-		u.CursorUpdate = &v
-		return nil
 	case "session_rewound":
-		var v SessionUpdateSessionRewound
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("SessionUpdate: variant SessionRewound: %w", err)
+		if t.fits("SessionRewound", decodeVariant(b, &u.SessionRewound, opts)) {
+			return nil
 		}
-		u.SessionRewound = &v
-		return nil
 	case "token_usage":
-		var v SessionUpdateTokenUsage
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("SessionUpdate: variant TokenUsage: %w", err)
+		if t.fits("TokenUsage", decodeVariant(b, &u.TokenUsage, opts)) {
+			return nil
 		}
-		u.TokenUsage = &v
-		return nil
 	case "subagent_update":
-		var v SessionSubagentUpdate
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("SessionUpdate: variant SubagentUpdate: %w", err)
+		if t.fits("SubagentUpdate", decodeVariant(b, &u.SubagentUpdate, opts)) {
+			return nil
 		}
-		u.SubagentUpdate = &v
-		return nil
 	case "session_message":
-		var v SessionUpdateSessionMessage
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("SessionUpdate: variant SessionMessage: %w", err)
+		if t.fits("SessionMessage", decodeVariant(b, &u.SessionMessage, opts)) {
+			return nil
 		}
-		u.SessionMessage = &v
-		return nil
 	case "session_message_chunk":
-		var v SessionUpdateSessionMessageChunk
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("SessionUpdate: variant SessionMessageChunk: %w", err)
+		if t.fits("SessionMessageChunk", decodeVariant(b, &u.SessionMessageChunk, opts)) {
+			return nil
 		}
-		u.SessionMessageChunk = &v
-		return nil
+	default:
+		named = false
 	}
 	if names, ok := objectMembers(b); ok {
-		if names.has("sessionUpdate") && names.has("messageId") && names.has("content") {
-			var v SessionUpdateUserMessageChunk
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("SessionUpdate: variant UserMessageChunk: %w", err)
-			}
-			u.UserMessageChunk = &v
+		if names.has("sessionUpdate") && names.has("messageId") && names.has("content") && disc.Value == "" && t.fits("UserMessageChunk", decodeVariant(b, &u.UserMessageChunk, opts)) {
 			return nil
 		}
-		if names.has("sessionUpdate") && names.has("messageId") {
-			var v SessionUpdateUserMessage
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("SessionUpdate: variant UserMessage: %w", err)
-			}
-			u.UserMessage = &v
+		if names.has("sessionUpdate") && names.has("messageId") && disc.Value == "" && t.fits("UserMessage", decodeVariant(b, &u.UserMessage, opts)) {
 			return nil
 		}
-		if names.has("sessionUpdate") && names.has("messageId") && names.has("content") {
-			var v SessionUpdateAgentMessageChunk
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("SessionUpdate: variant AgentMessageChunk: %w", err)
-			}
-			u.AgentMessageChunk = &v
+		if names.has("sessionUpdate") && names.has("messageId") && names.has("content") && disc.Value == "" && t.fits("AgentMessageChunk", decodeVariant(b, &u.AgentMessageChunk, opts)) {
 			return nil
 		}
-		if names.has("sessionUpdate") && names.has("messageId") {
-			var v SessionUpdateAgentMessage
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("SessionUpdate: variant AgentMessage: %w", err)
-			}
-			u.AgentMessage = &v
+		if names.has("sessionUpdate") && names.has("messageId") && disc.Value == "" && t.fits("AgentMessage", decodeVariant(b, &u.AgentMessage, opts)) {
 			return nil
 		}
-		if names.has("sessionUpdate") && names.has("messageId") && names.has("content") {
-			var v SessionUpdateAgentThoughtChunk
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("SessionUpdate: variant AgentThoughtChunk: %w", err)
-			}
-			u.AgentThoughtChunk = &v
+		if names.has("sessionUpdate") && names.has("messageId") && names.has("content") && disc.Value == "" && t.fits("AgentThoughtChunk", decodeVariant(b, &u.AgentThoughtChunk, opts)) {
 			return nil
 		}
-		if names.has("sessionUpdate") && names.has("messageId") {
-			var v SessionUpdateAgentThought
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("SessionUpdate: variant AgentThought: %w", err)
-			}
-			u.AgentThought = &v
+		if names.has("sessionUpdate") && names.has("messageId") && disc.Value == "" && t.fits("AgentThought", decodeVariant(b, &u.AgentThought, opts)) {
 			return nil
 		}
-		if names.has("sessionUpdate") {
-			var v SessionStateUpdate
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("SessionUpdate: variant StateUpdate: %w", err)
-			}
-			u.StateUpdate = &v
+		if names.has("sessionUpdate") && disc.Value == "" && t.fits("StateUpdate", decodeVariant(b, &u.StateUpdate, opts)) {
 			return nil
 		}
-		if names.has("sessionUpdate") && names.has("toolCallId") && names.has("content") {
-			var v SessionUpdateToolCallContentChunk
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("SessionUpdate: variant ToolCallContentChunk: %w", err)
-			}
-			u.ToolCallContentChunk = &v
+		if names.has("sessionUpdate") && names.has("toolCallId") && names.has("content") && disc.Value == "" && t.fits("ToolCallContentChunk", decodeVariant(b, &u.ToolCallContentChunk, opts)) {
 			return nil
 		}
-		if names.has("sessionUpdate") && names.has("toolCallId") {
-			var v SessionToolCallUpdate
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("SessionUpdate: variant ToolCallUpdate: %w", err)
-			}
-			u.ToolCallUpdate = &v
+		if names.has("sessionUpdate") && names.has("toolCallId") && disc.Value == "" && t.fits("ToolCallUpdate", decodeVariant(b, &u.ToolCallUpdate, opts)) {
 			return nil
 		}
-		if names.has("sessionUpdate") && names.has("terminalId") {
-			var v SessionTerminalUpdate
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("SessionUpdate: variant TerminalUpdate: %w", err)
-			}
-			u.TerminalUpdate = &v
+		if names.has("sessionUpdate") && names.has("terminalId") && disc.Value == "" && t.fits("TerminalUpdate", decodeVariant(b, &u.TerminalUpdate, opts)) {
 			return nil
 		}
-		if names.has("sessionUpdate") && names.has("terminalId") && names.has("data") {
-			var v SessionUpdateTerminalOutputChunk
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("SessionUpdate: variant TerminalOutputChunk: %w", err)
-			}
-			u.TerminalOutputChunk = &v
+		if names.has("sessionUpdate") && names.has("terminalId") && names.has("data") && disc.Value == "" && t.fits("TerminalOutputChunk", decodeVariant(b, &u.TerminalOutputChunk, opts)) {
 			return nil
 		}
-		if names.has("sessionUpdate") && names.has("plan") {
-			var v SessionPlanUpdate
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("SessionUpdate: variant PlanUpdate: %w", err)
-			}
-			u.PlanUpdate = &v
+		if names.has("sessionUpdate") && names.has("plan") && disc.Value == "" && t.fits("PlanUpdate", decodeVariant(b, &u.PlanUpdate, opts)) {
 			return nil
 		}
-		if names.has("sessionUpdate") && names.has("planId") {
-			var v SessionUpdatePlanRemoved
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("SessionUpdate: variant PlanRemoved: %w", err)
-			}
-			u.PlanRemoved = &v
+		if names.has("sessionUpdate") && names.has("planId") && disc.Value == "" && t.fits("PlanRemoved", decodeVariant(b, &u.PlanRemoved, opts)) {
 			return nil
 		}
-		if names.has("sessionUpdate") && names.has("availableCommands") {
-			var v SessionAvailableCommandsUpdate
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("SessionUpdate: variant AvailableCommandsUpdate: %w", err)
-			}
-			u.AvailableCommandsUpdate = &v
+		if names.has("sessionUpdate") && names.has("availableCommands") && disc.Value == "" && t.fits("AvailableCommandsUpdate", decodeVariant(b, &u.AvailableCommandsUpdate, opts)) {
 			return nil
 		}
-		if names.has("sessionUpdate") && names.has("configOptions") {
-			var v SessionConfigOptionUpdate
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("SessionUpdate: variant ConfigOptionUpdate: %w", err)
-			}
-			u.ConfigOptionUpdate = &v
+		if names.has("sessionUpdate") && names.has("configOptions") && disc.Value == "" && t.fits("ConfigOptionUpdate", decodeVariant(b, &u.ConfigOptionUpdate, opts)) {
 			return nil
 		}
-		if names.has("sessionUpdate") {
-			var v SessionSessionInfoUpdate
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("SessionUpdate: variant SessionInfoUpdate: %w", err)
-			}
-			u.SessionInfoUpdate = &v
+		if names.has("sessionUpdate") && disc.Value == "" && t.fits("SessionInfoUpdate", decodeVariant(b, &u.SessionInfoUpdate, opts)) {
 			return nil
 		}
-		if names.has("sessionUpdate") {
-			var v SessionUsageUpdate
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("SessionUpdate: variant UsageUpdate: %w", err)
-			}
-			u.UsageUpdate = &v
+		if names.has("sessionUpdate") && disc.Value == "" && t.fits("UsageUpdate", decodeVariant(b, &u.UsageUpdate, opts)) {
 			return nil
 		}
-		if names.has("sessionUpdate") && names.has("severity") && names.has("title") {
-			var v SessionUpdateNotice
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("SessionUpdate: variant Notice: %w", err)
-			}
-			u.Notice = &v
+		if names.has("sessionUpdate") && names.has("severity") && names.has("title") && disc.Value == "" && t.fits("Notice", decodeVariant(b, &u.Notice, opts)) {
 			return nil
 		}
-		if names.has("sessionUpdate") && names.has("compactionId") {
-			var v SessionCompactionUpdate
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("SessionUpdate: variant CompactionUpdate: %w", err)
-			}
-			u.CompactionUpdate = &v
+		if names.has("sessionUpdate") && names.has("compactionId") && disc.Value == "" && t.fits("CompactionUpdate", decodeVariant(b, &u.CompactionUpdate, opts)) {
 			return nil
 		}
-		if names.has("sessionUpdate") && names.has("compactionId") && names.has("content") {
-			var v SessionUpdateCompactionSummaryChunk
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("SessionUpdate: variant CompactionSummaryChunk: %w", err)
-			}
-			u.CompactionSummaryChunk = &v
+		if names.has("sessionUpdate") && names.has("compactionId") && names.has("content") && disc.Value == "" && t.fits("CompactionSummaryChunk", decodeVariant(b, &u.CompactionSummaryChunk, opts)) {
 			return nil
 		}
-		if names.has("sessionUpdate") {
-			var v SessionUpdateReplayComplete
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("SessionUpdate: variant ReplayComplete: %w", err)
-			}
-			u.ReplayComplete = &v
+		if names.has("sessionUpdate") && disc.Value == "" && t.fits("ReplayComplete", decodeVariant(b, &u.ReplayComplete, opts)) {
 			return nil
 		}
-		if names.has("sessionUpdate") && names.has("suggestions") {
-			var v SessionPromptSuggestionsUpdate
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("SessionUpdate: variant PromptSuggestionsUpdate: %w", err)
-			}
-			u.PromptSuggestionsUpdate = &v
+		if names.has("sessionUpdate") && names.has("suggestions") && disc.Value == "" && t.fits("PromptSuggestionsUpdate", decodeVariant(b, &u.PromptSuggestionsUpdate, opts)) {
 			return nil
 		}
-		if names.has("sessionUpdate") && names.has("cursorId") {
-			var v SessionCursorUpdate
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("SessionUpdate: variant CursorUpdate: %w", err)
-			}
-			u.CursorUpdate = &v
+		if names.has("sessionUpdate") && names.has("cursorId") && disc.Value == "" && t.fits("CursorUpdate", decodeVariant(b, &u.CursorUpdate, opts)) {
 			return nil
 		}
-		if names.has("sessionUpdate") && names.has("cursorId") {
-			var v SessionUpdateSessionRewound
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("SessionUpdate: variant SessionRewound: %w", err)
-			}
-			u.SessionRewound = &v
+		if names.has("sessionUpdate") && names.has("cursorId") && disc.Value == "" && t.fits("SessionRewound", decodeVariant(b, &u.SessionRewound, opts)) {
 			return nil
 		}
-		if names.has("sessionUpdate") && names.has("usage") {
-			var v SessionUpdateTokenUsage
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("SessionUpdate: variant TokenUsage: %w", err)
-			}
-			u.TokenUsage = &v
+		if names.has("sessionUpdate") && names.has("usage") && disc.Value == "" && t.fits("TokenUsage", decodeVariant(b, &u.TokenUsage, opts)) {
 			return nil
 		}
-		if names.has("sessionUpdate") && names.has("sessionId") {
-			var v SessionSubagentUpdate
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("SessionUpdate: variant SubagentUpdate: %w", err)
-			}
-			u.SubagentUpdate = &v
+		if names.has("sessionUpdate") && names.has("sessionId") && disc.Value == "" && t.fits("SubagentUpdate", decodeVariant(b, &u.SubagentUpdate, opts)) {
 			return nil
 		}
-		if names.has("sessionUpdate") && names.has("messageId") {
-			var v SessionUpdateSessionMessage
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("SessionUpdate: variant SessionMessage: %w", err)
-			}
-			u.SessionMessage = &v
+		if names.has("sessionUpdate") && names.has("messageId") && disc.Value == "" && t.fits("SessionMessage", decodeVariant(b, &u.SessionMessage, opts)) {
 			return nil
 		}
-		if names.has("sessionUpdate") && names.has("messageId") && names.has("content") {
-			var v SessionUpdateSessionMessageChunk
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("SessionUpdate: variant SessionMessageChunk: %w", err)
-			}
-			u.SessionMessageChunk = &v
+		if names.has("sessionUpdate") && names.has("messageId") && names.has("content") && disc.Value == "" && t.fits("SessionMessageChunk", decodeVariant(b, &u.SessionMessageChunk, opts)) {
 			return nil
 		}
-		if names.has("sessionUpdate") {
-			var v SessionUpdateOther
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("SessionUpdate: variant Other: %w", err)
-			}
-			u.Other = &v
+		if names.has("sessionUpdate") && !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
 			return nil
 		}
 	}
-	{
-		var v SessionUpdateUserMessageChunk
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.UserMessageChunk = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v SessionUpdateUserMessage
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.UserMessage = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("UserMessageChunk", decodeVariant(b, &u.UserMessageChunk, opts)) {
+		return nil
 	}
-	{
-		var v SessionUpdateAgentMessageChunk
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.AgentMessageChunk = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("UserMessage", decodeVariant(b, &u.UserMessage, opts)) {
+		return nil
 	}
-	{
-		var v SessionUpdateAgentMessage
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.AgentMessage = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("AgentMessageChunk", decodeVariant(b, &u.AgentMessageChunk, opts)) {
+		return nil
 	}
-	{
-		var v SessionUpdateAgentThoughtChunk
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.AgentThoughtChunk = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("AgentMessage", decodeVariant(b, &u.AgentMessage, opts)) {
+		return nil
 	}
-	{
-		var v SessionUpdateAgentThought
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.AgentThought = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("AgentThoughtChunk", decodeVariant(b, &u.AgentThoughtChunk, opts)) {
+		return nil
 	}
-	{
-		var v SessionStateUpdate
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.StateUpdate = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("AgentThought", decodeVariant(b, &u.AgentThought, opts)) {
+		return nil
 	}
-	{
-		var v SessionUpdateToolCallContentChunk
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.ToolCallContentChunk = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("StateUpdate", decodeVariant(b, &u.StateUpdate, opts)) {
+		return nil
 	}
-	{
-		var v SessionToolCallUpdate
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.ToolCallUpdate = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("ToolCallContentChunk", decodeVariant(b, &u.ToolCallContentChunk, opts)) {
+		return nil
 	}
-	{
-		var v SessionTerminalUpdate
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.TerminalUpdate = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("ToolCallUpdate", decodeVariant(b, &u.ToolCallUpdate, opts)) {
+		return nil
 	}
-	{
-		var v SessionUpdateTerminalOutputChunk
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.TerminalOutputChunk = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("TerminalUpdate", decodeVariant(b, &u.TerminalUpdate, opts)) {
+		return nil
 	}
-	{
-		var v SessionPlanUpdate
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.PlanUpdate = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("TerminalOutputChunk", decodeVariant(b, &u.TerminalOutputChunk, opts)) {
+		return nil
 	}
-	{
-		var v SessionUpdatePlanRemoved
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.PlanRemoved = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("PlanUpdate", decodeVariant(b, &u.PlanUpdate, opts)) {
+		return nil
 	}
-	{
-		var v SessionAvailableCommandsUpdate
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.AvailableCommandsUpdate = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("PlanRemoved", decodeVariant(b, &u.PlanRemoved, opts)) {
+		return nil
 	}
-	{
-		var v SessionConfigOptionUpdate
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.ConfigOptionUpdate = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("AvailableCommandsUpdate", decodeVariant(b, &u.AvailableCommandsUpdate, opts)) {
+		return nil
 	}
-	{
-		var v SessionSessionInfoUpdate
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.SessionInfoUpdate = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("ConfigOptionUpdate", decodeVariant(b, &u.ConfigOptionUpdate, opts)) {
+		return nil
 	}
-	{
-		var v SessionUsageUpdate
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.UsageUpdate = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("SessionInfoUpdate", decodeVariant(b, &u.SessionInfoUpdate, opts)) {
+		return nil
 	}
-	{
-		var v SessionUpdateNotice
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Notice = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("UsageUpdate", decodeVariant(b, &u.UsageUpdate, opts)) {
+		return nil
 	}
-	{
-		var v SessionCompactionUpdate
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.CompactionUpdate = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Notice", decodeVariant(b, &u.Notice, opts)) {
+		return nil
 	}
-	{
-		var v SessionUpdateCompactionSummaryChunk
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.CompactionSummaryChunk = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("CompactionUpdate", decodeVariant(b, &u.CompactionUpdate, opts)) {
+		return nil
 	}
-	{
-		var v SessionUpdateReplayComplete
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.ReplayComplete = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("CompactionSummaryChunk", decodeVariant(b, &u.CompactionSummaryChunk, opts)) {
+		return nil
 	}
-	{
-		var v SessionPromptSuggestionsUpdate
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.PromptSuggestionsUpdate = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("ReplayComplete", decodeVariant(b, &u.ReplayComplete, opts)) {
+		return nil
 	}
-	{
-		var v SessionCursorUpdate
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.CursorUpdate = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("PromptSuggestionsUpdate", decodeVariant(b, &u.PromptSuggestionsUpdate, opts)) {
+		return nil
 	}
-	{
-		var v SessionUpdateSessionRewound
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.SessionRewound = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("CursorUpdate", decodeVariant(b, &u.CursorUpdate, opts)) {
+		return nil
 	}
-	{
-		var v SessionUpdateTokenUsage
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.TokenUsage = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("SessionRewound", decodeVariant(b, &u.SessionRewound, opts)) {
+		return nil
 	}
-	{
-		var v SessionSubagentUpdate
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.SubagentUpdate = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("TokenUsage", decodeVariant(b, &u.TokenUsage, opts)) {
+		return nil
 	}
-	{
-		var v SessionUpdateSessionMessage
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.SessionMessage = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("SubagentUpdate", decodeVariant(b, &u.SubagentUpdate, opts)) {
+		return nil
 	}
-	{
-		var v SessionUpdateSessionMessageChunk
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.SessionMessageChunk = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("SessionMessage", decodeVariant(b, &u.SessionMessage, opts)) {
+		return nil
 	}
-	{
-		var v SessionUpdateOther
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Other = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("SessionMessageChunk", decodeVariant(b, &u.SessionMessageChunk, opts)) {
+		return nil
 	}
-	return errors.New("SessionUpdate: no matching variant")
+	if !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u SessionUpdate) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -13712,7 +15806,7 @@ type SetSessionConfigOptionId struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the configuration option to set.
 	ConfigId SessionConfigId `json:"configId"`
 	// The ID of the session to set the configuration option for.
@@ -13720,6 +15814,17 @@ type SetSessionConfigOptionId struct {
 	Type      string    `json:"type"`
 	// The value ID.
 	Value SessionConfigValueId `json:"value"`
+}
+
+func (v *SetSessionConfigOptionId) fields() any {
+	type Plain SetSessionConfigOptionId
+	return (*Plain)(v)
+}
+
+var setSessionConfigOptionIdMembers = []member{{name: "configId"}, {name: "sessionId"}, {name: "type"}, {name: "value"}}
+
+func (v *SetSessionConfigOptionId) members() []member {
+	return setSessionConfigOptionIdMembers
 }
 
 func (v *SetSessionConfigOptionId) Validate() error {
@@ -13742,7 +15847,7 @@ type SetSessionConfigOptionBoolean struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the configuration option to set.
 	ConfigId SessionConfigId `json:"configId"`
 	// The ID of the session to set the configuration option for.
@@ -13750,6 +15855,17 @@ type SetSessionConfigOptionBoolean struct {
 	Type      string    `json:"type"`
 	// The boolean value.
 	Value bool `json:"value"`
+}
+
+func (v *SetSessionConfigOptionBoolean) fields() any {
+	type Plain SetSessionConfigOptionBoolean
+	return (*Plain)(v)
+}
+
+var setSessionConfigOptionBooleanMembers = []member{{name: "configId"}, {name: "sessionId"}, {name: "type"}, {name: "value"}}
+
+func (v *SetSessionConfigOptionBoolean) members() []member {
+	return setSessionConfigOptionBooleanMembers
 }
 
 func (v *SetSessionConfigOptionBoolean) Validate() error {
@@ -13773,7 +15889,7 @@ type SetSessionConfigOptionOther struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the configuration option to set.
 	ConfigId SessionConfigId `json:"configId"`
 	// The ID of the session to set the configuration option for.
@@ -13783,6 +15899,17 @@ type SetSessionConfigOptionOther struct {
 	Type string `json:"type"`
 	// The JSON value for this type.
 	Value any `json:"value"`
+}
+
+func (v *SetSessionConfigOptionOther) fields() any {
+	type Plain SetSessionConfigOptionOther
+	return (*Plain)(v)
+}
+
+var setSessionConfigOptionOtherMembers = []member{{name: "configId"}, {name: "sessionId"}, {name: "type"}, {name: "value", null: true}}
+
+func (v *SetSessionConfigOptionOther) members() []member {
+	return setSessionConfigOptionOtherMembers
 }
 
 func (v *SetSessionConfigOptionOther) Validate() error {
@@ -13814,74 +15941,48 @@ func (u *SetSessionConfigOptionRequest) UnmarshalJSONFrom(dec *jsontext.Decoder)
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "SetSessionConfigOptionRequest"}
 	var disc struct {
 		Value string `json:"type"`
 	}
 	_ = json.Unmarshal(b, &disc)
+	named := true
 	switch disc.Value {
 	case "id":
-		var v SetSessionConfigOptionId
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("SetSessionConfigOptionRequest: variant Id: %w", err)
+		if t.fits("Id", decodeVariant(b, &u.Id, opts)) {
+			return nil
 		}
-		u.Id = &v
-		return nil
 	case "boolean":
-		var v SetSessionConfigOptionBoolean
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("SetSessionConfigOptionRequest: variant Boolean: %w", err)
+		if t.fits("Boolean", decodeVariant(b, &u.Boolean, opts)) {
+			return nil
 		}
-		u.Boolean = &v
-		return nil
+	default:
+		named = false
 	}
 	if names, ok := objectMembers(b); ok {
-		if names.has("type") && names.has("value") {
-			var v SetSessionConfigOptionId
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("SetSessionConfigOptionRequest: variant Id: %w", err)
-			}
-			u.Id = &v
+		if names.has("type") && names.has("value") && disc.Value == "" && t.fits("Id", decodeVariant(b, &u.Id, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("value") {
-			var v SetSessionConfigOptionBoolean
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("SetSessionConfigOptionRequest: variant Boolean: %w", err)
-			}
-			u.Boolean = &v
+		if names.has("type") && names.has("value") && disc.Value == "" && t.fits("Boolean", decodeVariant(b, &u.Boolean, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("value") {
-			var v SetSessionConfigOptionOther
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("SetSessionConfigOptionRequest: variant Other: %w", err)
-			}
-			u.Other = &v
+		if names.has("type") && names.has("value") && !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
 			return nil
 		}
 	}
-	{
-		var v SetSessionConfigOptionId
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Id = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v SetSessionConfigOptionBoolean
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Boolean = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Id", decodeVariant(b, &u.Id, opts)) {
+		return nil
 	}
-	{
-		var v SetSessionConfigOptionOther
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Other = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Boolean", decodeVariant(b, &u.Boolean, opts)) {
+		return nil
 	}
-	return errors.New("SetSessionConfigOptionRequest: no matching variant")
+	if !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u SetSessionConfigOptionRequest) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -13941,9 +16042,28 @@ type SetSessionConfigOptionResponse struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The full set of configuration options and their current values.
 	ConfigOptions []SessionConfigOption `json:"configOptions"`
+}
+
+func (v *SetSessionConfigOptionResponse) fields() any {
+	type Plain SetSessionConfigOptionResponse
+	return &struct {
+		*Plain
+		ConfigOptions lenientList[SessionConfigOption] `json:"configOptions"`
+	}{Plain: (*Plain)(v), ConfigOptions: lenientList[SessionConfigOption]{to: &v.ConfigOptions, strict: true}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *SetSessionConfigOptionResponse) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var setSessionConfigOptionResponseMembers = []member{{name: "configOptions"}}
+
+func (v *SetSessionConfigOptionResponse) members() []member {
+	return setSessionConfigOptionResponseMembers
 }
 
 func (v *SetSessionConfigOptionResponse) Validate() error {
@@ -13973,7 +16093,7 @@ type SetSessionTitleRequest struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the session to rename.
 	SessionId SessionId `json:"sessionId"`
 	// The new title for the session, in plain text.
@@ -13985,6 +16105,17 @@ type SetSessionTitleRequest struct {
 	// validation rules, the Agent MUST respond with '-32602' (Invalid params).
 	// The error message explains why the title is invalid.
 	Title string `json:"title"`
+}
+
+func (v *SetSessionTitleRequest) fields() any {
+	type Plain SetSessionTitleRequest
+	return (*Plain)(v)
+}
+
+var setSessionTitleRequestMembers = []member{{name: "sessionId"}, {name: "title"}}
+
+func (v *SetSessionTitleRequest) members() []member {
+	return setSessionTitleRequestMembers
 }
 
 func (v *SetSessionTitleRequest) Validate() error {
@@ -14003,12 +16134,23 @@ type SetSessionTitleResponse struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The title the Agent stored, in plain text.
 	//
 	// It differs from the requested title if the Agent normalized it. Clients SHOULD
 	// display this value rather than the one they sent.
 	Title string `json:"title"`
+}
+
+func (v *SetSessionTitleResponse) fields() any {
+	type Plain SetSessionTitleResponse
+	return (*Plain)(v)
+}
+
+var setSessionTitleResponseMembers = []member{{name: "title"}}
+
+func (v *SetSessionTitleResponse) members() []member {
+	return setSessionTitleResponseMembers
 }
 
 func (v *SetSessionTitleResponse) Validate() error {
@@ -14036,7 +16178,7 @@ type Skill struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Human-readable description of what the skill does, shown to users.
 	// May contain Markdown.
 	Description string `json:"description"`
@@ -14052,6 +16194,25 @@ type Skill struct {
 	// Omitted and 'null' are equivalent and mean the skill has no such file,
 	// as with a skill that is built into the Agent or served by an MCP server.
 	Path *AbsolutePath `json:"path,omitzero"`
+}
+
+func (v *Skill) fields() any {
+	type Plain Skill
+	return &struct {
+		*Plain
+		Path lenient[*AbsolutePath] `json:"path"`
+	}{Plain: (*Plain)(v), Path: lenient[*AbsolutePath]{to: &v.Path}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *Skill) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var skillMembers = []member{{name: "description"}, {name: "name"}}
+
+func (v *Skill) members() []member {
+	return skillMembers
 }
 
 func (v *Skill) Validate() error {
@@ -14082,12 +16243,23 @@ type SkillReference struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The 'name' of a 'skill' entry in the session's current command list.
 	//
 	// Required and non-null. The Agent MUST reject the prompt with '-32602'
 	// when it cannot resolve the name to a skill the user can invoke.
 	Name string `json:"name"`
+}
+
+func (v *SkillReference) fields() any {
+	type Plain SkillReference
+	return (*Plain)(v)
+}
+
+var skillReferenceMembers = []member{{name: "name"}}
+
+func (v *SkillReference) members() []member {
+	return skillReferenceMembers
 }
 
 func (v *SkillReference) Validate() error {
@@ -14141,7 +16313,7 @@ type StateUpdateRunning struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Work running independently of foreground work, as a complete snapshot.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting
@@ -14150,8 +16322,27 @@ type StateUpdateRunning struct {
 	// update for the session.
 	//
 	// See protocol docs: [Background Work](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#background-work)
-	Background []BackgroundWork `json:"background,omitempty"`
+	Background []BackgroundWork `json:"background,omitzero"`
 	State      string           `json:"state"`
+}
+
+func (v *StateUpdateRunning) fields() any {
+	type Plain StateUpdateRunning
+	return &struct {
+		*Plain
+		Background lenient[[]BackgroundWork] `json:"background"`
+	}{Plain: (*Plain)(v), Background: lenient[[]BackgroundWork]{to: &v.Background}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *StateUpdateRunning) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var stateUpdateRunningMembers = []member{{name: "state"}}
+
+func (v *StateUpdateRunning) members() []member {
+	return stateUpdateRunningMembers
 }
 
 func (v *StateUpdateRunning) Validate() error {
@@ -14165,7 +16356,7 @@ type StateUpdateIdle struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Work running independently of foreground work, as a complete snapshot.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting
@@ -14174,7 +16365,7 @@ type StateUpdateIdle struct {
 	// update for the session.
 	//
 	// See protocol docs: [Background Work](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#background-work)
-	Background []BackgroundWork `json:"background,omitempty"`
+	Background []BackgroundWork `json:"background,omitzero"`
 	// The failure, as a JSON-RPC error object.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting failure details.
@@ -14189,6 +16380,27 @@ type StateUpdateIdle struct {
 	StopReason *string `json:"stopReason,omitzero"`
 }
 
+func (v *StateUpdateIdle) fields() any {
+	type Plain StateUpdateIdle
+	return &struct {
+		*Plain
+		Background lenient[[]BackgroundWork] `json:"background"`
+		Error      lenient[*Error]           `json:"error"`
+		StopReason lenient[*string]          `json:"stopReason"`
+	}{Plain: (*Plain)(v), Background: lenient[[]BackgroundWork]{to: &v.Background}, Error: lenient[*Error]{to: &v.Error}, StopReason: lenient[*string]{to: &v.StopReason}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *StateUpdateIdle) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var stateUpdateIdleMembers = []member{{name: "state"}}
+
+func (v *StateUpdateIdle) members() []member {
+	return stateUpdateIdleMembers
+}
+
 func (v *StateUpdateIdle) Validate() error {
 	return nil
 }
@@ -14200,7 +16412,7 @@ type StateUpdateRequiresAction struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Work running independently of foreground work, as a complete snapshot.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting
@@ -14209,8 +16421,27 @@ type StateUpdateRequiresAction struct {
 	// update for the session.
 	//
 	// See protocol docs: [Background Work](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#background-work)
-	Background []BackgroundWork `json:"background,omitempty"`
+	Background []BackgroundWork `json:"background,omitzero"`
 	State      string           `json:"state"`
+}
+
+func (v *StateUpdateRequiresAction) fields() any {
+	type Plain StateUpdateRequiresAction
+	return &struct {
+		*Plain
+		Background lenient[[]BackgroundWork] `json:"background"`
+	}{Plain: (*Plain)(v), Background: lenient[[]BackgroundWork]{to: &v.Background}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *StateUpdateRequiresAction) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var stateUpdateRequiresActionMembers = []member{{name: "state"}}
+
+func (v *StateUpdateRequiresAction) members() []member {
+	return stateUpdateRequiresActionMembers
 }
 
 func (v *StateUpdateRequiresAction) Validate() error {
@@ -14225,7 +16456,7 @@ type StateUpdateUnknown struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Work running independently of foreground work, as a complete snapshot.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting
@@ -14234,8 +16465,27 @@ type StateUpdateUnknown struct {
 	// update for the session.
 	//
 	// See protocol docs: [Background Work](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#background-work)
-	Background []BackgroundWork `json:"background,omitempty"`
+	Background []BackgroundWork `json:"background,omitzero"`
 	State      string           `json:"state"`
+}
+
+func (v *StateUpdateUnknown) fields() any {
+	type Plain StateUpdateUnknown
+	return &struct {
+		*Plain
+		Background lenient[[]BackgroundWork] `json:"background"`
+	}{Plain: (*Plain)(v), Background: lenient[[]BackgroundWork]{to: &v.Background}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *StateUpdateUnknown) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var stateUpdateUnknownMembers = []member{{name: "state"}}
+
+func (v *StateUpdateUnknown) members() []member {
+	return stateUpdateUnknownMembers
 }
 
 func (v *StateUpdateUnknown) Validate() error {
@@ -14260,6 +16510,17 @@ type StateUpdateOther struct {
 	// extensions. Unknown values that do not begin with '_' are reserved for
 	// future ACP variants.
 	State string `json:"state"`
+}
+
+func (v *StateUpdateOther) fields() any {
+	type Plain StateUpdateOther
+	return (*Plain)(v)
+}
+
+var stateUpdateOtherMembers = []member{{name: "state"}}
+
+func (v *StateUpdateOther) members() []member {
+	return stateUpdateOtherMembers
 }
 
 func (v *StateUpdateOther) Validate() error {
@@ -14296,118 +16557,68 @@ func (u *StateUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "StateUpdate"}
 	var disc struct {
 		Value string `json:"state"`
 	}
 	_ = json.Unmarshal(b, &disc)
+	named := true
 	switch disc.Value {
 	case "running":
-		var v StateUpdateRunning
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("StateUpdate: variant Running: %w", err)
+		if t.fits("Running", decodeVariant(b, &u.Running, opts)) {
+			return nil
 		}
-		u.Running = &v
-		return nil
 	case "idle":
-		var v StateUpdateIdle
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("StateUpdate: variant Idle: %w", err)
+		if t.fits("Idle", decodeVariant(b, &u.Idle, opts)) {
+			return nil
 		}
-		u.Idle = &v
-		return nil
 	case "requires_action":
-		var v StateUpdateRequiresAction
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("StateUpdate: variant RequiresAction: %w", err)
+		if t.fits("RequiresAction", decodeVariant(b, &u.RequiresAction, opts)) {
+			return nil
 		}
-		u.RequiresAction = &v
-		return nil
 	case "unknown":
-		var v StateUpdateUnknown
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("StateUpdate: variant Unknown: %w", err)
+		if t.fits("Unknown", decodeVariant(b, &u.Unknown, opts)) {
+			return nil
 		}
-		u.Unknown = &v
-		return nil
+	default:
+		named = false
 	}
 	if names, ok := objectMembers(b); ok {
-		if names.has("state") {
-			var v StateUpdateRunning
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("StateUpdate: variant Running: %w", err)
-			}
-			u.Running = &v
+		if names.has("state") && disc.Value == "" && t.fits("Running", decodeVariant(b, &u.Running, opts)) {
 			return nil
 		}
-		if names.has("state") {
-			var v StateUpdateIdle
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("StateUpdate: variant Idle: %w", err)
-			}
-			u.Idle = &v
+		if names.has("state") && disc.Value == "" && t.fits("Idle", decodeVariant(b, &u.Idle, opts)) {
 			return nil
 		}
-		if names.has("state") {
-			var v StateUpdateRequiresAction
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("StateUpdate: variant RequiresAction: %w", err)
-			}
-			u.RequiresAction = &v
+		if names.has("state") && disc.Value == "" && t.fits("RequiresAction", decodeVariant(b, &u.RequiresAction, opts)) {
 			return nil
 		}
-		if names.has("state") {
-			var v StateUpdateUnknown
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("StateUpdate: variant Unknown: %w", err)
-			}
-			u.Unknown = &v
+		if names.has("state") && disc.Value == "" && t.fits("Unknown", decodeVariant(b, &u.Unknown, opts)) {
 			return nil
 		}
-		if names.has("state") {
-			var v StateUpdateOther
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("StateUpdate: variant Other: %w", err)
-			}
-			u.Other = &v
+		if names.has("state") && !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
 			return nil
 		}
 	}
-	{
-		var v StateUpdateRunning
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Running = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v StateUpdateIdle
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Idle = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Running", decodeVariant(b, &u.Running, opts)) {
+		return nil
 	}
-	{
-		var v StateUpdateRequiresAction
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.RequiresAction = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Idle", decodeVariant(b, &u.Idle, opts)) {
+		return nil
 	}
-	{
-		var v StateUpdateUnknown
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Unknown = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("RequiresAction", decodeVariant(b, &u.RequiresAction, opts)) {
+		return nil
 	}
-	{
-		var v StateUpdateOther
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Other = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Unknown", decodeVariant(b, &u.Unknown, opts)) {
+		return nil
 	}
-	return errors.New("StateUpdate: no matching variant")
+	if !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u StateUpdate) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -14503,9 +16714,20 @@ type StringMultiSelectItems struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Allowed enum values. Must contain at least one value.
 	Enum []string `json:"enum"`
+}
+
+func (v *StringMultiSelectItems) fields() any {
+	type Plain StringMultiSelectItems
+	return (*Plain)(v)
+}
+
+var stringMultiSelectItemsMembers = []member{{name: "enum", items: true}}
+
+func (v *StringMultiSelectItems) members() []member {
+	return stringMultiSelectItemsMembers
 }
 
 func (v *StringMultiSelectItems) Validate() error {
@@ -14525,7 +16747,7 @@ type StringPropertySchema struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Default value.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no default value is provided.
@@ -14538,7 +16760,7 @@ type StringPropertySchema struct {
 	// Must contain at least one value when present.
 	// Optional. Omitted and 'null' are equivalent and mean no untitled single-select choices are
 	// declared by 'enum'.
-	Enum []string `json:"enum,omitempty"`
+	Enum []string `json:"enum,omitzero"`
 	// String format.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean there is no format constraint.
@@ -14555,11 +16777,32 @@ type StringPropertySchema struct {
 	// Must contain at least one option when present.
 	// Optional. Omitted and 'null' are equivalent and mean no titled single-select choices are
 	// declared by 'oneOf'.
-	OneOf []EnumOption `json:"oneOf,omitempty"`
+	OneOf []EnumOption `json:"oneOf,omitzero"`
 	// Optional plain-text label for this field in the form.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no title is provided.
 	Title *string `json:"title,omitzero"`
+}
+
+func (v *StringPropertySchema) fields() any {
+	type Plain StringPropertySchema
+	return &struct {
+		*Plain
+		Default     lenient[*string] `json:"default"`
+		Description lenient[*string] `json:"description"`
+		Title       lenient[*string] `json:"title"`
+	}{Plain: (*Plain)(v), Default: lenient[*string]{to: &v.Default}, Description: lenient[*string]{to: &v.Description}, Title: lenient[*string]{to: &v.Title}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *StringPropertySchema) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var stringPropertySchemaMembers = []member{{name: "enum", optional: true, null: true, items: true}}
+
+func (v *StringPropertySchema) members() []member {
+	return stringPropertySchemaMembers
 }
 
 func (v *StringPropertySchema) Validate() error {
@@ -14583,11 +16826,24 @@ type SubagentSessionCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Permits the Client to cancel this child's current work without ending
 	// the session. Omitted and 'null' are equivalent and mean unsupported. An object (including
 	// '{}') means supported.
 	Cancel *SessionCancelCapabilities `json:"cancel,omitzero"`
+}
+
+func (v *SubagentSessionCapabilities) fields() any {
+	type Plain SubagentSessionCapabilities
+	return &struct {
+		*Plain
+		Cancel lenient[*SessionCancelCapabilities] `json:"cancel"`
+	}{Plain: (*Plain)(v), Cancel: lenient[*SessionCancelCapabilities]{to: &v.Cancel}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *SubagentSessionCapabilities) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
 }
 
 func (v *SubagentSessionCapabilities) Validate() error {
@@ -14677,6 +16933,28 @@ type SubagentUpdate struct {
 	Title Patch[string] `json:"title,omitzero"`
 }
 
+func (v *SubagentUpdate) fields() any {
+	type Plain SubagentUpdate
+	return &struct {
+		*Plain
+		Capabilities lenient[*SubagentSessionCapabilities] `json:"capabilities"`
+		Description  lenient[Patch[string]]                `json:"description"`
+		State        lenient[Patch[StateUpdate]]           `json:"state"`
+		Title        lenient[Patch[string]]                `json:"title"`
+	}{Plain: (*Plain)(v), Capabilities: lenient[*SubagentSessionCapabilities]{to: &v.Capabilities}, Description: lenient[Patch[string]]{to: &v.Description}, State: lenient[Patch[StateUpdate]]{to: &v.State}, Title: lenient[Patch[string]]{to: &v.Title}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *SubagentUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var subagentUpdateMembers = []member{{name: "sessionId"}}
+
+func (v *SubagentUpdate) members() []member {
+	return subagentUpdateMembers
+}
+
 func (v *SubagentUpdate) Validate() error {
 	if v.SessionId == "" {
 		return errors.New("sessionId is required")
@@ -14696,7 +16974,7 @@ type SystemPrompt struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The system prompt content.
 	//
 	// Agents advertising the capability MUST accept 'text' content blocks.
@@ -14712,6 +16990,17 @@ type SystemPrompt struct {
 	// Required. Agents MUST return an error for a mode they do not support rather than
 	// treating it as 'append' or 'override'.
 	Mode SystemPromptMode `json:"mode"`
+}
+
+func (v *SystemPrompt) fields() any {
+	type Plain SystemPrompt
+	return (*Plain)(v)
+}
+
+var systemPromptMembers = []member{{name: "content"}, {name: "mode"}}
+
+func (v *SystemPrompt) members() []member {
+	return systemPromptMembers
 }
 
 func (v *SystemPrompt) Validate() error {
@@ -14751,9 +17040,20 @@ type Terminal struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the terminal to display.
 	TerminalId TerminalId `json:"terminalId"`
+}
+
+func (v *Terminal) fields() any {
+	type Plain Terminal
+	return (*Plain)(v)
+}
+
+var terminalMembers = []member{{name: "terminalId"}}
+
+func (v *Terminal) members() []member {
+	return terminalMembers
 }
 
 func (v *Terminal) Validate() error {
@@ -14774,7 +17074,7 @@ type TerminalAuthCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *TerminalAuthCapabilities) Validate() error {
@@ -14790,7 +17090,7 @@ type TerminalCancelCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *TerminalCancelCapabilities) Validate() error {
@@ -14806,12 +17106,25 @@ type TerminalCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Permits the Client to cancel this terminal with 'terminal/cancel'.
 	//
 	// Omitted and 'null' are equivalent and mean unsupported. An object (including '{}')
 	// means supported. Agents SHOULD stop advertising it once the terminal reports 'exitStatus'.
 	Cancel *TerminalCancelCapabilities `json:"cancel,omitzero"`
+}
+
+func (v *TerminalCapabilities) fields() any {
+	type Plain TerminalCapabilities
+	return &struct {
+		*Plain
+		Cancel lenient[*TerminalCancelCapabilities] `json:"cancel"`
+	}{Plain: (*Plain)(v), Cancel: lenient[*TerminalCancelCapabilities]{to: &v.Cancel}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *TerminalCapabilities) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
 }
 
 func (v *TerminalCapabilities) Validate() error {
@@ -14828,7 +17141,7 @@ type TerminalExitStatus struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Process exit code as the platform reports it, when known. Negative values are
 	// allowed, for example signed Windows exit codes. Omitted and 'null' are equivalent.
 	ExitCode *int `json:"exitCode,omitzero"`
@@ -14838,6 +17151,20 @@ type TerminalExitStatus struct {
 	// include 'SIGTERM', 'SIGKILL', and 'SIGINT'. Other platforms may use a
 	// platform-specific name. Omitted and 'null' are equivalent.
 	Signal *string `json:"signal,omitzero"`
+}
+
+func (v *TerminalExitStatus) fields() any {
+	type Plain TerminalExitStatus
+	return &struct {
+		*Plain
+		ExitCode lenient[*int]    `json:"exitCode"`
+		Signal   lenient[*string] `json:"signal"`
+	}{Plain: (*Plain)(v), ExitCode: lenient[*int]{to: &v.ExitCode}, Signal: lenient[*string]{to: &v.Signal}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *TerminalExitStatus) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
 }
 
 func (v *TerminalExitStatus) Validate() error {
@@ -14854,9 +17181,20 @@ type TerminalOutput struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Base64-encoded replacement terminal output bytes.
 	Data string `json:"data"`
+}
+
+func (v *TerminalOutput) fields() any {
+	type Plain TerminalOutput
+	return (*Plain)(v)
+}
+
+var terminalOutputMembers = []member{{name: "data"}}
+
+func (v *TerminalOutput) members() []member {
+	return terminalOutputMembers
 }
 
 func (v *TerminalOutput) Validate() error {
@@ -14871,11 +17209,22 @@ type TerminalOutputChunk struct {
 	// This metadata is scoped to the chunk and does not patch stored metadata.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Independently base64-encoded terminal output bytes.
 	Data string `json:"data"`
 	// The terminal receiving these bytes.
 	TerminalId TerminalId `json:"terminalId"`
+}
+
+func (v *TerminalOutputChunk) fields() any {
+	type Plain TerminalOutputChunk
+	return (*Plain)(v)
+}
+
+var terminalOutputChunkMembers = []member{{name: "data"}, {name: "terminalId"}}
+
+func (v *TerminalOutputChunk) members() []member {
+	return terminalOutputChunkMembers
 }
 
 func (v *TerminalOutputChunk) Validate() error {
@@ -14892,11 +17241,22 @@ type TerminalSize struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Number of columns. At least 1.
 	Cols int `json:"cols"`
 	// Number of rows. At least 1.
 	Rows int `json:"rows"`
+}
+
+func (v *TerminalSize) fields() any {
+	type Plain TerminalSize
+	return (*Plain)(v)
+}
+
+var terminalSizeMembers = []member{{name: "cols"}, {name: "rows"}}
+
+func (v *TerminalSize) members() []member {
+	return terminalSizeMembers
 }
 
 func (v *TerminalSize) Validate() error {
@@ -14942,6 +17302,30 @@ type TerminalUpdate struct {
 	TerminalId TerminalId `json:"terminalId"`
 }
 
+func (v *TerminalUpdate) fields() any {
+	type Plain TerminalUpdate
+	return &struct {
+		*Plain
+		Capabilities lenient[Patch[TerminalCapabilities]] `json:"capabilities"`
+		Command      lenient[*string]                     `json:"command"`
+		Cwd          lenient[*AbsolutePath]               `json:"cwd"`
+		ExitStatus   lenient[*TerminalExitStatus]         `json:"exitStatus"`
+		Output       lenient[*TerminalOutput]             `json:"output"`
+		Size         lenient[*TerminalSize]               `json:"size"`
+	}{Plain: (*Plain)(v), Capabilities: lenient[Patch[TerminalCapabilities]]{to: &v.Capabilities}, Command: lenient[*string]{to: &v.Command}, Cwd: lenient[*AbsolutePath]{to: &v.Cwd}, ExitStatus: lenient[*TerminalExitStatus]{to: &v.ExitStatus}, Output: lenient[*TerminalOutput]{to: &v.Output}, Size: lenient[*TerminalSize]{to: &v.Size}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *TerminalUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var terminalUpdateMembers = []member{{name: "terminalId"}}
+
+func (v *TerminalUpdate) members() []member {
+	return terminalUpdateMembers
+}
+
 func (v *TerminalUpdate) Validate() error {
 	if v.TerminalId == "" {
 		return errors.New("terminalId is required")
@@ -14956,10 +17340,21 @@ type TextCommandInput struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Plain-text hint about the input the command expects. The Client can display it
 	// when the user hasn't provided input yet.
 	Hint string `json:"hint"`
+}
+
+func (v *TextCommandInput) fields() any {
+	type Plain TextCommandInput
+	return (*Plain)(v)
+}
+
+var textCommandInputMembers = []member{{name: "hint"}}
+
+func (v *TextCommandInput) members() []member {
+	return textCommandInputMembers
 }
 
 func (v *TextCommandInput) Validate() error {
@@ -14973,13 +17368,32 @@ type TextContent struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Optional annotations that help Clients decide how to display or route this content.
 	//
 	// Omitted and 'null' are equivalent and mean no annotations are provided.
 	Annotations *Annotations `json:"annotations,omitzero"`
 	// Text payload carried by this content block. It may be plain text or Markdown.
 	Text string `json:"text"`
+}
+
+func (v *TextContent) fields() any {
+	type Plain TextContent
+	return &struct {
+		*Plain
+		Annotations lenient[*Annotations] `json:"annotations"`
+	}{Plain: (*Plain)(v), Annotations: lenient[*Annotations]{to: &v.Annotations}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *TextContent) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var textContentMembers = []member{{name: "text"}}
+
+func (v *TextContent) members() []member {
+	return textContentMembers
 }
 
 func (v *TextContent) Validate() error {
@@ -14993,7 +17407,7 @@ type TextResourceContents struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// MIME type describing the encoded media payload.
 	//
 	// Omitted and 'null' are equivalent and mean the MIME type is not specified.
@@ -15002,6 +17416,25 @@ type TextResourceContents struct {
 	Text string `json:"text"`
 	// URI associated with this resource or media payload.
 	Uri string `json:"uri"`
+}
+
+func (v *TextResourceContents) fields() any {
+	type Plain TextResourceContents
+	return &struct {
+		*Plain
+		MimeType lenient[*MediaType] `json:"mimeType"`
+	}{Plain: (*Plain)(v), MimeType: lenient[*MediaType]{to: &v.MimeType}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *TextResourceContents) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var textResourceContentsMembers = []member{{name: "text"}, {name: "uri"}}
+
+func (v *TextResourceContents) members() []member {
+	return textResourceContentsMembers
 }
 
 func (v *TextResourceContents) Validate() error {
@@ -15015,9 +17448,20 @@ type TitledMultiSelectItems struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Titled enum options. Must contain at least one option.
 	AnyOf []EnumOption `json:"anyOf"`
+}
+
+func (v *TitledMultiSelectItems) fields() any {
+	type Plain TitledMultiSelectItems
+	return (*Plain)(v)
+}
+
+var titledMultiSelectItemsMembers = []member{{name: "anyOf"}}
+
+func (v *TitledMultiSelectItems) members() []member {
+	return titledMultiSelectItemsMembers
 }
 
 func (v *TitledMultiSelectItems) Validate() error {
@@ -15058,7 +17502,7 @@ type TokenUsage struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The model that processed these tokens. An update that has a 'model' covers calls
 	// to that model only.
 	//
@@ -15071,6 +17515,25 @@ type TokenUsage struct {
 	Model *string `json:"model,omitzero"`
 	// The token counts that this update reports.
 	Usage Usage `json:"usage"`
+}
+
+func (v *TokenUsage) fields() any {
+	type Plain TokenUsage
+	return &struct {
+		*Plain
+		Model lenient[*string] `json:"model"`
+	}{Plain: (*Plain)(v), Model: lenient[*string]{to: &v.Model}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *TokenUsage) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var tokenUsageMembers = []member{{name: "usage"}}
+
+func (v *TokenUsage) members() []member {
+	return tokenUsageMembers
 }
 
 func (v *TokenUsage) Validate() error {
@@ -15089,7 +17552,7 @@ type ToolCallCancelCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *ToolCallCancelCapabilities) Validate() error {
@@ -15105,12 +17568,25 @@ type ToolCallCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Permits the Client to cancel this tool call with 'tool_call/cancel'.
 	//
 	// Omitted and 'null' are equivalent and mean unsupported. An object (including '{}')
 	// means supported. Agents SHOULD stop advertising it once the tool call reaches a final status.
 	Cancel *ToolCallCancelCapabilities `json:"cancel,omitzero"`
+}
+
+func (v *ToolCallCapabilities) fields() any {
+	type Plain ToolCallCapabilities
+	return &struct {
+		*Plain
+		Cancel lenient[*ToolCallCancelCapabilities] `json:"cancel"`
+	}{Plain: (*Plain)(v), Cancel: lenient[*ToolCallCancelCapabilities]{to: &v.Cancel}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *ToolCallCapabilities) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
 }
 
 func (v *ToolCallCapabilities) Validate() error {
@@ -15130,10 +17606,21 @@ type ToolCallContentContent struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The actual content block.
 	Content ContentBlock `json:"content"`
 	Type    string       `json:"type"`
+}
+
+func (v *ToolCallContentContent) fields() any {
+	type Plain ToolCallContentContent
+	return (*Plain)(v)
+}
+
+var toolCallContentContentMembers = []member{{name: "content"}, {name: "type"}}
+
+func (v *ToolCallContentContent) members() []member {
+	return toolCallContentContentMembers
 }
 
 func (v *ToolCallContentContent) Validate() error {
@@ -15150,7 +17637,7 @@ type ToolCallContentDiff struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Structured file changes described by this diff. Agents MUST include at least one entry.
 	//
 	// Clients can use this field without parsing patch text to determine affected paths.
@@ -15161,6 +17648,26 @@ type ToolCallContentDiff struct {
 	// equivalent and mean no renderable patch text was provided.
 	Patch *DiffPatch `json:"patch,omitzero"`
 	Type  string     `json:"type"`
+}
+
+func (v *ToolCallContentDiff) fields() any {
+	type Plain ToolCallContentDiff
+	return &struct {
+		*Plain
+		Changes lenientList[DiffChange] `json:"changes"`
+		Patch   lenient[*DiffPatch]     `json:"patch"`
+	}{Plain: (*Plain)(v), Changes: lenientList[DiffChange]{to: &v.Changes, strict: true}, Patch: lenient[*DiffPatch]{to: &v.Patch}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *ToolCallContentDiff) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var toolCallContentDiffMembers = []member{{name: "changes"}, {name: "type"}}
+
+func (v *ToolCallContentDiff) members() []member {
+	return toolCallContentDiffMembers
 }
 
 func (v *ToolCallContentDiff) Validate() error {
@@ -15177,10 +17684,21 @@ type ToolCallContentTerminal struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the terminal to display.
 	TerminalId TerminalId `json:"terminalId"`
 	Type       string     `json:"type"`
+}
+
+func (v *ToolCallContentTerminal) fields() any {
+	type Plain ToolCallContentTerminal
+	return (*Plain)(v)
+}
+
+var toolCallContentTerminalMembers = []member{{name: "terminalId"}, {name: "type"}}
+
+func (v *ToolCallContentTerminal) members() []member {
+	return toolCallContentTerminalMembers
 }
 
 func (v *ToolCallContentTerminal) Validate() error {
@@ -15197,10 +17715,21 @@ type ToolCallContentSession struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The referenced session.
 	SessionId SessionId `json:"sessionId"`
 	Type      string    `json:"type"`
+}
+
+func (v *ToolCallContentSession) fields() any {
+	type Plain ToolCallContentSession
+	return (*Plain)(v)
+}
+
+var toolCallContentSessionMembers = []member{{name: "sessionId"}, {name: "type"}}
+
+func (v *ToolCallContentSession) members() []member {
+	return toolCallContentSessionMembers
 }
 
 func (v *ToolCallContentSession) Validate() error {
@@ -15226,6 +17755,17 @@ type ToolCallContentOther struct {
 	// extensions. Unknown values that do not begin with '_' are reserved for
 	// future ACP variants.
 	Type string `json:"type"`
+}
+
+func (v *ToolCallContentOther) fields() any {
+	type Plain ToolCallContentOther
+	return (*Plain)(v)
+}
+
+var toolCallContentOtherMembers = []member{{name: "type"}}
+
+func (v *ToolCallContentOther) members() []member {
+	return toolCallContentOtherMembers
 }
 
 func (v *ToolCallContentOther) Validate() error {
@@ -15259,118 +17799,68 @@ func (u *ToolCallContent) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "ToolCallContent"}
 	var disc struct {
 		Value string `json:"type"`
 	}
 	_ = json.Unmarshal(b, &disc)
+	named := true
 	switch disc.Value {
 	case "content":
-		var v ToolCallContentContent
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("ToolCallContent: variant Content: %w", err)
+		if t.fits("Content", decodeVariant(b, &u.Content, opts)) {
+			return nil
 		}
-		u.Content = &v
-		return nil
 	case "diff":
-		var v ToolCallContentDiff
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("ToolCallContent: variant Diff: %w", err)
+		if t.fits("Diff", decodeVariant(b, &u.Diff, opts)) {
+			return nil
 		}
-		u.Diff = &v
-		return nil
 	case "terminal":
-		var v ToolCallContentTerminal
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("ToolCallContent: variant Terminal: %w", err)
+		if t.fits("Terminal", decodeVariant(b, &u.Terminal, opts)) {
+			return nil
 		}
-		u.Terminal = &v
-		return nil
 	case "session":
-		var v ToolCallContentSession
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("ToolCallContent: variant Session: %w", err)
+		if t.fits("Session", decodeVariant(b, &u.Session, opts)) {
+			return nil
 		}
-		u.Session = &v
-		return nil
+	default:
+		named = false
 	}
 	if names, ok := objectMembers(b); ok {
-		if names.has("type") && names.has("content") {
-			var v ToolCallContentContent
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("ToolCallContent: variant Content: %w", err)
-			}
-			u.Content = &v
+		if names.has("type") && names.has("content") && disc.Value == "" && t.fits("Content", decodeVariant(b, &u.Content, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("changes") {
-			var v ToolCallContentDiff
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("ToolCallContent: variant Diff: %w", err)
-			}
-			u.Diff = &v
+		if names.has("type") && names.has("changes") && disc.Value == "" && t.fits("Diff", decodeVariant(b, &u.Diff, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("terminalId") {
-			var v ToolCallContentTerminal
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("ToolCallContent: variant Terminal: %w", err)
-			}
-			u.Terminal = &v
+		if names.has("type") && names.has("terminalId") && disc.Value == "" && t.fits("Terminal", decodeVariant(b, &u.Terminal, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("sessionId") {
-			var v ToolCallContentSession
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("ToolCallContent: variant Session: %w", err)
-			}
-			u.Session = &v
+		if names.has("type") && names.has("sessionId") && disc.Value == "" && t.fits("Session", decodeVariant(b, &u.Session, opts)) {
 			return nil
 		}
-		if names.has("type") {
-			var v ToolCallContentOther
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("ToolCallContent: variant Other: %w", err)
-			}
-			u.Other = &v
+		if names.has("type") && !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
 			return nil
 		}
 	}
-	{
-		var v ToolCallContentContent
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Content = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v ToolCallContentDiff
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Diff = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Content", decodeVariant(b, &u.Content, opts)) {
+		return nil
 	}
-	{
-		var v ToolCallContentTerminal
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Terminal = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Diff", decodeVariant(b, &u.Diff, opts)) {
+		return nil
 	}
-	{
-		var v ToolCallContentSession
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Session = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Terminal", decodeVariant(b, &u.Terminal, opts)) {
+		return nil
 	}
-	{
-		var v ToolCallContentOther
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Other = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Session", decodeVariant(b, &u.Session, opts)) {
+		return nil
 	}
-	return errors.New("ToolCallContent: no matching variant")
+	if !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u ToolCallContent) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -15462,11 +17952,22 @@ type ToolCallContentChunk struct {
 	// This metadata is scoped to the chunk and does not patch stored metadata.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// A single item of content produced by the tool call.
 	Content ToolCallContent `json:"content"`
 	// The ID of the tool call this content belongs to.
 	ToolCallId ToolCallId `json:"toolCallId"`
+}
+
+func (v *ToolCallContentChunk) fields() any {
+	type Plain ToolCallContentChunk
+	return (*Plain)(v)
+}
+
+var toolCallContentChunkMembers = []member{{name: "content"}, {name: "toolCallId"}}
+
+func (v *ToolCallContentChunk) members() []member {
+	return toolCallContentChunkMembers
 }
 
 func (v *ToolCallContentChunk) Validate() error {
@@ -15494,12 +17995,31 @@ type ToolCallLocation struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Optional 1-based line number within the file. Omitted and 'null' are equivalent and
 	// mean no specific line. '0' is invalid.
 	Line *int `json:"line,omitzero"`
 	// The absolute file path being accessed or modified.
 	Path AbsolutePath `json:"path"`
+}
+
+func (v *ToolCallLocation) fields() any {
+	type Plain ToolCallLocation
+	return &struct {
+		*Plain
+		Line lenient[*int] `json:"line"`
+	}{Plain: (*Plain)(v), Line: lenient[*int]{to: &v.Line}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *ToolCallLocation) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var toolCallLocationMembers = []member{{name: "path"}}
+
+func (v *ToolCallLocation) members() []member {
+	return toolCallLocationMembers
 }
 
 func (v *ToolCallLocation) Validate() error {
@@ -15516,13 +18036,24 @@ type ToolCallPermissionSubject struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Details about the tool call requiring permission.
 	//
 	// Clients apply this to their stored tool call exactly like a 'tool_call_update'
 	// notification, in the order it was received, before showing the prompt. A first-seen
 	// 'toolCallId' creates the tool call.
 	ToolCall ToolCallUpdate `json:"toolCall"`
+}
+
+func (v *ToolCallPermissionSubject) fields() any {
+	type Plain ToolCallPermissionSubject
+	return (*Plain)(v)
+}
+
+var toolCallPermissionSubjectMembers = []member{{name: "toolCall"}}
+
+func (v *ToolCallPermissionSubject) members() []member {
+	return toolCallPermissionSubjectMembers
 }
 
 func (v *ToolCallPermissionSubject) Validate() error {
@@ -15578,7 +18109,7 @@ type ToolCallUpdate struct {
 	// the whole previous value. A new tool call starts with none.
 	Capabilities Patch[ToolCallCapabilities] `json:"capabilities,omitzero"`
 	// Content produced by the tool call.
-	Content []ToolCallContent `json:"content,omitempty"`
+	Content []ToolCallContent `json:"content,omitzero"`
 	// The category of tool being invoked.
 	// Helps Clients choose appropriate icons and UI treatment.
 	//
@@ -15587,7 +18118,7 @@ type ToolCallUpdate struct {
 	Kind Patch[ToolKind] `json:"kind,omitzero"`
 	// File locations affected by this tool call.
 	// Enables "follow-along" features in Clients.
-	Locations []ToolCallLocation `json:"locations,omitempty"`
+	Locations []ToolCallLocation `json:"locations,omitzero"`
 	// Programmatic name of the tool being invoked.
 	//
 	// This field is optional and has patch semantics. Omission means no
@@ -15612,6 +18143,31 @@ type ToolCallUpdate struct {
 	Title Patch[string] `json:"title,omitzero"`
 	// Unique identifier for this tool call within the session.
 	ToolCallId ToolCallId `json:"toolCallId"`
+}
+
+func (v *ToolCallUpdate) fields() any {
+	type Plain ToolCallUpdate
+	return &struct {
+		*Plain
+		Capabilities lenient[Patch[ToolCallCapabilities]] `json:"capabilities"`
+		Content      lenientList[ToolCallContent]         `json:"content"`
+		Kind         lenient[Patch[ToolKind]]             `json:"kind"`
+		Locations    lenientList[ToolCallLocation]        `json:"locations"`
+		Name         lenient[Patch[string]]               `json:"name"`
+		Status       lenient[Patch[ToolCallStatus]]       `json:"status"`
+		Title        lenient[Patch[string]]               `json:"title"`
+	}{Plain: (*Plain)(v), Capabilities: lenient[Patch[ToolCallCapabilities]]{to: &v.Capabilities}, Content: lenientList[ToolCallContent]{to: &v.Content}, Kind: lenient[Patch[ToolKind]]{to: &v.Kind}, Locations: lenientList[ToolCallLocation]{to: &v.Locations}, Name: lenient[Patch[string]]{to: &v.Name}, Status: lenient[Patch[ToolCallStatus]]{to: &v.Status}, Title: lenient[Patch[string]]{to: &v.Title}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *ToolCallUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var toolCallUpdateMembers = []member{{name: "toolCallId"}}
+
+func (v *ToolCallUpdate) members() []member {
+	return toolCallUpdateMembers
 }
 
 func (v *ToolCallUpdate) Validate() error {
@@ -15660,7 +18216,7 @@ type UnknownStateUpdate struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Work running independently of foreground work, as a complete snapshot.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting
@@ -15669,7 +18225,20 @@ type UnknownStateUpdate struct {
 	// update for the session.
 	//
 	// See protocol docs: [Background Work](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#background-work)
-	Background []BackgroundWork `json:"background,omitempty"`
+	Background []BackgroundWork `json:"background,omitzero"`
+}
+
+func (v *UnknownStateUpdate) fields() any {
+	type Plain UnknownStateUpdate
+	return &struct {
+		*Plain
+		Background lenient[[]BackgroundWork] `json:"background"`
+	}{Plain: (*Plain)(v), Background: lenient[[]BackgroundWork]{to: &v.Background}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnknownStateUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
 }
 
 func (v *UnknownStateUpdate) Validate() error {
@@ -15683,11 +18252,11 @@ type UnstableAnnotations struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Intended recipients for this content, such as the user or assistant.
 	//
 	// Omitted and 'null' are equivalent and mean no audience is specified.
-	Audience []Role `json:"audience,omitempty"`
+	Audience []Role `json:"audience,omitzero"`
 	// Timestamp indicating when the underlying resource was last modified.
 	//
 	// Should be an ISO 8601 formatted string (e.g., "2025-01-12T15:00:58Z"), as in MCP.
@@ -15699,6 +18268,21 @@ type UnstableAnnotations struct {
 	//
 	// Omitted and 'null' are equivalent and mean no priority is specified.
 	Priority *float64 `json:"priority,omitzero"`
+}
+
+func (v *UnstableAnnotations) fields() any {
+	type Plain UnstableAnnotations
+	return &struct {
+		*Plain
+		Audience     lenientList[Role] `json:"audience"`
+		LastModified lenient[*string]  `json:"lastModified"`
+		Priority     lenient[*float64] `json:"priority"`
+	}{Plain: (*Plain)(v), Audience: lenientList[Role]{to: &v.Audience}, LastModified: lenient[*string]{to: &v.LastModified}, Priority: lenient[*float64]{to: &v.Priority}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableAnnotations) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
 }
 
 func (v *UnstableAnnotations) Validate() error {
@@ -15723,9 +18307,20 @@ type UnstableArchiveSessionRequest struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the session to archive.
 	SessionId UnstableSessionId `json:"sessionId"`
+}
+
+func (v *UnstableArchiveSessionRequest) fields() any {
+	type Plain UnstableArchiveSessionRequest
+	return (*Plain)(v)
+}
+
+var unstableArchiveSessionRequestMembers = []member{{name: "sessionId"}}
+
+func (v *UnstableArchiveSessionRequest) members() []member {
+	return unstableArchiveSessionRequestMembers
 }
 
 func (v *UnstableArchiveSessionRequest) Validate() error {
@@ -15746,7 +18341,7 @@ type UnstableArchiveSessionResponse struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *UnstableArchiveSessionResponse) Validate() error {
@@ -15760,7 +18355,7 @@ type UnstableAudioContent struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Optional annotations that help Clients decide how to display or route this content.
 	//
 	// Omitted and 'null' are equivalent and mean no annotations are provided.
@@ -15769,6 +18364,25 @@ type UnstableAudioContent struct {
 	Data string `json:"data"`
 	// MIME type describing the encoded media payload.
 	MimeType MediaType `json:"mimeType"`
+}
+
+func (v *UnstableAudioContent) fields() any {
+	type Plain UnstableAudioContent
+	return &struct {
+		*Plain
+		Annotations lenient[*UnstableAnnotations] `json:"annotations"`
+	}{Plain: (*Plain)(v), Annotations: lenient[*UnstableAnnotations]{to: &v.Annotations}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableAudioContent) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableAudioContentMembers = []member{{name: "data"}, {name: "mimeType"}}
+
+func (v *UnstableAudioContent) members() []member {
+	return unstableAudioContentMembers
 }
 
 func (v *UnstableAudioContent) Validate() error {
@@ -15788,7 +18402,7 @@ type UnstableAvailableCommandCommand struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Human-readable description of what the command does.
 	// May contain Markdown.
 	Description string `json:"description"`
@@ -15801,6 +18415,25 @@ type UnstableAvailableCommandCommand struct {
 	// MUST NOT contain whitespace and MUST be unique within the command list.
 	Name string `json:"name"`
 	Type string `json:"type"`
+}
+
+func (v *UnstableAvailableCommandCommand) fields() any {
+	type Plain UnstableAvailableCommandCommand
+	return &struct {
+		*Plain
+		Input lenient[*UnstableAvailableCommandInput] `json:"input"`
+	}{Plain: (*Plain)(v), Input: lenient[*UnstableAvailableCommandInput]{to: &v.Input}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableAvailableCommandCommand) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableAvailableCommandCommandMembers = []member{{name: "description"}, {name: "name"}, {name: "type"}}
+
+func (v *UnstableAvailableCommandCommand) members() []member {
+	return unstableAvailableCommandCommandMembers
 }
 
 func (v *UnstableAvailableCommandCommand) Validate() error {
@@ -15821,7 +18454,7 @@ type UnstableAvailableCommandSkill struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Human-readable description of what the skill does, shown to users.
 	// May contain Markdown.
 	Description string `json:"description"`
@@ -15838,6 +18471,25 @@ type UnstableAvailableCommandSkill struct {
 	// as with a skill that is built into the Agent or served by an MCP server.
 	Path *AbsolutePath `json:"path,omitzero"`
 	Type string        `json:"type"`
+}
+
+func (v *UnstableAvailableCommandSkill) fields() any {
+	type Plain UnstableAvailableCommandSkill
+	return &struct {
+		*Plain
+		Path lenient[*AbsolutePath] `json:"path"`
+	}{Plain: (*Plain)(v), Path: lenient[*AbsolutePath]{to: &v.Path}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableAvailableCommandSkill) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableAvailableCommandSkillMembers = []member{{name: "description"}, {name: "name"}, {name: "type"}}
+
+func (v *UnstableAvailableCommandSkill) members() []member {
+	return unstableAvailableCommandSkillMembers
 }
 
 func (v *UnstableAvailableCommandSkill) Validate() error {
@@ -15866,6 +18518,17 @@ type UnstableAvailableCommandOther struct {
 	// extensions. Unknown values that do not begin with '_' are reserved for
 	// future ACP variants.
 	Type string `json:"type"`
+}
+
+func (v *UnstableAvailableCommandOther) fields() any {
+	type Plain UnstableAvailableCommandOther
+	return (*Plain)(v)
+}
+
+var unstableAvailableCommandOtherMembers = []member{{name: "description"}, {name: "name"}, {name: "type"}}
+
+func (v *UnstableAvailableCommandOther) members() []member {
+	return unstableAvailableCommandOtherMembers
 }
 
 func (v *UnstableAvailableCommandOther) Validate() error {
@@ -15903,74 +18566,48 @@ func (u *UnstableAvailableCommand) UnmarshalJSONFrom(dec *jsontext.Decoder) erro
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "UnstableAvailableCommand"}
 	var disc struct {
 		Value string `json:"type"`
 	}
 	_ = json.Unmarshal(b, &disc)
+	named := true
 	switch disc.Value {
 	case "command":
-		var v UnstableAvailableCommandCommand
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("UnstableAvailableCommand: variant Command: %w", err)
+		if t.fits("Command", decodeVariant(b, &u.Command, opts)) {
+			return nil
 		}
-		u.Command = &v
-		return nil
 	case "skill":
-		var v UnstableAvailableCommandSkill
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("UnstableAvailableCommand: variant Skill: %w", err)
+		if t.fits("Skill", decodeVariant(b, &u.Skill, opts)) {
+			return nil
 		}
-		u.Skill = &v
-		return nil
+	default:
+		named = false
 	}
 	if names, ok := objectMembers(b); ok {
-		if names.has("type") && names.has("name") && names.has("description") {
-			var v UnstableAvailableCommandCommand
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableAvailableCommand: variant Command: %w", err)
-			}
-			u.Command = &v
+		if names.has("type") && names.has("name") && names.has("description") && disc.Value == "" && t.fits("Command", decodeVariant(b, &u.Command, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("name") && names.has("description") {
-			var v UnstableAvailableCommandSkill
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableAvailableCommand: variant Skill: %w", err)
-			}
-			u.Skill = &v
+		if names.has("type") && names.has("name") && names.has("description") && disc.Value == "" && t.fits("Skill", decodeVariant(b, &u.Skill, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("name") && names.has("description") {
-			var v UnstableAvailableCommandOther
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableAvailableCommand: variant Other: %w", err)
-			}
-			u.Other = &v
+		if names.has("type") && names.has("name") && names.has("description") && !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
 			return nil
 		}
 	}
-	{
-		var v UnstableAvailableCommandCommand
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Command = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v UnstableAvailableCommandSkill
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Skill = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Command", decodeVariant(b, &u.Command, opts)) {
+		return nil
 	}
-	{
-		var v UnstableAvailableCommandOther
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Other = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Skill", decodeVariant(b, &u.Skill, opts)) {
+		return nil
 	}
-	return errors.New("UnstableAvailableCommand: no matching variant")
+	if !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u UnstableAvailableCommand) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -16031,11 +18668,22 @@ type UnstableAvailableCommandInputText struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Plain-text hint about the input the command expects. The Client can display it
 	// when the user hasn't provided input yet.
 	Hint string `json:"hint"`
 	Type string `json:"type"`
+}
+
+func (v *UnstableAvailableCommandInputText) fields() any {
+	type Plain UnstableAvailableCommandInputText
+	return (*Plain)(v)
+}
+
+var unstableAvailableCommandInputTextMembers = []member{{name: "hint"}, {name: "type"}}
+
+func (v *UnstableAvailableCommandInputText) members() []member {
+	return unstableAvailableCommandInputTextMembers
 }
 
 func (v *UnstableAvailableCommandInputText) Validate() error {
@@ -16059,6 +18707,17 @@ type UnstableAvailableCommandInputOther struct {
 	// extensions. Unknown values that do not begin with '_' are reserved for
 	// future ACP variants.
 	Type string `json:"type"`
+}
+
+func (v *UnstableAvailableCommandInputOther) fields() any {
+	type Plain UnstableAvailableCommandInputOther
+	return (*Plain)(v)
+}
+
+var unstableAvailableCommandInputOtherMembers = []member{{name: "type"}}
+
+func (v *UnstableAvailableCommandInputOther) members() []member {
+	return unstableAvailableCommandInputOtherMembers
 }
 
 func (v *UnstableAvailableCommandInputOther) Validate() error {
@@ -16087,52 +18746,38 @@ func (u *UnstableAvailableCommandInput) UnmarshalJSONFrom(dec *jsontext.Decoder)
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "UnstableAvailableCommandInput"}
 	var disc struct {
 		Value string `json:"type"`
 	}
 	_ = json.Unmarshal(b, &disc)
+	named := true
 	switch disc.Value {
 	case "text":
-		var v UnstableAvailableCommandInputText
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("UnstableAvailableCommandInput: variant Text: %w", err)
+		if t.fits("Text", decodeVariant(b, &u.Text, opts)) {
+			return nil
 		}
-		u.Text = &v
-		return nil
+	default:
+		named = false
 	}
 	if names, ok := objectMembers(b); ok {
-		if names.has("type") && names.has("hint") {
-			var v UnstableAvailableCommandInputText
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableAvailableCommandInput: variant Text: %w", err)
-			}
-			u.Text = &v
+		if names.has("type") && names.has("hint") && disc.Value == "" && t.fits("Text", decodeVariant(b, &u.Text, opts)) {
 			return nil
 		}
-		if names.has("type") {
-			var v UnstableAvailableCommandInputOther
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableAvailableCommandInput: variant Other: %w", err)
-			}
-			u.Other = &v
+		if names.has("type") && !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
 			return nil
 		}
 	}
-	{
-		var v UnstableAvailableCommandInputText
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Text = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v UnstableAvailableCommandInputOther
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Other = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Text", decodeVariant(b, &u.Text, opts)) {
+		return nil
 	}
-	return errors.New("UnstableAvailableCommandInput: no matching variant")
+	if !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u UnstableAvailableCommandInput) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -16179,9 +18824,20 @@ type UnstableBackgroundSubagent struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the listed session.
 	SessionId UnstableSessionId `json:"sessionId"`
+}
+
+func (v *UnstableBackgroundSubagent) fields() any {
+	type Plain UnstableBackgroundSubagent
+	return (*Plain)(v)
+}
+
+var unstableBackgroundSubagentMembers = []member{{name: "sessionId"}}
+
+func (v *UnstableBackgroundSubagent) members() []member {
+	return unstableBackgroundSubagentMembers
 }
 
 func (v *UnstableBackgroundSubagent) Validate() error {
@@ -16198,9 +18854,20 @@ type UnstableBackgroundTerminal struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the listed terminal.
 	TerminalId TerminalId `json:"terminalId"`
+}
+
+func (v *UnstableBackgroundTerminal) fields() any {
+	type Plain UnstableBackgroundTerminal
+	return (*Plain)(v)
+}
+
+var unstableBackgroundTerminalMembers = []member{{name: "terminalId"}}
+
+func (v *UnstableBackgroundTerminal) members() []member {
+	return unstableBackgroundTerminalMembers
 }
 
 func (v *UnstableBackgroundTerminal) Validate() error {
@@ -16217,9 +18884,20 @@ type UnstableBackgroundToolCall struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the listed tool call.
 	ToolCallId ToolCallId `json:"toolCallId"`
+}
+
+func (v *UnstableBackgroundToolCall) fields() any {
+	type Plain UnstableBackgroundToolCall
+	return (*Plain)(v)
+}
+
+var unstableBackgroundToolCallMembers = []member{{name: "toolCallId"}}
+
+func (v *UnstableBackgroundToolCall) members() []member {
+	return unstableBackgroundToolCallMembers
 }
 
 func (v *UnstableBackgroundToolCall) Validate() error {
@@ -16256,10 +18934,21 @@ type UnstableBackgroundWorkTerminal struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the listed terminal.
 	TerminalId TerminalId `json:"terminalId"`
 	Type       string     `json:"type"`
+}
+
+func (v *UnstableBackgroundWorkTerminal) fields() any {
+	type Plain UnstableBackgroundWorkTerminal
+	return (*Plain)(v)
+}
+
+var unstableBackgroundWorkTerminalMembers = []member{{name: "terminalId"}, {name: "type"}}
+
+func (v *UnstableBackgroundWorkTerminal) members() []member {
+	return unstableBackgroundWorkTerminalMembers
 }
 
 func (v *UnstableBackgroundWorkTerminal) Validate() error {
@@ -16278,10 +18967,21 @@ type UnstableBackgroundWorkToolCall struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the listed tool call.
 	ToolCallId ToolCallId `json:"toolCallId"`
 	Type       string     `json:"type"`
+}
+
+func (v *UnstableBackgroundWorkToolCall) fields() any {
+	type Plain UnstableBackgroundWorkToolCall
+	return (*Plain)(v)
+}
+
+var unstableBackgroundWorkToolCallMembers = []member{{name: "toolCallId"}, {name: "type"}}
+
+func (v *UnstableBackgroundWorkToolCall) members() []member {
+	return unstableBackgroundWorkToolCallMembers
 }
 
 func (v *UnstableBackgroundWorkToolCall) Validate() error {
@@ -16299,10 +18999,21 @@ type UnstableBackgroundWorkSubagent struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the listed session.
 	SessionId UnstableSessionId `json:"sessionId"`
 	Type      string            `json:"type"`
+}
+
+func (v *UnstableBackgroundWorkSubagent) fields() any {
+	type Plain UnstableBackgroundWorkSubagent
+	return (*Plain)(v)
+}
+
+var unstableBackgroundWorkSubagentMembers = []member{{name: "sessionId"}, {name: "type"}}
+
+func (v *UnstableBackgroundWorkSubagent) members() []member {
+	return unstableBackgroundWorkSubagentMembers
 }
 
 func (v *UnstableBackgroundWorkSubagent) Validate() error {
@@ -16327,6 +19038,17 @@ type UnstableBackgroundWorkOther struct {
 	// extensions. Unknown values that do not begin with '_' are reserved for
 	// future ACP variants.
 	Type string `json:"type"`
+}
+
+func (v *UnstableBackgroundWorkOther) fields() any {
+	type Plain UnstableBackgroundWorkOther
+	return (*Plain)(v)
+}
+
+var unstableBackgroundWorkOtherMembers = []member{{name: "type"}}
+
+func (v *UnstableBackgroundWorkOther) members() []member {
+	return unstableBackgroundWorkOtherMembers
 }
 
 func (v *UnstableBackgroundWorkOther) Validate() error {
@@ -16361,96 +19083,58 @@ func (u *UnstableBackgroundWork) UnmarshalJSONFrom(dec *jsontext.Decoder) error 
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "UnstableBackgroundWork"}
 	var disc struct {
 		Value string `json:"type"`
 	}
 	_ = json.Unmarshal(b, &disc)
+	named := true
 	switch disc.Value {
 	case "terminal":
-		var v UnstableBackgroundWorkTerminal
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("UnstableBackgroundWork: variant Terminal: %w", err)
+		if t.fits("Terminal", decodeVariant(b, &u.Terminal, opts)) {
+			return nil
 		}
-		u.Terminal = &v
-		return nil
 	case "tool_call":
-		var v UnstableBackgroundWorkToolCall
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("UnstableBackgroundWork: variant ToolCall: %w", err)
+		if t.fits("ToolCall", decodeVariant(b, &u.ToolCall, opts)) {
+			return nil
 		}
-		u.ToolCall = &v
-		return nil
 	case "subagent":
-		var v UnstableBackgroundWorkSubagent
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("UnstableBackgroundWork: variant Subagent: %w", err)
+		if t.fits("Subagent", decodeVariant(b, &u.Subagent, opts)) {
+			return nil
 		}
-		u.Subagent = &v
-		return nil
+	default:
+		named = false
 	}
 	if names, ok := objectMembers(b); ok {
-		if names.has("type") && names.has("terminalId") {
-			var v UnstableBackgroundWorkTerminal
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableBackgroundWork: variant Terminal: %w", err)
-			}
-			u.Terminal = &v
+		if names.has("type") && names.has("terminalId") && disc.Value == "" && t.fits("Terminal", decodeVariant(b, &u.Terminal, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("toolCallId") {
-			var v UnstableBackgroundWorkToolCall
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableBackgroundWork: variant ToolCall: %w", err)
-			}
-			u.ToolCall = &v
+		if names.has("type") && names.has("toolCallId") && disc.Value == "" && t.fits("ToolCall", decodeVariant(b, &u.ToolCall, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("sessionId") {
-			var v UnstableBackgroundWorkSubagent
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableBackgroundWork: variant Subagent: %w", err)
-			}
-			u.Subagent = &v
+		if names.has("type") && names.has("sessionId") && disc.Value == "" && t.fits("Subagent", decodeVariant(b, &u.Subagent, opts)) {
 			return nil
 		}
-		if names.has("type") {
-			var v UnstableBackgroundWorkOther
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableBackgroundWork: variant Other: %w", err)
-			}
-			u.Other = &v
+		if names.has("type") && !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
 			return nil
 		}
 	}
-	{
-		var v UnstableBackgroundWorkTerminal
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Terminal = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v UnstableBackgroundWorkToolCall
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.ToolCall = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Terminal", decodeVariant(b, &u.Terminal, opts)) {
+		return nil
 	}
-	{
-		var v UnstableBackgroundWorkSubagent
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Subagent = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("ToolCall", decodeVariant(b, &u.ToolCall, opts)) {
+		return nil
 	}
-	{
-		var v UnstableBackgroundWorkOther
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Other = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Subagent", decodeVariant(b, &u.Subagent, opts)) {
+		return nil
 	}
-	return errors.New("UnstableBackgroundWork: no matching variant")
+	if !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u UnstableBackgroundWork) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -16523,7 +19207,7 @@ type UnstableBlobResourceContents struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Base64-encoded bytes for a binary resource payload.
 	Blob string `json:"blob"`
 	// MIME type describing the encoded media payload.
@@ -16532,6 +19216,25 @@ type UnstableBlobResourceContents struct {
 	MimeType *MediaType `json:"mimeType,omitzero"`
 	// URI associated with this resource or media payload.
 	Uri string `json:"uri"`
+}
+
+func (v *UnstableBlobResourceContents) fields() any {
+	type Plain UnstableBlobResourceContents
+	return &struct {
+		*Plain
+		MimeType lenient[*MediaType] `json:"mimeType"`
+	}{Plain: (*Plain)(v), MimeType: lenient[*MediaType]{to: &v.MimeType}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableBlobResourceContents) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableBlobResourceContentsMembers = []member{{name: "blob"}, {name: "uri"}}
+
+func (v *UnstableBlobResourceContents) members() []member {
+	return unstableBlobResourceContentsMembers
 }
 
 func (v *UnstableBlobResourceContents) Validate() error {
@@ -16547,7 +19250,7 @@ type UnstableCommand struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Human-readable description of what the command does.
 	// May contain Markdown.
 	Description string `json:"description"`
@@ -16559,6 +19262,25 @@ type UnstableCommand struct {
 	//
 	// MUST NOT contain whitespace and MUST be unique within the command list.
 	Name string `json:"name"`
+}
+
+func (v *UnstableCommand) fields() any {
+	type Plain UnstableCommand
+	return &struct {
+		*Plain
+		Input lenient[*UnstableAvailableCommandInput] `json:"input"`
+	}{Plain: (*Plain)(v), Input: lenient[*UnstableAvailableCommandInput]{to: &v.Input}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableCommand) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableCommandMembers = []member{{name: "description"}, {name: "name"}}
+
+func (v *UnstableCommand) members() []member {
+	return unstableCommandMembers
 }
 
 func (v *UnstableCommand) Validate() error {
@@ -16589,7 +19311,7 @@ type UnstableContentBlockText struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Optional annotations that help Clients decide how to display or route this content.
 	//
 	// Omitted and 'null' are equivalent and mean no annotations are provided.
@@ -16597,6 +19319,25 @@ type UnstableContentBlockText struct {
 	// Text payload carried by this content block. It may be plain text or Markdown.
 	Text string `json:"text"`
 	Type string `json:"type"`
+}
+
+func (v *UnstableContentBlockText) fields() any {
+	type Plain UnstableContentBlockText
+	return &struct {
+		*Plain
+		Annotations lenient[*UnstableAnnotations] `json:"annotations"`
+	}{Plain: (*Plain)(v), Annotations: lenient[*UnstableAnnotations]{to: &v.Annotations}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableContentBlockText) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableContentBlockTextMembers = []member{{name: "text"}, {name: "type"}}
+
+func (v *UnstableContentBlockText) members() []member {
+	return unstableContentBlockTextMembers
 }
 
 func (v *UnstableContentBlockText) Validate() error {
@@ -16612,7 +19353,7 @@ type UnstableContentBlockImage struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Optional annotations that help Clients decide how to display or route this content.
 	//
 	// Omitted and 'null' are equivalent and mean no annotations are provided.
@@ -16626,6 +19367,26 @@ type UnstableContentBlockImage struct {
 	//
 	// Omitted and 'null' are equivalent and mean no URI is associated with the image.
 	Uri *string `json:"uri,omitzero"`
+}
+
+func (v *UnstableContentBlockImage) fields() any {
+	type Plain UnstableContentBlockImage
+	return &struct {
+		*Plain
+		Annotations lenient[*UnstableAnnotations] `json:"annotations"`
+		Uri         lenient[*string]              `json:"uri"`
+	}{Plain: (*Plain)(v), Annotations: lenient[*UnstableAnnotations]{to: &v.Annotations}, Uri: lenient[*string]{to: &v.Uri}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableContentBlockImage) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableContentBlockImageMembers = []member{{name: "data"}, {name: "mimeType"}, {name: "type"}}
+
+func (v *UnstableContentBlockImage) members() []member {
+	return unstableContentBlockImageMembers
 }
 
 func (v *UnstableContentBlockImage) Validate() error {
@@ -16644,7 +19405,7 @@ type UnstableContentBlockAudio struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Optional annotations that help Clients decide how to display or route this content.
 	//
 	// Omitted and 'null' are equivalent and mean no annotations are provided.
@@ -16654,6 +19415,25 @@ type UnstableContentBlockAudio struct {
 	// MIME type describing the encoded media payload.
 	MimeType MediaType `json:"mimeType"`
 	Type     string    `json:"type"`
+}
+
+func (v *UnstableContentBlockAudio) fields() any {
+	type Plain UnstableContentBlockAudio
+	return &struct {
+		*Plain
+		Annotations lenient[*UnstableAnnotations] `json:"annotations"`
+	}{Plain: (*Plain)(v), Annotations: lenient[*UnstableAnnotations]{to: &v.Annotations}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableContentBlockAudio) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableContentBlockAudioMembers = []member{{name: "data"}, {name: "mimeType"}, {name: "type"}}
+
+func (v *UnstableContentBlockAudio) members() []member {
+	return unstableContentBlockAudioMembers
 }
 
 func (v *UnstableContentBlockAudio) Validate() error {
@@ -16672,7 +19452,7 @@ type UnstableContentBlockResourceLink struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Optional annotations that help Clients decide how to display or route this content.
 	//
 	// Omitted and 'null' are equivalent and mean no annotations are provided.
@@ -16685,7 +19465,7 @@ type UnstableContentBlockResourceLink struct {
 	// Optional set of sized icons that the Client can display in a user interface.
 	//
 	// Omitted and 'null' are equivalent and mean no icons are provided.
-	Icons []UnstableIcon `json:"icons,omitempty"`
+	Icons []UnstableIcon `json:"icons,omitzero"`
 	// MIME type describing the encoded media payload.
 	//
 	// Omitted and 'null' are equivalent and mean the MIME type is not specified.
@@ -16705,6 +19485,30 @@ type UnstableContentBlockResourceLink struct {
 	Uri string `json:"uri"`
 }
 
+func (v *UnstableContentBlockResourceLink) fields() any {
+	type Plain UnstableContentBlockResourceLink
+	return &struct {
+		*Plain
+		Annotations lenient[*UnstableAnnotations] `json:"annotations"`
+		Description lenient[*string]              `json:"description"`
+		Icons       lenientList[UnstableIcon]     `json:"icons"`
+		MimeType    lenient[*MediaType]           `json:"mimeType"`
+		Size        lenient[*int]                 `json:"size"`
+		Title       lenient[*string]              `json:"title"`
+	}{Plain: (*Plain)(v), Annotations: lenient[*UnstableAnnotations]{to: &v.Annotations}, Description: lenient[*string]{to: &v.Description}, Icons: lenientList[UnstableIcon]{to: &v.Icons}, MimeType: lenient[*MediaType]{to: &v.MimeType}, Size: lenient[*int]{to: &v.Size}, Title: lenient[*string]{to: &v.Title}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableContentBlockResourceLink) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableContentBlockResourceLinkMembers = []member{{name: "name"}, {name: "type"}, {name: "uri"}}
+
+func (v *UnstableContentBlockResourceLink) members() []member {
+	return unstableContentBlockResourceLinkMembers
+}
+
 func (v *UnstableContentBlockResourceLink) Validate() error {
 	return nil
 }
@@ -16720,7 +19524,7 @@ type UnstableContentBlockResource struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Optional annotations that help Clients decide how to display or route this content.
 	//
 	// Omitted and 'null' are equivalent and mean no annotations are provided.
@@ -16728,6 +19532,25 @@ type UnstableContentBlockResource struct {
 	// Embedded resource payload, either text or binary data.
 	Resource UnstableEmbeddedResourceResource `json:"resource"`
 	Type     string                           `json:"type"`
+}
+
+func (v *UnstableContentBlockResource) fields() any {
+	type Plain UnstableContentBlockResource
+	return &struct {
+		*Plain
+		Annotations lenient[*UnstableAnnotations] `json:"annotations"`
+	}{Plain: (*Plain)(v), Annotations: lenient[*UnstableAnnotations]{to: &v.Annotations}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableContentBlockResource) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableContentBlockResourceMembers = []member{{name: "resource"}, {name: "type"}}
+
+func (v *UnstableContentBlockResource) members() []member {
+	return unstableContentBlockResourceMembers
 }
 
 func (v *UnstableContentBlockResource) Validate() error {
@@ -16751,13 +19574,24 @@ type UnstableContentBlockSkill struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The 'name' of a 'skill' entry in the session's current command list.
 	//
 	// Required and non-null. The Agent MUST reject the prompt with '-32602'
 	// when it cannot resolve the name to a skill the user can invoke.
 	Name string `json:"name"`
 	Type string `json:"type"`
+}
+
+func (v *UnstableContentBlockSkill) fields() any {
+	type Plain UnstableContentBlockSkill
+	return (*Plain)(v)
+}
+
+var unstableContentBlockSkillMembers = []member{{name: "name"}, {name: "type"}}
+
+func (v *UnstableContentBlockSkill) members() []member {
+	return unstableContentBlockSkillMembers
 }
 
 func (v *UnstableContentBlockSkill) Validate() error {
@@ -16782,6 +19616,17 @@ type UnstableContentBlockOther struct {
 	// extensions. Unknown values that do not begin with '_' are reserved for
 	// future ACP variants.
 	Type string `json:"type"`
+}
+
+func (v *UnstableContentBlockOther) fields() any {
+	type Plain UnstableContentBlockOther
+	return (*Plain)(v)
+}
+
+var unstableContentBlockOtherMembers = []member{{name: "type"}}
+
+func (v *UnstableContentBlockOther) members() []member {
+	return unstableContentBlockOtherMembers
 }
 
 func (v *UnstableContentBlockOther) Validate() error {
@@ -16843,162 +19688,88 @@ func (u *UnstableContentBlock) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "UnstableContentBlock"}
 	var disc struct {
 		Value string `json:"type"`
 	}
 	_ = json.Unmarshal(b, &disc)
+	named := true
 	switch disc.Value {
 	case "text":
-		var v UnstableContentBlockText
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("UnstableContentBlock: variant Text: %w", err)
+		if t.fits("Text", decodeVariant(b, &u.Text, opts)) {
+			return nil
 		}
-		u.Text = &v
-		return nil
 	case "image":
-		var v UnstableContentBlockImage
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("UnstableContentBlock: variant Image: %w", err)
+		if t.fits("Image", decodeVariant(b, &u.Image, opts)) {
+			return nil
 		}
-		u.Image = &v
-		return nil
 	case "audio":
-		var v UnstableContentBlockAudio
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("UnstableContentBlock: variant Audio: %w", err)
+		if t.fits("Audio", decodeVariant(b, &u.Audio, opts)) {
+			return nil
 		}
-		u.Audio = &v
-		return nil
 	case "resource_link":
-		var v UnstableContentBlockResourceLink
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("UnstableContentBlock: variant ResourceLink: %w", err)
+		if t.fits("ResourceLink", decodeVariant(b, &u.ResourceLink, opts)) {
+			return nil
 		}
-		u.ResourceLink = &v
-		return nil
 	case "resource":
-		var v UnstableContentBlockResource
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("UnstableContentBlock: variant Resource: %w", err)
+		if t.fits("Resource", decodeVariant(b, &u.Resource, opts)) {
+			return nil
 		}
-		u.Resource = &v
-		return nil
 	case "skill":
-		var v UnstableContentBlockSkill
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("UnstableContentBlock: variant Skill: %w", err)
+		if t.fits("Skill", decodeVariant(b, &u.Skill, opts)) {
+			return nil
 		}
-		u.Skill = &v
-		return nil
+	default:
+		named = false
 	}
 	if names, ok := objectMembers(b); ok {
-		if names.has("type") && names.has("text") {
-			var v UnstableContentBlockText
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableContentBlock: variant Text: %w", err)
-			}
-			u.Text = &v
+		if names.has("type") && names.has("text") && disc.Value == "" && t.fits("Text", decodeVariant(b, &u.Text, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("data") && names.has("mimeType") {
-			var v UnstableContentBlockImage
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableContentBlock: variant Image: %w", err)
-			}
-			u.Image = &v
+		if names.has("type") && names.has("data") && names.has("mimeType") && disc.Value == "" && t.fits("Image", decodeVariant(b, &u.Image, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("data") && names.has("mimeType") {
-			var v UnstableContentBlockAudio
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableContentBlock: variant Audio: %w", err)
-			}
-			u.Audio = &v
+		if names.has("type") && names.has("data") && names.has("mimeType") && disc.Value == "" && t.fits("Audio", decodeVariant(b, &u.Audio, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("name") && names.has("uri") {
-			var v UnstableContentBlockResourceLink
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableContentBlock: variant ResourceLink: %w", err)
-			}
-			u.ResourceLink = &v
+		if names.has("type") && names.has("name") && names.has("uri") && disc.Value == "" && t.fits("ResourceLink", decodeVariant(b, &u.ResourceLink, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("resource") {
-			var v UnstableContentBlockResource
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableContentBlock: variant Resource: %w", err)
-			}
-			u.Resource = &v
+		if names.has("type") && names.has("resource") && disc.Value == "" && t.fits("Resource", decodeVariant(b, &u.Resource, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("name") {
-			var v UnstableContentBlockSkill
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableContentBlock: variant Skill: %w", err)
-			}
-			u.Skill = &v
+		if names.has("type") && names.has("name") && disc.Value == "" && t.fits("Skill", decodeVariant(b, &u.Skill, opts)) {
 			return nil
 		}
-		if names.has("type") {
-			var v UnstableContentBlockOther
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableContentBlock: variant Other: %w", err)
-			}
-			u.Other = &v
+		if names.has("type") && !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
 			return nil
 		}
 	}
-	{
-		var v UnstableContentBlockText
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Text = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v UnstableContentBlockImage
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Image = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Text", decodeVariant(b, &u.Text, opts)) {
+		return nil
 	}
-	{
-		var v UnstableContentBlockAudio
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Audio = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Image", decodeVariant(b, &u.Image, opts)) {
+		return nil
 	}
-	{
-		var v UnstableContentBlockResourceLink
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.ResourceLink = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Audio", decodeVariant(b, &u.Audio, opts)) {
+		return nil
 	}
-	{
-		var v UnstableContentBlockResource
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Resource = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("ResourceLink", decodeVariant(b, &u.ResourceLink, opts)) {
+		return nil
 	}
-	{
-		var v UnstableContentBlockSkill
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Skill = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Resource", decodeVariant(b, &u.Resource, opts)) {
+		return nil
 	}
-	{
-		var v UnstableContentBlockOther
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Other = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Skill", decodeVariant(b, &u.Skill, opts)) {
+		return nil
 	}
-	return errors.New("UnstableContentBlock: no matching variant")
+	if !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u UnstableContentBlock) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -17126,9 +19897,20 @@ type UnstableDisableProviderRequest struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Provider ID to disable.
 	ProviderId UnstableProviderId `json:"providerId"`
+}
+
+func (v *UnstableDisableProviderRequest) fields() any {
+	type Plain UnstableDisableProviderRequest
+	return (*Plain)(v)
+}
+
+var unstableDisableProviderRequestMembers = []member{{name: "providerId"}}
+
+func (v *UnstableDisableProviderRequest) members() []member {
+	return unstableDisableProviderRequestMembers
 }
 
 func (v *UnstableDisableProviderRequest) Validate() error {
@@ -17149,7 +19931,7 @@ type UnstableDisableProviderResponse struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *UnstableDisableProviderResponse) Validate() error {
@@ -17163,13 +19945,32 @@ type UnstableEmbeddedResource struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Optional annotations that help Clients decide how to display or route this content.
 	//
 	// Omitted and 'null' are equivalent and mean no annotations are provided.
 	Annotations *UnstableAnnotations `json:"annotations,omitzero"`
 	// Embedded resource payload, either text or binary data.
 	Resource UnstableEmbeddedResourceResource `json:"resource"`
+}
+
+func (v *UnstableEmbeddedResource) fields() any {
+	type Plain UnstableEmbeddedResource
+	return &struct {
+		*Plain
+		Annotations lenient[*UnstableAnnotations] `json:"annotations"`
+	}{Plain: (*Plain)(v), Annotations: lenient[*UnstableAnnotations]{to: &v.Annotations}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableEmbeddedResource) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableEmbeddedResourceMembers = []member{{name: "resource"}}
+
+func (v *UnstableEmbeddedResource) members() []member {
+	return unstableEmbeddedResourceMembers
 }
 
 func (v *UnstableEmbeddedResource) Validate() error {
@@ -17193,39 +19994,25 @@ func (u *UnstableEmbeddedResourceResource) UnmarshalJSONFrom(dec *jsontext.Decod
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "UnstableEmbeddedResourceResource"}
 	if names, ok := objectMembers(b); ok {
-		if names.has("text") && names.has("uri") {
-			var v UnstableTextResourceContents
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableEmbeddedResourceResource: variant TextResourceContents: %w", err)
-			}
-			u.TextResourceContents = &v
+		if names.has("text") && names.has("uri") && t.fits("TextResourceContents", decodeVariant(b, &u.TextResourceContents, opts)) {
 			return nil
 		}
-		if names.has("blob") && names.has("uri") {
-			var v UnstableBlobResourceContents
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableEmbeddedResourceResource: variant BlobResourceContents: %w", err)
-			}
-			u.BlobResourceContents = &v
+		if names.has("blob") && names.has("uri") && t.fits("BlobResourceContents", decodeVariant(b, &u.BlobResourceContents, opts)) {
 			return nil
 		}
 	}
-	{
-		var v UnstableTextResourceContents
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.TextResourceContents = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v UnstableBlobResourceContents
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.BlobResourceContents = &v
-			return nil
-		}
+	if t.fits("TextResourceContents", decodeVariant(b, &u.TextResourceContents, opts)) {
+		return nil
 	}
-	return errors.New("UnstableEmbeddedResourceResource: no matching variant")
+	if t.fits("BlobResourceContents", decodeVariant(b, &u.BlobResourceContents, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u UnstableEmbeddedResourceResource) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -17271,11 +20058,22 @@ type UnstableEnvVariable struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The name of the environment variable.
 	Name string `json:"name"`
 	// The value to set for the environment variable.
 	Value string `json:"value"`
+}
+
+func (v *UnstableEnvVariable) fields() any {
+	type Plain UnstableEnvVariable
+	return (*Plain)(v)
+}
+
+var unstableEnvVariableMembers = []member{{name: "name"}, {name: "value"}}
+
+func (v *UnstableEnvVariable) members() []member {
+	return unstableEnvVariableMembers
 }
 
 func (v *UnstableEnvVariable) Validate() error {
@@ -17302,6 +20100,25 @@ type UnstableError struct {
 	// A short, human-readable description of the error, in plain text.
 	// The sender SHOULD limit the message to a single concise sentence.
 	Message string `json:"message"`
+}
+
+func (v *UnstableError) fields() any {
+	type Plain UnstableError
+	return &struct {
+		*Plain
+		Data lenient[*UnstableErrorData] `json:"data"`
+	}{Plain: (*Plain)(v), Data: lenient[*UnstableErrorData]{to: &v.Data}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableError) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableErrorMembers = []member{{name: "code"}, {name: "message"}}
+
+func (v *UnstableError) members() []member {
+	return unstableErrorMembers
 }
 
 func (v *UnstableError) Validate() error {
@@ -17413,91 +20230,47 @@ func (u *UnstableErrorCode) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
-	{
-		var v UnstableErrorCodeParseError
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.ParseError = &v
-			return nil
-		}
+	t := variants{union: "UnstableErrorCode"}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v UnstableErrorCodeInvalidRequest
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.InvalidRequest = &v
-			return nil
-		}
+	if t.fits("ParseError", decodeVariant(b, &u.ParseError, opts)) {
+		return nil
 	}
-	{
-		var v UnstableErrorCodeMethodNotFound
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.MethodNotFound = &v
-			return nil
-		}
+	if t.fits("InvalidRequest", decodeVariant(b, &u.InvalidRequest, opts)) {
+		return nil
 	}
-	{
-		var v UnstableErrorCodeInvalidParams
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.InvalidParams = &v
-			return nil
-		}
+	if t.fits("MethodNotFound", decodeVariant(b, &u.MethodNotFound, opts)) {
+		return nil
 	}
-	{
-		var v UnstableErrorCodeInternalError
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.InternalError = &v
-			return nil
-		}
+	if t.fits("InvalidParams", decodeVariant(b, &u.InvalidParams, opts)) {
+		return nil
 	}
-	{
-		var v UnstableErrorCodeRequestCancelled
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.RequestCancelled = &v
-			return nil
-		}
+	if t.fits("InternalError", decodeVariant(b, &u.InternalError, opts)) {
+		return nil
 	}
-	{
-		var v UnstableErrorCodeAuthenticationRequired
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.AuthenticationRequired = &v
-			return nil
-		}
+	if t.fits("RequestCancelled", decodeVariant(b, &u.RequestCancelled, opts)) {
+		return nil
 	}
-	{
-		var v UnstableErrorCodeResourceNotFound
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.ResourceNotFound = &v
-			return nil
-		}
+	if t.fits("AuthenticationRequired", decodeVariant(b, &u.AuthenticationRequired, opts)) {
+		return nil
 	}
-	{
-		var v UnstableErrorCodeUnsupportedProtocolVersion
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.UnsupportedProtocolVersion = &v
-			return nil
-		}
+	if t.fits("ResourceNotFound", decodeVariant(b, &u.ResourceNotFound, opts)) {
+		return nil
 	}
-	{
-		var v UnstableErrorCodeQuotaExceeded
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.QuotaExceeded = &v
-			return nil
-		}
+	if t.fits("UnsupportedProtocolVersion", decodeVariant(b, &u.UnsupportedProtocolVersion, opts)) {
+		return nil
 	}
-	{
-		var v UnstableErrorCodeOverloaded
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Overloaded = &v
-			return nil
-		}
+	if t.fits("QuotaExceeded", decodeVariant(b, &u.QuotaExceeded, opts)) {
+		return nil
 	}
-	{
-		var v UnstableErrorCodeOther
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Other = &v
-			return nil
-		}
+	if t.fits("Overloaded", decodeVariant(b, &u.Overloaded, opts)) {
+		return nil
 	}
-	return errors.New("UnstableErrorCode: no matching variant")
+	if t.fits("Other", decodeVariant(b, &u.Other, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u UnstableErrorCode) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -17600,53 +20373,31 @@ func (u *UnstableErrorData) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "UnstableErrorData"}
 	if names, ok := objectMembers(b); ok {
-		if names.has("requested") && names.has("supported") {
-			var v UnstableUnsupportedProtocolVersionErrorData
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableErrorData: variant UnsupportedProtocolVersion: %w", err)
-			}
-			u.UnsupportedProtocolVersion = &v
+		if names.has("requested") && names.has("supported") && t.fits("UnsupportedProtocolVersion", decodeVariant(b, &u.UnsupportedProtocolVersion, opts)) {
 			return nil
 		}
-		if names.has("sessionId") {
-			var v UnstableSessionNotFoundErrorData
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableErrorData: variant SessionNotFound: %w", err)
-			}
-			u.SessionNotFound = &v
+		if names.has("sessionId") && t.fits("SessionNotFound", decodeVariant(b, &u.SessionNotFound, opts)) {
 			return nil
 		}
 	}
-	{
-		var v UnstableUnsupportedProtocolVersionErrorData
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.UnsupportedProtocolVersion = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v UnstableSessionNotFoundErrorData
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.SessionNotFound = &v
-			return nil
-		}
+	if t.fits("UnsupportedProtocolVersion", decodeVariant(b, &u.UnsupportedProtocolVersion, opts)) {
+		return nil
 	}
-	{
-		var v UnstableQuotaExceededErrorData
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.QuotaExceeded = &v
-			return nil
-		}
+	if t.fits("SessionNotFound", decodeVariant(b, &u.SessionNotFound, opts)) {
+		return nil
 	}
-	{
-		var v UnstableErrorDataOther
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Other = &v
-			return nil
-		}
+	if t.fits("QuotaExceeded", decodeVariant(b, &u.QuotaExceeded, opts)) {
+		return nil
 	}
-	return errors.New("UnstableErrorData: no matching variant")
+	if t.fits("Other", decodeVariant(b, &u.Other, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u UnstableErrorData) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -17712,6 +20463,19 @@ type UnstableErrorStopReason struct {
 	Error *UnstableError `json:"error,omitzero"`
 }
 
+func (v *UnstableErrorStopReason) fields() any {
+	type Plain UnstableErrorStopReason
+	return &struct {
+		*Plain
+		Error lenient[*UnstableError] `json:"error"`
+	}{Plain: (*Plain)(v), Error: lenient[*UnstableError]{to: &v.Error}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableErrorStopReason) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
 func (v *UnstableErrorStopReason) Validate() error {
 	return nil
 }
@@ -17736,13 +20500,13 @@ type UnstableForkSessionRequest struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Additional workspace roots to activate for this session. Each path MUST be absolute.
 	//
 	// When omitted or empty, no additional roots are activated. When non-empty,
 	// this is the complete resulting additional-root list for the forked
 	// session.
-	AdditionalDirectories []AbsolutePath `json:"additionalDirectories,omitempty"`
+	AdditionalDirectories []AbsolutePath `json:"additionalDirectories,omitzero"`
 	// Initial values for the forked session's configuration options.
 	//
 	// Clients MUST NOT send 'configOptions' unless the Agent advertises 'session.options'.
@@ -17762,7 +20526,7 @@ type UnstableForkSessionRequest struct {
 	// It SHOULD NOT send 'config_option_update' notifications for these entries.
 	// It SHOULD NOT send other 'session/update' notifications caused by these
 	// entries before it responds.
-	ConfigOptions []UnstableInitialSessionConfigOption `json:"configOptions,omitempty"`
+	ConfigOptions []UnstableInitialSessionConfigOption `json:"configOptions,omitzero"`
 	// **UNSTABLE**
 	//
 	// This capability is not part of the spec yet, and may be removed or changed at any point.
@@ -17788,7 +20552,7 @@ type UnstableForkSessionRequest struct {
 	// If 'cwd' is relative, the Agent MUST reject the request with '-32602' (Invalid params).
 	Cwd AbsolutePath `json:"cwd"`
 	// List of MCP servers to connect to for this session.
-	McpServers []UnstableMcpServer `json:"mcpServers,omitempty"`
+	McpServers []UnstableMcpServer `json:"mcpServers,omitzero"`
 	// The ID of the source session.
 	//
 	// The Agent MUST NOT reject the request solely because the source session
@@ -17803,6 +20567,17 @@ type UnstableForkSessionRequest struct {
 	// 'session.systemPrompt', and SHOULD send the same value they used for the
 	// source session.
 	SystemPrompt *UnstableSystemPrompt `json:"systemPrompt,omitzero"`
+}
+
+func (v *UnstableForkSessionRequest) fields() any {
+	type Plain UnstableForkSessionRequest
+	return (*Plain)(v)
+}
+
+var unstableForkSessionRequestMembers = []member{{name: "cwd"}, {name: "sessionId"}}
+
+func (v *UnstableForkSessionRequest) members() []member {
+	return unstableForkSessionRequestMembers
 }
 
 func (v *UnstableForkSessionRequest) Validate() error {
@@ -17845,21 +20620,41 @@ type UnstableForkSessionResponse struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Initial commands the Agent can execute in this session.
 	//
 	// Optional. Omitted or empty means no initial commands are advertised.
 	// Senders MUST use an array, not 'null'.
 	// Later 'available_commands_update' notifications replace this list.
-	AvailableCommands []UnstableAvailableCommand `json:"availableCommands,omitempty"`
+	AvailableCommands []UnstableAvailableCommand `json:"availableCommands,omitzero"`
 	// Initial session configuration options.
 	//
 	// Optional. Omitted or empty means no config options are advertised.
 	// Senders MUST use an array, not 'null'.
 	// Later 'config_option_update' notifications replace this list.
-	ConfigOptions []UnstableSessionConfigOption `json:"configOptions,omitempty"`
+	ConfigOptions []UnstableSessionConfigOption `json:"configOptions,omitzero"`
 	// The ID of the new session.
 	SessionId UnstableSessionId `json:"sessionId"`
+}
+
+func (v *UnstableForkSessionResponse) fields() any {
+	type Plain UnstableForkSessionResponse
+	return &struct {
+		*Plain
+		AvailableCommands lenientList[UnstableAvailableCommand]    `json:"availableCommands"`
+		ConfigOptions     lenientList[UnstableSessionConfigOption] `json:"configOptions"`
+	}{Plain: (*Plain)(v), AvailableCommands: lenientList[UnstableAvailableCommand]{to: &v.AvailableCommands}, ConfigOptions: lenientList[UnstableSessionConfigOption]{to: &v.ConfigOptions}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableForkSessionResponse) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableForkSessionResponseMembers = []member{{name: "sessionId"}}
+
+func (v *UnstableForkSessionResponse) members() []member {
+	return unstableForkSessionResponseMembers
 }
 
 func (v *UnstableForkSessionResponse) Validate() error {
@@ -17876,11 +20671,22 @@ type UnstableHttpHeader struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The name of the HTTP header.
 	Name string `json:"name"`
 	// The value to set for the HTTP header.
 	Value string `json:"value"`
+}
+
+func (v *UnstableHttpHeader) fields() any {
+	type Plain UnstableHttpHeader
+	return (*Plain)(v)
+}
+
+var unstableHttpHeaderMembers = []member{{name: "name"}, {name: "value"}}
+
+func (v *UnstableHttpHeader) members() []member {
+	return unstableHttpHeaderMembers
 }
 
 func (v *UnstableHttpHeader) Validate() error {
@@ -17894,7 +20700,7 @@ type UnstableIcon struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Optional MIME type override if the source MIME type is missing or generic.
 	//
 	// Omitted and 'null' are equivalent and mean the source MIME type is used.
@@ -17906,7 +20712,7 @@ type UnstableIcon struct {
 	// If not provided, the Client SHOULD assume that the icon can be used at any size.
 	//
 	// Omitted and 'null' are equivalent and mean no sizes are specified.
-	Sizes []string `json:"sizes,omitempty"`
+	Sizes []string `json:"sizes,omitzero"`
 	// A standard URI pointing to an icon resource. May be an HTTP/HTTPS URL or a
 	// 'data:' URI with Base64-encoded image data.
 	//
@@ -17917,6 +20723,27 @@ type UnstableIcon struct {
 	//
 	// Omitted and 'null' are equivalent and mean the icon is not theme-specific.
 	Theme *IconTheme `json:"theme,omitzero"`
+}
+
+func (v *UnstableIcon) fields() any {
+	type Plain UnstableIcon
+	return &struct {
+		*Plain
+		MimeType lenient[*MediaType] `json:"mimeType"`
+		Sizes    lenientList[string] `json:"sizes"`
+		Theme    lenient[*IconTheme] `json:"theme"`
+	}{Plain: (*Plain)(v), MimeType: lenient[*MediaType]{to: &v.MimeType}, Sizes: lenientList[string]{to: &v.Sizes}, Theme: lenient[*IconTheme]{to: &v.Theme}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableIcon) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableIconMembers = []member{{name: "src"}}
+
+func (v *UnstableIcon) members() []member {
+	return unstableIconMembers
 }
 
 func (v *UnstableIcon) Validate() error {
@@ -17938,7 +20765,7 @@ type UnstableIdleStateUpdateEndTurn struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Work running independently of foreground work, as a complete snapshot.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting
@@ -17947,8 +20774,27 @@ type UnstableIdleStateUpdateEndTurn struct {
 	// update for the session.
 	//
 	// See protocol docs: [Background Work](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#background-work)
-	Background []UnstableBackgroundWork `json:"background,omitempty"`
+	Background []UnstableBackgroundWork `json:"background,omitzero"`
 	StopReason string                   `json:"stopReason"`
+}
+
+func (v *UnstableIdleStateUpdateEndTurn) fields() any {
+	type Plain UnstableIdleStateUpdateEndTurn
+	return &struct {
+		*Plain
+		Background lenient[[]UnstableBackgroundWork] `json:"background"`
+	}{Plain: (*Plain)(v), Background: lenient[[]UnstableBackgroundWork]{to: &v.Background}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableIdleStateUpdateEndTurn) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableIdleStateUpdateEndTurnMembers = []member{{name: "stopReason"}}
+
+func (v *UnstableIdleStateUpdateEndTurn) members() []member {
+	return unstableIdleStateUpdateEndTurnMembers
 }
 
 func (v *UnstableIdleStateUpdateEndTurn) Validate() error {
@@ -17962,7 +20808,7 @@ type UnstableIdleStateUpdateMaxTokens struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Work running independently of foreground work, as a complete snapshot.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting
@@ -17971,8 +20817,27 @@ type UnstableIdleStateUpdateMaxTokens struct {
 	// update for the session.
 	//
 	// See protocol docs: [Background Work](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#background-work)
-	Background []UnstableBackgroundWork `json:"background,omitempty"`
+	Background []UnstableBackgroundWork `json:"background,omitzero"`
 	StopReason string                   `json:"stopReason"`
+}
+
+func (v *UnstableIdleStateUpdateMaxTokens) fields() any {
+	type Plain UnstableIdleStateUpdateMaxTokens
+	return &struct {
+		*Plain
+		Background lenient[[]UnstableBackgroundWork] `json:"background"`
+	}{Plain: (*Plain)(v), Background: lenient[[]UnstableBackgroundWork]{to: &v.Background}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableIdleStateUpdateMaxTokens) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableIdleStateUpdateMaxTokensMembers = []member{{name: "stopReason"}}
+
+func (v *UnstableIdleStateUpdateMaxTokens) members() []member {
+	return unstableIdleStateUpdateMaxTokensMembers
 }
 
 func (v *UnstableIdleStateUpdateMaxTokens) Validate() error {
@@ -17987,7 +20852,7 @@ type UnstableIdleStateUpdateMaxTurnRequests struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Work running independently of foreground work, as a complete snapshot.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting
@@ -17996,8 +20861,27 @@ type UnstableIdleStateUpdateMaxTurnRequests struct {
 	// update for the session.
 	//
 	// See protocol docs: [Background Work](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#background-work)
-	Background []UnstableBackgroundWork `json:"background,omitempty"`
+	Background []UnstableBackgroundWork `json:"background,omitzero"`
 	StopReason string                   `json:"stopReason"`
+}
+
+func (v *UnstableIdleStateUpdateMaxTurnRequests) fields() any {
+	type Plain UnstableIdleStateUpdateMaxTurnRequests
+	return &struct {
+		*Plain
+		Background lenient[[]UnstableBackgroundWork] `json:"background"`
+	}{Plain: (*Plain)(v), Background: lenient[[]UnstableBackgroundWork]{to: &v.Background}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableIdleStateUpdateMaxTurnRequests) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableIdleStateUpdateMaxTurnRequestsMembers = []member{{name: "stopReason"}}
+
+func (v *UnstableIdleStateUpdateMaxTurnRequests) members() []member {
+	return unstableIdleStateUpdateMaxTurnRequestsMembers
 }
 
 func (v *UnstableIdleStateUpdateMaxTurnRequests) Validate() error {
@@ -18011,7 +20895,7 @@ type UnstableIdleStateUpdateRefusal struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Work running independently of foreground work, as a complete snapshot.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting
@@ -18020,8 +20904,27 @@ type UnstableIdleStateUpdateRefusal struct {
 	// update for the session.
 	//
 	// See protocol docs: [Background Work](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#background-work)
-	Background []UnstableBackgroundWork `json:"background,omitempty"`
+	Background []UnstableBackgroundWork `json:"background,omitzero"`
 	StopReason string                   `json:"stopReason"`
+}
+
+func (v *UnstableIdleStateUpdateRefusal) fields() any {
+	type Plain UnstableIdleStateUpdateRefusal
+	return &struct {
+		*Plain
+		Background lenient[[]UnstableBackgroundWork] `json:"background"`
+	}{Plain: (*Plain)(v), Background: lenient[[]UnstableBackgroundWork]{to: &v.Background}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableIdleStateUpdateRefusal) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableIdleStateUpdateRefusalMembers = []member{{name: "stopReason"}}
+
+func (v *UnstableIdleStateUpdateRefusal) members() []member {
+	return unstableIdleStateUpdateRefusalMembers
 }
 
 func (v *UnstableIdleStateUpdateRefusal) Validate() error {
@@ -18045,7 +20948,7 @@ type UnstableIdleStateUpdateCancelled struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Work running independently of foreground work, as a complete snapshot.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting
@@ -18054,8 +20957,27 @@ type UnstableIdleStateUpdateCancelled struct {
 	// update for the session.
 	//
 	// See protocol docs: [Background Work](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#background-work)
-	Background []UnstableBackgroundWork `json:"background,omitempty"`
+	Background []UnstableBackgroundWork `json:"background,omitzero"`
 	StopReason string                   `json:"stopReason"`
+}
+
+func (v *UnstableIdleStateUpdateCancelled) fields() any {
+	type Plain UnstableIdleStateUpdateCancelled
+	return &struct {
+		*Plain
+		Background lenient[[]UnstableBackgroundWork] `json:"background"`
+	}{Plain: (*Plain)(v), Background: lenient[[]UnstableBackgroundWork]{to: &v.Background}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableIdleStateUpdateCancelled) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableIdleStateUpdateCancelledMembers = []member{{name: "stopReason"}}
+
+func (v *UnstableIdleStateUpdateCancelled) members() []member {
+	return unstableIdleStateUpdateCancelledMembers
 }
 
 func (v *UnstableIdleStateUpdateCancelled) Validate() error {
@@ -18073,7 +20995,7 @@ type UnstableIdleStateUpdateError struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Work running independently of foreground work, as a complete snapshot.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting
@@ -18082,13 +21004,33 @@ type UnstableIdleStateUpdateError struct {
 	// update for the session.
 	//
 	// See protocol docs: [Background Work](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#background-work)
-	Background []UnstableBackgroundWork `json:"background,omitempty"`
+	Background []UnstableBackgroundWork `json:"background,omitzero"`
 	// The failure, as a JSON-RPC error object.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting failure details.
 	// Agents SHOULD include it.
 	Error      *UnstableError `json:"error,omitzero"`
 	StopReason string         `json:"stopReason"`
+}
+
+func (v *UnstableIdleStateUpdateError) fields() any {
+	type Plain UnstableIdleStateUpdateError
+	return &struct {
+		*Plain
+		Background lenient[[]UnstableBackgroundWork] `json:"background"`
+		Error      lenient[*UnstableError]           `json:"error"`
+	}{Plain: (*Plain)(v), Background: lenient[[]UnstableBackgroundWork]{to: &v.Background}, Error: lenient[*UnstableError]{to: &v.Error}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableIdleStateUpdateError) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableIdleStateUpdateErrorMembers = []member{{name: "stopReason"}}
+
+func (v *UnstableIdleStateUpdateError) members() []member {
+	return unstableIdleStateUpdateErrorMembers
 }
 
 func (v *UnstableIdleStateUpdateError) Validate() error {
@@ -18106,7 +21048,7 @@ type UnstableIdleStateUpdateOther struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Work running independently of foreground work, as a complete snapshot.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting
@@ -18115,13 +21057,32 @@ type UnstableIdleStateUpdateOther struct {
 	// update for the session.
 	//
 	// See protocol docs: [Background Work](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#background-work)
-	Background []UnstableBackgroundWork `json:"background,omitempty"`
+	Background []UnstableBackgroundWork `json:"background,omitzero"`
 	// Custom or future stop reason.
 	//
 	// Values beginning with '_' are reserved for implementation-specific
 	// extensions. Unknown values that do not begin with '_' are reserved for
 	// future ACP variants.
 	StopReason string `json:"stopReason"`
+}
+
+func (v *UnstableIdleStateUpdateOther) fields() any {
+	type Plain UnstableIdleStateUpdateOther
+	return &struct {
+		*Plain
+		Background lenient[[]UnstableBackgroundWork] `json:"background"`
+	}{Plain: (*Plain)(v), Background: lenient[[]UnstableBackgroundWork]{to: &v.Background}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableIdleStateUpdateOther) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableIdleStateUpdateOtherMembers = []member{{name: "stopReason"}}
+
+func (v *UnstableIdleStateUpdateOther) members() []member {
+	return unstableIdleStateUpdateOtherMembers
 }
 
 func (v *UnstableIdleStateUpdateOther) Validate() error {
@@ -18135,7 +21096,7 @@ type UnstableIdleStateUpdateNone struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Work running independently of foreground work, as a complete snapshot.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting
@@ -18144,8 +21105,21 @@ type UnstableIdleStateUpdateNone struct {
 	// update for the session.
 	//
 	// See protocol docs: [Background Work](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#background-work)
-	Background []UnstableBackgroundWork `json:"background,omitempty"`
+	Background []UnstableBackgroundWork `json:"background,omitzero"`
 	StopReason any                      `json:"stopReason,omitzero"`
+}
+
+func (v *UnstableIdleStateUpdateNone) fields() any {
+	type Plain UnstableIdleStateUpdateNone
+	return &struct {
+		*Plain
+		Background lenient[[]UnstableBackgroundWork] `json:"background"`
+	}{Plain: (*Plain)(v), Background: lenient[[]UnstableBackgroundWork]{to: &v.Background}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableIdleStateUpdateNone) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
 }
 
 func (v *UnstableIdleStateUpdateNone) Validate() error {
@@ -18197,169 +21171,91 @@ func (u *UnstableIdleStateUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "UnstableIdleStateUpdate"}
 	var disc struct {
 		Value string `json:"stopReason"`
 	}
 	_ = json.Unmarshal(b, &disc)
+	named := true
 	switch disc.Value {
 	case "end_turn":
-		var v UnstableIdleStateUpdateEndTurn
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("UnstableIdleStateUpdate: variant EndTurn: %w", err)
+		if t.fits("EndTurn", decodeVariant(b, &u.EndTurn, opts)) {
+			return nil
 		}
-		u.EndTurn = &v
-		return nil
 	case "max_tokens":
-		var v UnstableIdleStateUpdateMaxTokens
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("UnstableIdleStateUpdate: variant MaxTokens: %w", err)
+		if t.fits("MaxTokens", decodeVariant(b, &u.MaxTokens, opts)) {
+			return nil
 		}
-		u.MaxTokens = &v
-		return nil
 	case "max_turn_requests":
-		var v UnstableIdleStateUpdateMaxTurnRequests
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("UnstableIdleStateUpdate: variant MaxTurnRequests: %w", err)
+		if t.fits("MaxTurnRequests", decodeVariant(b, &u.MaxTurnRequests, opts)) {
+			return nil
 		}
-		u.MaxTurnRequests = &v
-		return nil
 	case "refusal":
-		var v UnstableIdleStateUpdateRefusal
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("UnstableIdleStateUpdate: variant Refusal: %w", err)
+		if t.fits("Refusal", decodeVariant(b, &u.Refusal, opts)) {
+			return nil
 		}
-		u.Refusal = &v
-		return nil
 	case "cancelled":
-		var v UnstableIdleStateUpdateCancelled
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("UnstableIdleStateUpdate: variant Cancelled: %w", err)
+		if t.fits("Cancelled", decodeVariant(b, &u.Cancelled, opts)) {
+			return nil
 		}
-		u.Cancelled = &v
-		return nil
 	case "error":
-		var v UnstableIdleStateUpdateError
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("UnstableIdleStateUpdate: variant Error: %w", err)
+		if t.fits("Error", decodeVariant(b, &u.Error, opts)) {
+			return nil
 		}
-		u.Error = &v
-		return nil
+	default:
+		named = false
 	}
 	if names, ok := objectMembers(b); ok {
-		if names.has("stopReason") {
-			var v UnstableIdleStateUpdateEndTurn
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableIdleStateUpdate: variant EndTurn: %w", err)
-			}
-			u.EndTurn = &v
+		if names.has("stopReason") && disc.Value == "" && t.fits("EndTurn", decodeVariant(b, &u.EndTurn, opts)) {
 			return nil
 		}
-		if names.has("stopReason") {
-			var v UnstableIdleStateUpdateMaxTokens
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableIdleStateUpdate: variant MaxTokens: %w", err)
-			}
-			u.MaxTokens = &v
+		if names.has("stopReason") && disc.Value == "" && t.fits("MaxTokens", decodeVariant(b, &u.MaxTokens, opts)) {
 			return nil
 		}
-		if names.has("stopReason") {
-			var v UnstableIdleStateUpdateMaxTurnRequests
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableIdleStateUpdate: variant MaxTurnRequests: %w", err)
-			}
-			u.MaxTurnRequests = &v
+		if names.has("stopReason") && disc.Value == "" && t.fits("MaxTurnRequests", decodeVariant(b, &u.MaxTurnRequests, opts)) {
 			return nil
 		}
-		if names.has("stopReason") {
-			var v UnstableIdleStateUpdateRefusal
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableIdleStateUpdate: variant Refusal: %w", err)
-			}
-			u.Refusal = &v
+		if names.has("stopReason") && disc.Value == "" && t.fits("Refusal", decodeVariant(b, &u.Refusal, opts)) {
 			return nil
 		}
-		if names.has("stopReason") {
-			var v UnstableIdleStateUpdateCancelled
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableIdleStateUpdate: variant Cancelled: %w", err)
-			}
-			u.Cancelled = &v
+		if names.has("stopReason") && disc.Value == "" && t.fits("Cancelled", decodeVariant(b, &u.Cancelled, opts)) {
 			return nil
 		}
-		if names.has("stopReason") {
-			var v UnstableIdleStateUpdateError
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableIdleStateUpdate: variant Error: %w", err)
-			}
-			u.Error = &v
+		if names.has("stopReason") && disc.Value == "" && t.fits("Error", decodeVariant(b, &u.Error, opts)) {
 			return nil
 		}
-		if names.has("stopReason") {
-			var v UnstableIdleStateUpdateOther
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableIdleStateUpdate: variant Other: %w", err)
-			}
-			u.Other = &v
+		if names.has("stopReason") && !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
 			return nil
 		}
 	}
-	{
-		var v UnstableIdleStateUpdateEndTurn
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.EndTurn = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v UnstableIdleStateUpdateMaxTokens
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.MaxTokens = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("EndTurn", decodeVariant(b, &u.EndTurn, opts)) {
+		return nil
 	}
-	{
-		var v UnstableIdleStateUpdateMaxTurnRequests
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.MaxTurnRequests = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("MaxTokens", decodeVariant(b, &u.MaxTokens, opts)) {
+		return nil
 	}
-	{
-		var v UnstableIdleStateUpdateRefusal
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Refusal = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("MaxTurnRequests", decodeVariant(b, &u.MaxTurnRequests, opts)) {
+		return nil
 	}
-	{
-		var v UnstableIdleStateUpdateCancelled
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Cancelled = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Refusal", decodeVariant(b, &u.Refusal, opts)) {
+		return nil
 	}
-	{
-		var v UnstableIdleStateUpdateError
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Error = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Cancelled", decodeVariant(b, &u.Cancelled, opts)) {
+		return nil
 	}
-	{
-		var v UnstableIdleStateUpdateOther
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Other = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Error", decodeVariant(b, &u.Error, opts)) {
+		return nil
 	}
-	{
-		var v UnstableIdleStateUpdateNone
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.None = &v
-			return nil
-		}
+	if !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
+		return nil
 	}
-	return errors.New("UnstableIdleStateUpdate: no matching variant")
+	if !named && t.fits("None", decodeVariant(b, &u.None, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u UnstableIdleStateUpdate) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -18483,7 +21379,7 @@ type UnstableImageContent struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Optional annotations that help Clients decide how to display or route this content.
 	//
 	// Omitted and 'null' are equivalent and mean no annotations are provided.
@@ -18496,6 +21392,26 @@ type UnstableImageContent struct {
 	//
 	// Omitted and 'null' are equivalent and mean no URI is associated with the image.
 	Uri *string `json:"uri,omitzero"`
+}
+
+func (v *UnstableImageContent) fields() any {
+	type Plain UnstableImageContent
+	return &struct {
+		*Plain
+		Annotations lenient[*UnstableAnnotations] `json:"annotations"`
+		Uri         lenient[*string]              `json:"uri"`
+	}{Plain: (*Plain)(v), Annotations: lenient[*UnstableAnnotations]{to: &v.Annotations}, Uri: lenient[*string]{to: &v.Uri}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableImageContent) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableImageContentMembers = []member{{name: "data"}, {name: "mimeType"}}
+
+func (v *UnstableImageContent) members() []member {
+	return unstableImageContentMembers
 }
 
 func (v *UnstableImageContent) Validate() error {
@@ -18524,12 +21440,23 @@ type UnstableInitialSessionConfigOptionId struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the configuration option to set.
 	ConfigId SessionConfigId `json:"configId"`
 	Type     string          `json:"type"`
 	// The value ID.
 	Value SessionConfigValueId `json:"value"`
+}
+
+func (v *UnstableInitialSessionConfigOptionId) fields() any {
+	type Plain UnstableInitialSessionConfigOptionId
+	return (*Plain)(v)
+}
+
+var unstableInitialSessionConfigOptionIdMembers = []member{{name: "configId"}, {name: "type"}, {name: "value"}}
+
+func (v *UnstableInitialSessionConfigOptionId) members() []member {
+	return unstableInitialSessionConfigOptionIdMembers
 }
 
 func (v *UnstableInitialSessionConfigOptionId) Validate() error {
@@ -18549,12 +21476,23 @@ type UnstableInitialSessionConfigOptionBoolean struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the configuration option to set.
 	ConfigId SessionConfigId `json:"configId"`
 	Type     string          `json:"type"`
 	// The boolean value.
 	Value bool `json:"value"`
+}
+
+func (v *UnstableInitialSessionConfigOptionBoolean) fields() any {
+	type Plain UnstableInitialSessionConfigOptionBoolean
+	return (*Plain)(v)
+}
+
+var unstableInitialSessionConfigOptionBooleanMembers = []member{{name: "configId"}, {name: "type"}, {name: "value"}}
+
+func (v *UnstableInitialSessionConfigOptionBoolean) members() []member {
+	return unstableInitialSessionConfigOptionBooleanMembers
 }
 
 func (v *UnstableInitialSessionConfigOptionBoolean) Validate() error {
@@ -18575,7 +21513,7 @@ type UnstableInitialSessionConfigOptionOther struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the configuration option to set.
 	ConfigId SessionConfigId `json:"configId"`
 	// The name of the value type. Names that start with '_' are reserved for
@@ -18583,6 +21521,17 @@ type UnstableInitialSessionConfigOptionOther struct {
 	Type string `json:"type"`
 	// The JSON value for this type.
 	Value any `json:"value"`
+}
+
+func (v *UnstableInitialSessionConfigOptionOther) fields() any {
+	type Plain UnstableInitialSessionConfigOptionOther
+	return (*Plain)(v)
+}
+
+var unstableInitialSessionConfigOptionOtherMembers = []member{{name: "configId"}, {name: "type"}, {name: "value", null: true}}
+
+func (v *UnstableInitialSessionConfigOptionOther) members() []member {
+	return unstableInitialSessionConfigOptionOtherMembers
 }
 
 func (v *UnstableInitialSessionConfigOptionOther) Validate() error {
@@ -18611,74 +21560,48 @@ func (u *UnstableInitialSessionConfigOption) UnmarshalJSONFrom(dec *jsontext.Dec
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "UnstableInitialSessionConfigOption"}
 	var disc struct {
 		Value string `json:"type"`
 	}
 	_ = json.Unmarshal(b, &disc)
+	named := true
 	switch disc.Value {
 	case "id":
-		var v UnstableInitialSessionConfigOptionId
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("UnstableInitialSessionConfigOption: variant Id: %w", err)
+		if t.fits("Id", decodeVariant(b, &u.Id, opts)) {
+			return nil
 		}
-		u.Id = &v
-		return nil
 	case "boolean":
-		var v UnstableInitialSessionConfigOptionBoolean
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("UnstableInitialSessionConfigOption: variant Boolean: %w", err)
+		if t.fits("Boolean", decodeVariant(b, &u.Boolean, opts)) {
+			return nil
 		}
-		u.Boolean = &v
-		return nil
+	default:
+		named = false
 	}
 	if names, ok := objectMembers(b); ok {
-		if names.has("type") && names.has("value") {
-			var v UnstableInitialSessionConfigOptionId
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableInitialSessionConfigOption: variant Id: %w", err)
-			}
-			u.Id = &v
+		if names.has("type") && names.has("value") && disc.Value == "" && t.fits("Id", decodeVariant(b, &u.Id, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("value") {
-			var v UnstableInitialSessionConfigOptionBoolean
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableInitialSessionConfigOption: variant Boolean: %w", err)
-			}
-			u.Boolean = &v
+		if names.has("type") && names.has("value") && disc.Value == "" && t.fits("Boolean", decodeVariant(b, &u.Boolean, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("value") {
-			var v UnstableInitialSessionConfigOptionOther
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableInitialSessionConfigOption: variant Other: %w", err)
-			}
-			u.Other = &v
+		if names.has("type") && names.has("value") && !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
 			return nil
 		}
 	}
-	{
-		var v UnstableInitialSessionConfigOptionId
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Id = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v UnstableInitialSessionConfigOptionBoolean
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Boolean = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Id", decodeVariant(b, &u.Id, opts)) {
+		return nil
 	}
-	{
-		var v UnstableInitialSessionConfigOptionOther
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Other = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Boolean", decodeVariant(b, &u.Boolean, opts)) {
+		return nil
 	}
-	return errors.New("UnstableInitialSessionConfigOption: no matching variant")
+	if !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u UnstableInitialSessionConfigOption) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -18742,7 +21665,7 @@ type UnstableListProvidersRequest struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *UnstableListProvidersRequest) Validate() error {
@@ -18760,9 +21683,20 @@ type UnstableListProvidersResponse struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Configurable providers with current routing info suitable for UI display.
 	Providers []UnstableProviderInfo `json:"providers"`
+}
+
+func (v *UnstableListProvidersResponse) fields() any {
+	type Plain UnstableListProvidersResponse
+	return (*Plain)(v)
+}
+
+var unstableListProvidersResponseMembers = []member{{name: "providers"}}
+
+func (v *UnstableListProvidersResponse) members() []member {
+	return unstableListProvidersResponseMembers
 }
 
 func (v *UnstableListProvidersResponse) Validate() error {
@@ -18812,6 +21746,17 @@ type UnstableMcpError struct {
 	Message string `json:"message"`
 }
 
+func (v *UnstableMcpError) fields() any {
+	type Plain UnstableMcpError
+	return (*Plain)(v)
+}
+
+var unstableMcpErrorMembers = []member{{name: "code"}, {name: "message"}}
+
+func (v *UnstableMcpError) members() []member {
+	return unstableMcpErrorMembers
+}
+
 func (v *UnstableMcpError) Validate() error {
 	return nil
 }
@@ -18838,10 +21783,10 @@ type UnstableMcpServerHttpInline struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// HTTP headers to set when making requests to the MCP server. Headers the MCP transport
 	// defines are owned by the transport, and Agents use the transport's values for them.
-	Headers []UnstableHttpHeader `json:"headers,omitempty"`
+	Headers []UnstableHttpHeader `json:"headers,omitzero"`
 	// A human-readable name for this MCP server.
 	//
 	// The Client MUST give each server in 'mcpServers' a unique 'name'.
@@ -18850,6 +21795,17 @@ type UnstableMcpServerHttpInline struct {
 	Type string `json:"type"`
 	// URL to the MCP server.
 	Url string `json:"url"`
+}
+
+func (v *UnstableMcpServerHttpInline) fields() any {
+	type Plain UnstableMcpServerHttpInline
+	return (*Plain)(v)
+}
+
+var unstableMcpServerHttpInlineMembers = []member{{name: "name"}, {name: "type"}, {name: "url"}}
+
+func (v *UnstableMcpServerHttpInline) members() []member {
+	return unstableMcpServerHttpInlineMembers
 }
 
 func (v *UnstableMcpServerHttpInline) Validate() error {
@@ -18875,7 +21831,7 @@ type UnstableMcpServerAcpInline struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// A human-readable name for this MCP server.
 	//
 	// The Client MUST give each server in 'mcpServers' a unique 'name'.
@@ -18887,6 +21843,17 @@ type UnstableMcpServerAcpInline struct {
 	// on the same ACP connection.
 	ServerId UnstableMcpServerAcpId `json:"serverId"`
 	Type     string                 `json:"type"`
+}
+
+func (v *UnstableMcpServerAcpInline) fields() any {
+	type Plain UnstableMcpServerAcpInline
+	return (*Plain)(v)
+}
+
+var unstableMcpServerAcpInlineMembers = []member{{name: "name"}, {name: "serverId"}, {name: "type"}}
+
+func (v *UnstableMcpServerAcpInline) members() []member {
+	return unstableMcpServerAcpInlineMembers
 }
 
 func (v *UnstableMcpServerAcpInline) Validate() error {
@@ -18905,22 +21872,33 @@ type UnstableMcpServerStdioInline struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Command-line arguments to pass to the MCP server.
-	Args []string `json:"args,omitempty"`
+	Args []string `json:"args,omitzero"`
 	// The Client MUST supply an absolute path to the MCP server executable.
 	// If 'command' is relative, the Agent MUST reject the request with
 	// '-32602' (Invalid params).
 	Command AbsolutePath `json:"command"`
 	// Environment variables to set when launching the MCP server. Names SHOULD be unique.
 	// Agents MAY reject duplicates with '-32602', and otherwise the last entry wins.
-	Env []UnstableEnvVariable `json:"env,omitempty"`
+	Env []UnstableEnvVariable `json:"env,omitzero"`
 	// A human-readable name for this MCP server.
 	//
 	// The Client MUST give each server in 'mcpServers' a unique 'name'.
 	// The Agent MUST reject duplicate names with '-32602' (Invalid params).
 	Name string `json:"name"`
 	Type string `json:"type"`
+}
+
+func (v *UnstableMcpServerStdioInline) fields() any {
+	type Plain UnstableMcpServerStdioInline
+	return (*Plain)(v)
+}
+
+var unstableMcpServerStdioInlineMembers = []member{{name: "args", optional: true, null: true, items: true}, {name: "command"}, {name: "name"}, {name: "type"}}
+
+func (v *UnstableMcpServerStdioInline) members() []member {
+	return unstableMcpServerStdioInlineMembers
 }
 
 func (v *UnstableMcpServerStdioInline) Validate() error {
@@ -18952,6 +21930,17 @@ type UnstableMcpServerOther struct {
 	// extensions. Unknown values that do not begin with '_' are reserved for
 	// future ACP variants.
 	Type string `json:"type"`
+}
+
+func (v *UnstableMcpServerOther) fields() any {
+	type Plain UnstableMcpServerOther
+	return (*Plain)(v)
+}
+
+var unstableMcpServerOtherMembers = []member{{name: "type"}}
+
+func (v *UnstableMcpServerOther) members() []member {
+	return unstableMcpServerOtherMembers
 }
 
 func (v *UnstableMcpServerOther) Validate() error {
@@ -18995,96 +21984,58 @@ func (u *UnstableMcpServer) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "UnstableMcpServer"}
 	var disc struct {
 		Value string `json:"type"`
 	}
 	_ = json.Unmarshal(b, &disc)
+	named := true
 	switch disc.Value {
 	case "http":
-		var v UnstableMcpServerHttpInline
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("UnstableMcpServer: variant Http: %w", err)
+		if t.fits("Http", decodeVariant(b, &u.Http, opts)) {
+			return nil
 		}
-		u.Http = &v
-		return nil
 	case "acp":
-		var v UnstableMcpServerAcpInline
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("UnstableMcpServer: variant Acp: %w", err)
+		if t.fits("Acp", decodeVariant(b, &u.Acp, opts)) {
+			return nil
 		}
-		u.Acp = &v
-		return nil
 	case "stdio":
-		var v UnstableMcpServerStdioInline
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("UnstableMcpServer: variant Stdio: %w", err)
+		if t.fits("Stdio", decodeVariant(b, &u.Stdio, opts)) {
+			return nil
 		}
-		u.Stdio = &v
-		return nil
+	default:
+		named = false
 	}
 	if names, ok := objectMembers(b); ok {
-		if names.has("type") && names.has("name") && names.has("url") {
-			var v UnstableMcpServerHttpInline
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableMcpServer: variant Http: %w", err)
-			}
-			u.Http = &v
+		if names.has("type") && names.has("name") && names.has("url") && disc.Value == "" && t.fits("Http", decodeVariant(b, &u.Http, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("name") && names.has("serverId") {
-			var v UnstableMcpServerAcpInline
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableMcpServer: variant Acp: %w", err)
-			}
-			u.Acp = &v
+		if names.has("type") && names.has("name") && names.has("serverId") && disc.Value == "" && t.fits("Acp", decodeVariant(b, &u.Acp, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("name") && names.has("command") {
-			var v UnstableMcpServerStdioInline
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableMcpServer: variant Stdio: %w", err)
-			}
-			u.Stdio = &v
+		if names.has("type") && names.has("name") && names.has("command") && disc.Value == "" && t.fits("Stdio", decodeVariant(b, &u.Stdio, opts)) {
 			return nil
 		}
-		if names.has("type") {
-			var v UnstableMcpServerOther
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableMcpServer: variant Other: %w", err)
-			}
-			u.Other = &v
+		if names.has("type") && !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
 			return nil
 		}
 	}
-	{
-		var v UnstableMcpServerHttpInline
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Http = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v UnstableMcpServerAcpInline
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Acp = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Http", decodeVariant(b, &u.Http, opts)) {
+		return nil
 	}
-	{
-		var v UnstableMcpServerStdioInline
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Stdio = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Acp", decodeVariant(b, &u.Acp, opts)) {
+		return nil
 	}
-	{
-		var v UnstableMcpServerOther
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Other = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Stdio", decodeVariant(b, &u.Stdio, opts)) {
+		return nil
 	}
-	return errors.New("UnstableMcpServer: no matching variant")
+	if !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u UnstableMcpServer) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -19164,7 +22115,7 @@ type UnstableMcpServerAcp struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// A human-readable name for this MCP server.
 	//
 	// The Client MUST give each server in 'mcpServers' a unique 'name'.
@@ -19175,6 +22126,17 @@ type UnstableMcpServerAcp struct {
 	// Providers MUST NOT reuse an ID for multiple ACP-transport MCP servers that are visible
 	// on the same ACP connection.
 	ServerId UnstableMcpServerAcpId `json:"serverId"`
+}
+
+func (v *UnstableMcpServerAcp) fields() any {
+	type Plain UnstableMcpServerAcp
+	return (*Plain)(v)
+}
+
+var unstableMcpServerAcpMembers = []member{{name: "name"}, {name: "serverId"}}
+
+func (v *UnstableMcpServerAcp) members() []member {
+	return unstableMcpServerAcpMembers
 }
 
 func (v *UnstableMcpServerAcp) Validate() error {
@@ -19201,10 +22163,10 @@ type UnstableMcpServerHttp struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// HTTP headers to set when making requests to the MCP server. Headers the MCP transport
 	// defines are owned by the transport, and Agents use the transport's values for them.
-	Headers []UnstableHttpHeader `json:"headers,omitempty"`
+	Headers []UnstableHttpHeader `json:"headers,omitzero"`
 	// A human-readable name for this MCP server.
 	//
 	// The Client MUST give each server in 'mcpServers' a unique 'name'.
@@ -19212,6 +22174,17 @@ type UnstableMcpServerHttp struct {
 	Name string `json:"name"`
 	// URL to the MCP server.
 	Url string `json:"url"`
+}
+
+func (v *UnstableMcpServerHttp) fields() any {
+	type Plain UnstableMcpServerHttp
+	return (*Plain)(v)
+}
+
+var unstableMcpServerHttpMembers = []member{{name: "name"}, {name: "url"}}
+
+func (v *UnstableMcpServerHttp) members() []member {
+	return unstableMcpServerHttpMembers
 }
 
 func (v *UnstableMcpServerHttp) Validate() error {
@@ -19230,21 +22203,32 @@ type UnstableMcpServerStdio struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Command-line arguments to pass to the MCP server.
-	Args []string `json:"args,omitempty"`
+	Args []string `json:"args,omitzero"`
 	// The Client MUST supply an absolute path to the MCP server executable.
 	// If 'command' is relative, the Agent MUST reject the request with
 	// '-32602' (Invalid params).
 	Command AbsolutePath `json:"command"`
 	// Environment variables to set when launching the MCP server. Names SHOULD be unique.
 	// Agents MAY reject duplicates with '-32602', and otherwise the last entry wins.
-	Env []UnstableEnvVariable `json:"env,omitempty"`
+	Env []UnstableEnvVariable `json:"env,omitzero"`
 	// A human-readable name for this MCP server.
 	//
 	// The Client MUST give each server in 'mcpServers' a unique 'name'.
 	// The Agent MUST reject duplicate names with '-32602' (Invalid params).
 	Name string `json:"name"`
+}
+
+func (v *UnstableMcpServerStdio) fields() any {
+	type Plain UnstableMcpServerStdio
+	return (*Plain)(v)
+}
+
+var unstableMcpServerStdioMembers = []member{{name: "args", optional: true, null: true, items: true}, {name: "command"}, {name: "name"}}
+
+func (v *UnstableMcpServerStdio) members() []member {
+	return unstableMcpServerStdioMembers
 }
 
 func (v *UnstableMcpServerStdio) Validate() error {
@@ -19270,15 +22254,26 @@ type UnstableMessageMcpNotification struct {
 	// This is ACP metadata, not the inner MCP message's '_meta'.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The inner MCP method name.
 	Method string `json:"method"`
 	// Optional inner MCP params. Null is equivalent to omission.
-	Params map[string]any `json:"params,omitempty"`
+	Params map[string]any `json:"params,omitzero"`
 	// The identifier of the active inner MCP request.
 	RequestId UnstableMcpRequestId `json:"requestId"`
 	// The declared ACP MCP server handling the associated request.
 	ServerId UnstableMcpServerAcpId `json:"serverId"`
+}
+
+func (v *UnstableMessageMcpNotification) fields() any {
+	type Plain UnstableMessageMcpNotification
+	return (*Plain)(v)
+}
+
+var unstableMessageMcpNotificationMembers = []member{{name: "method"}, {name: "requestId"}, {name: "serverId"}}
+
+func (v *UnstableMessageMcpNotification) members() []member {
+	return unstableMessageMcpNotificationMembers
 }
 
 func (v *UnstableMessageMcpNotification) Validate() error {
@@ -19309,11 +22304,11 @@ type UnstableMessageMcpRequest struct {
 	// This is ACP metadata, not the inner MCP message's '_meta'.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The inner MCP method name.
 	Method string `json:"method"`
 	// Optional inner MCP params. Null is equivalent to omission.
-	Params map[string]any `json:"params,omitempty"`
+	Params map[string]any `json:"params,omitzero"`
 	// The caller-generated identifier for the inner MCP request.
 	RequestId UnstableMcpRequestId `json:"requestId"`
 	// The declared ACP MCP server receiving this request.
@@ -19335,6 +22330,25 @@ type UnstableMessageMcpRequest struct {
 	// no tool call. The Agent MUST NOT send it without 'sessionId'. More than
 	// one request can name the same tool call.
 	ToolCallId *ToolCallId `json:"toolCallId,omitzero"`
+}
+
+func (v *UnstableMessageMcpRequest) fields() any {
+	type Plain UnstableMessageMcpRequest
+	return &struct {
+		*Plain
+		ToolCallId lenient[*ToolCallId] `json:"toolCallId"`
+	}{Plain: (*Plain)(v), ToolCallId: lenient[*ToolCallId]{to: &v.ToolCallId}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableMessageMcpRequest) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableMessageMcpRequestMembers = []member{{name: "method"}, {name: "requestId"}, {name: "serverId"}}
+
+func (v *UnstableMessageMcpRequest) members() []member {
+	return unstableMessageMcpRequestMembers
 }
 
 func (v *UnstableMessageMcpRequest) Validate() error {
@@ -19365,9 +22379,20 @@ type UnstableMessageMcpResult struct {
 	// This is ACP metadata, not the inner MCP message's '_meta'.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Required, even if JSON null.
 	Result any `json:"result"`
+}
+
+func (v *UnstableMessageMcpResult) fields() any {
+	type Plain UnstableMessageMcpResult
+	return (*Plain)(v)
+}
+
+var unstableMessageMcpResultMembers = []member{{name: "result", null: true}}
+
+func (v *UnstableMessageMcpResult) members() []member {
+	return unstableMessageMcpResultMembers
 }
 
 func (v *UnstableMessageMcpResult) Validate() error {
@@ -19382,9 +22407,20 @@ type UnstableMessageMcpError struct {
 	// This is ACP metadata, not the inner MCP message's '_meta'.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Required, non-null MCP error object.
 	Error UnstableMcpError `json:"error"`
+}
+
+func (v *UnstableMessageMcpError) fields() any {
+	type Plain UnstableMessageMcpError
+	return (*Plain)(v)
+}
+
+var unstableMessageMcpErrorMembers = []member{{name: "error"}}
+
+func (v *UnstableMessageMcpError) members() []member {
+	return unstableMessageMcpErrorMembers
 }
 
 func (v *UnstableMessageMcpError) Validate() error {
@@ -19407,39 +22443,25 @@ func (u *UnstableMessageMcpResponse) UnmarshalJSONFrom(dec *jsontext.Decoder) er
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "UnstableMessageMcpResponse"}
 	if names, ok := objectMembers(b); ok {
-		if names.has("result") {
-			var v UnstableMessageMcpResult
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableMessageMcpResponse: variant Result: %w", err)
-			}
-			u.Result = &v
+		if names.has("result") && t.fits("Result", decodeVariant(b, &u.Result, opts)) {
 			return nil
 		}
-		if names.has("error") {
-			var v UnstableMessageMcpError
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableMessageMcpResponse: variant Error: %w", err)
-			}
-			u.Error = &v
+		if names.has("error") && t.fits("Error", decodeVariant(b, &u.Error, opts)) {
 			return nil
 		}
 	}
-	{
-		var v UnstableMessageMcpResult
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Result = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v UnstableMessageMcpError
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Error = &v
-			return nil
-		}
+	if t.fits("Result", decodeVariant(b, &u.Result, opts)) {
+		return nil
 	}
-	return errors.New("UnstableMessageMcpResponse: no matching variant")
+	if t.fits("Error", decodeVariant(b, &u.Error, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u UnstableMessageMcpResponse) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -19489,11 +22511,22 @@ type UnstableProviderCurrentConfig struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Protocol currently used by this provider.
 	ApiType UnstableLlmProtocol `json:"apiType"`
 	// Base URL currently used by this provider.
 	BaseUrl string `json:"baseUrl"`
+}
+
+func (v *UnstableProviderCurrentConfig) fields() any {
+	type Plain UnstableProviderCurrentConfig
+	return (*Plain)(v)
+}
+
+var unstableProviderCurrentConfigMembers = []member{{name: "apiType"}, {name: "baseUrl"}}
+
+func (v *UnstableProviderCurrentConfig) members() []member {
+	return unstableProviderCurrentConfigMembers
 }
 
 func (v *UnstableProviderCurrentConfig) Validate() error {
@@ -19521,7 +22554,7 @@ type UnstableProviderInfo struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Current effective non-secret routing config.
 	// Null or omitted means provider is disabled.
 	Current *UnstableProviderCurrentConfig `json:"current,omitzero"`
@@ -19532,6 +22565,25 @@ type UnstableProviderInfo struct {
 	Required bool `json:"required"`
 	// Supported protocol types for this provider.
 	Supported []UnstableLlmProtocol `json:"supported"`
+}
+
+func (v *UnstableProviderInfo) fields() any {
+	type Plain UnstableProviderInfo
+	return &struct {
+		*Plain
+		Supported lenientList[UnstableLlmProtocol] `json:"supported"`
+	}{Plain: (*Plain)(v), Supported: lenientList[UnstableLlmProtocol]{to: &v.Supported}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableProviderInfo) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableProviderInfoMembers = []member{{name: "providerId"}, {name: "required"}, {name: "supported", null: true}}
+
+func (v *UnstableProviderInfo) members() []member {
+	return unstableProviderInfoMembers
 }
 
 func (v *UnstableProviderInfo) Validate() error {
@@ -19564,7 +22616,7 @@ type UnstableQuotaExceededErrorData struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The meter whose limit was reached. Matches a 'meterId' in that pool.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the meter is not reported.
@@ -19578,6 +22630,21 @@ type UnstableQuotaExceededErrorData struct {
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no reset time is reported.
 	ResetsAt *string `json:"resetsAt,omitzero"`
+}
+
+func (v *UnstableQuotaExceededErrorData) fields() any {
+	type Plain UnstableQuotaExceededErrorData
+	return &struct {
+		*Plain
+		MeterId  lenient[*UnstableQuotaMeterId] `json:"meterId"`
+		PoolId   lenient[*UnstableQuotaPoolId]  `json:"poolId"`
+		ResetsAt lenient[*string]               `json:"resetsAt"`
+	}{Plain: (*Plain)(v), MeterId: lenient[*UnstableQuotaMeterId]{to: &v.MeterId}, PoolId: lenient[*UnstableQuotaPoolId]{to: &v.PoolId}, ResetsAt: lenient[*string]{to: &v.ResetsAt}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableQuotaExceededErrorData) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
 }
 
 func (v *UnstableQuotaExceededErrorData) Validate() error {
@@ -19599,7 +22666,7 @@ type UnstableQuotaMeter struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Human-readable name for the meter, suitable for display on its own as plain text,
 	// for example '5-hour limit'.
 	//
@@ -19651,6 +22718,33 @@ type UnstableQuotaMeter struct {
 	Window *string `json:"window,omitzero"`
 }
 
+func (v *UnstableQuotaMeter) fields() any {
+	type Plain UnstableQuotaMeter
+	return &struct {
+		*Plain
+		Label       lenient[*string]                   `json:"label"`
+		Limit       lenient[*float64]                  `json:"limit"`
+		Remaining   lenient[*float64]                  `json:"remaining"`
+		ResetsAt    lenient[*string]                   `json:"resetsAt"`
+		Status      lenient[*UnstableQuotaMeterStatus] `json:"status"`
+		Unit        lenient[*string]                   `json:"unit"`
+		Used        lenient[*float64]                  `json:"used"`
+		UsedPercent lenient[*float64]                  `json:"usedPercent"`
+		Window      lenient[*string]                   `json:"window"`
+	}{Plain: (*Plain)(v), Label: lenient[*string]{to: &v.Label}, Limit: lenient[*float64]{to: &v.Limit}, Remaining: lenient[*float64]{to: &v.Remaining}, ResetsAt: lenient[*string]{to: &v.ResetsAt}, Status: lenient[*UnstableQuotaMeterStatus]{to: &v.Status}, Unit: lenient[*string]{to: &v.Unit}, Used: lenient[*float64]{to: &v.Used}, UsedPercent: lenient[*float64]{to: &v.UsedPercent}, Window: lenient[*string]{to: &v.Window}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableQuotaMeter) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableQuotaMeterMembers = []member{{name: "meterId"}}
+
+func (v *UnstableQuotaMeter) members() []member {
+	return unstableQuotaMeterMembers
+}
+
 func (v *UnstableQuotaMeter) Validate() error {
 	if v.MeterId == "" {
 		return errors.New("meterId is required")
@@ -19690,7 +22784,7 @@ type UnstableQuotaPool struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Short plain-text description shown with the label, for example the reason the pool
 	// is unavailable.
 	//
@@ -19720,6 +22814,29 @@ type UnstableQuotaPool struct {
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no page is reported.
 	Url *string `json:"url,omitzero"`
+}
+
+func (v *UnstableQuotaPool) fields() any {
+	type Plain UnstableQuotaPool
+	return &struct {
+		*Plain
+		Description lenient[*string]                 `json:"description"`
+		Label       lenient[*string]                 `json:"label"`
+		Meters      lenientList[UnstableQuotaMeter]  `json:"meters"`
+		State       lenient[*UnstableQuotaPoolState] `json:"state"`
+		Url         lenient[*string]                 `json:"url"`
+	}{Plain: (*Plain)(v), Description: lenient[*string]{to: &v.Description}, Label: lenient[*string]{to: &v.Label}, Meters: lenientList[UnstableQuotaMeter]{to: &v.Meters}, State: lenient[*UnstableQuotaPoolState]{to: &v.State}, Url: lenient[*string]{to: &v.Url}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableQuotaPool) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableQuotaPoolMembers = []member{{name: "meters", null: true}, {name: "poolId"}}
+
+func (v *UnstableQuotaPool) members() []member {
+	return unstableQuotaPoolMembers
 }
 
 func (v *UnstableQuotaPool) Validate() error {
@@ -19767,7 +22884,7 @@ type UnstableQuotaStatusRequest struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *UnstableQuotaStatusRequest) Validate() error {
@@ -19788,11 +22905,30 @@ type UnstableQuotaStatusResponse struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Every quota pool the Agent knows about, in display order.
 	//
 	// Required. An empty list means the Agent has no quota data for the accounts it uses.
 	Pools []UnstableQuotaPool `json:"pools"`
+}
+
+func (v *UnstableQuotaStatusResponse) fields() any {
+	type Plain UnstableQuotaStatusResponse
+	return &struct {
+		*Plain
+		Pools lenientList[UnstableQuotaPool] `json:"pools"`
+	}{Plain: (*Plain)(v), Pools: lenientList[UnstableQuotaPool]{to: &v.Pools}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableQuotaStatusResponse) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableQuotaStatusResponseMembers = []member{{name: "pools", null: true}}
+
+func (v *UnstableQuotaStatusResponse) members() []member {
+	return unstableQuotaStatusResponseMembers
 }
 
 func (v *UnstableQuotaStatusResponse) Validate() error {
@@ -19825,11 +22961,30 @@ type UnstableQuotaStatusUpdateNotification struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Every quota pool the Agent knows about, in display order.
 	//
 	// Required. An empty list means the Agent has no quota data for the accounts it uses.
 	Pools []UnstableQuotaPool `json:"pools"`
+}
+
+func (v *UnstableQuotaStatusUpdateNotification) fields() any {
+	type Plain UnstableQuotaStatusUpdateNotification
+	return &struct {
+		*Plain
+		Pools lenientList[UnstableQuotaPool] `json:"pools"`
+	}{Plain: (*Plain)(v), Pools: lenientList[UnstableQuotaPool]{to: &v.Pools}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableQuotaStatusUpdateNotification) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableQuotaStatusUpdateNotificationMembers = []member{{name: "pools", null: true}}
+
+func (v *UnstableQuotaStatusUpdateNotification) members() []member {
+	return unstableQuotaStatusUpdateNotificationMembers
 }
 
 func (v *UnstableQuotaStatusUpdateNotification) Validate() error {
@@ -19853,7 +23008,7 @@ type UnstableRequiresActionStateUpdate struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Work running independently of foreground work, as a complete snapshot.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting
@@ -19862,7 +23017,20 @@ type UnstableRequiresActionStateUpdate struct {
 	// update for the session.
 	//
 	// See protocol docs: [Background Work](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#background-work)
-	Background []UnstableBackgroundWork `json:"background,omitempty"`
+	Background []UnstableBackgroundWork `json:"background,omitzero"`
+}
+
+func (v *UnstableRequiresActionStateUpdate) fields() any {
+	type Plain UnstableRequiresActionStateUpdate
+	return &struct {
+		*Plain
+		Background lenient[[]UnstableBackgroundWork] `json:"background"`
+	}{Plain: (*Plain)(v), Background: lenient[[]UnstableBackgroundWork]{to: &v.Background}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableRequiresActionStateUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
 }
 
 func (v *UnstableRequiresActionStateUpdate) Validate() error {
@@ -19876,7 +23044,7 @@ type UnstableResourceLink struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Optional annotations that help Clients decide how to display or route this content.
 	//
 	// Omitted and 'null' are equivalent and mean no annotations are provided.
@@ -19889,7 +23057,7 @@ type UnstableResourceLink struct {
 	// Optional set of sized icons that the Client can display in a user interface.
 	//
 	// Omitted and 'null' are equivalent and mean no icons are provided.
-	Icons []UnstableIcon `json:"icons,omitempty"`
+	Icons []UnstableIcon `json:"icons,omitzero"`
 	// MIME type describing the encoded media payload.
 	//
 	// Omitted and 'null' are equivalent and mean the MIME type is not specified.
@@ -19906,6 +23074,30 @@ type UnstableResourceLink struct {
 	Title *string `json:"title,omitzero"`
 	// URI associated with this resource or media payload.
 	Uri string `json:"uri"`
+}
+
+func (v *UnstableResourceLink) fields() any {
+	type Plain UnstableResourceLink
+	return &struct {
+		*Plain
+		Annotations lenient[*UnstableAnnotations] `json:"annotations"`
+		Description lenient[*string]              `json:"description"`
+		Icons       lenientList[UnstableIcon]     `json:"icons"`
+		MimeType    lenient[*MediaType]           `json:"mimeType"`
+		Size        lenient[*int]                 `json:"size"`
+		Title       lenient[*string]              `json:"title"`
+	}{Plain: (*Plain)(v), Annotations: lenient[*UnstableAnnotations]{to: &v.Annotations}, Description: lenient[*string]{to: &v.Description}, Icons: lenientList[UnstableIcon]{to: &v.Icons}, MimeType: lenient[*MediaType]{to: &v.MimeType}, Size: lenient[*int]{to: &v.Size}, Title: lenient[*string]{to: &v.Title}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableResourceLink) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableResourceLinkMembers = []member{{name: "name"}, {name: "uri"}}
+
+func (v *UnstableResourceLink) members() []member {
+	return unstableResourceLinkMembers
 }
 
 func (v *UnstableResourceLink) Validate() error {
@@ -19939,7 +23131,7 @@ type UnstableRewindSessionRequest struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the cursor at the desired position.
 	//
 	// Clients MUST use a cursor that the Agent announced for this session
@@ -19948,6 +23140,17 @@ type UnstableRewindSessionRequest struct {
 	CursorId UnstableCursorId `json:"cursorId"`
 	// The ID of a session active on this connection.
 	SessionId UnstableSessionId `json:"sessionId"`
+}
+
+func (v *UnstableRewindSessionRequest) fields() any {
+	type Plain UnstableRewindSessionRequest
+	return (*Plain)(v)
+}
+
+var unstableRewindSessionRequestMembers = []member{{name: "cursorId"}, {name: "sessionId"}}
+
+func (v *UnstableRewindSessionRequest) members() []member {
+	return unstableRewindSessionRequestMembers
 }
 
 func (v *UnstableRewindSessionRequest) Validate() error {
@@ -19974,7 +23177,7 @@ type UnstableRewindSessionResponse struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *UnstableRewindSessionResponse) Validate() error {
@@ -19988,7 +23191,7 @@ type UnstableRunningStateUpdate struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Work running independently of foreground work, as a complete snapshot.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting
@@ -19997,7 +23200,20 @@ type UnstableRunningStateUpdate struct {
 	// update for the session.
 	//
 	// See protocol docs: [Background Work](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#background-work)
-	Background []UnstableBackgroundWork `json:"background,omitempty"`
+	Background []UnstableBackgroundWork `json:"background,omitzero"`
+}
+
+func (v *UnstableRunningStateUpdate) fields() any {
+	type Plain UnstableRunningStateUpdate
+	return &struct {
+		*Plain
+		Background lenient[[]UnstableBackgroundWork] `json:"background"`
+	}{Plain: (*Plain)(v), Background: lenient[[]UnstableBackgroundWork]{to: &v.Background}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableRunningStateUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
 }
 
 func (v *UnstableRunningStateUpdate) Validate() error {
@@ -20012,7 +23228,7 @@ type UnstableSessionConfigOptionSelect struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Optional semantic category for this option (UX only).
 	//
 	// Omitted and 'null' are equivalent and mean no category is provided.
@@ -20032,6 +23248,26 @@ type UnstableSessionConfigOptionSelect struct {
 	// unique within the option, including across groups.
 	Options UnstableSessionConfigSelectOptions `json:"options"`
 	Type    string                             `json:"type"`
+}
+
+func (v *UnstableSessionConfigOptionSelect) fields() any {
+	type Plain UnstableSessionConfigOptionSelect
+	return &struct {
+		*Plain
+		Category    lenient[*SessionConfigOptionCategory] `json:"category"`
+		Description lenient[*string]                      `json:"description"`
+	}{Plain: (*Plain)(v), Category: lenient[*SessionConfigOptionCategory]{to: &v.Category}, Description: lenient[*string]{to: &v.Description}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableSessionConfigOptionSelect) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableSessionConfigOptionSelectMembers = []member{{name: "configId"}, {name: "currentValue"}, {name: "name"}, {name: "options"}, {name: "type"}}
+
+func (v *UnstableSessionConfigOptionSelect) members() []member {
+	return unstableSessionConfigOptionSelectMembers
 }
 
 func (v *UnstableSessionConfigOptionSelect) Validate() error {
@@ -20054,7 +23290,7 @@ type UnstableSessionConfigOptionBoolean struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Optional semantic category for this option (UX only).
 	//
 	// Omitted and 'null' are equivalent and mean no category is provided.
@@ -20071,6 +23307,26 @@ type UnstableSessionConfigOptionBoolean struct {
 	// Human-readable label the Client can display for the option, in plain text.
 	Name string `json:"name"`
 	Type string `json:"type"`
+}
+
+func (v *UnstableSessionConfigOptionBoolean) fields() any {
+	type Plain UnstableSessionConfigOptionBoolean
+	return &struct {
+		*Plain
+		Category    lenient[*SessionConfigOptionCategory] `json:"category"`
+		Description lenient[*string]                      `json:"description"`
+	}{Plain: (*Plain)(v), Category: lenient[*SessionConfigOptionCategory]{to: &v.Category}, Description: lenient[*string]{to: &v.Description}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableSessionConfigOptionBoolean) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableSessionConfigOptionBooleanMembers = []member{{name: "configId"}, {name: "currentValue"}, {name: "name"}, {name: "type"}}
+
+func (v *UnstableSessionConfigOptionBoolean) members() []member {
+	return unstableSessionConfigOptionBooleanMembers
 }
 
 func (v *UnstableSessionConfigOptionBoolean) Validate() error {
@@ -20095,7 +23351,7 @@ type UnstableSessionConfigOptionOther struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Optional semantic category for this option (UX only).
 	//
 	// Omitted and 'null' are equivalent and mean no category is provided.
@@ -20115,6 +23371,26 @@ type UnstableSessionConfigOptionOther struct {
 	// extensions. Unknown values that do not begin with '_' are reserved for
 	// future ACP variants.
 	Type string `json:"type"`
+}
+
+func (v *UnstableSessionConfigOptionOther) fields() any {
+	type Plain UnstableSessionConfigOptionOther
+	return &struct {
+		*Plain
+		Category    lenient[*SessionConfigOptionCategory] `json:"category"`
+		Description lenient[*string]                      `json:"description"`
+	}{Plain: (*Plain)(v), Category: lenient[*SessionConfigOptionCategory]{to: &v.Category}, Description: lenient[*string]{to: &v.Description}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableSessionConfigOptionOther) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableSessionConfigOptionOtherMembers = []member{{name: "configId"}, {name: "name"}, {name: "type"}}
+
+func (v *UnstableSessionConfigOptionOther) members() []member {
+	return unstableSessionConfigOptionOtherMembers
 }
 
 func (v *UnstableSessionConfigOptionOther) Validate() error {
@@ -20147,74 +23423,48 @@ func (u *UnstableSessionConfigOption) UnmarshalJSONFrom(dec *jsontext.Decoder) e
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "UnstableSessionConfigOption"}
 	var disc struct {
 		Value string `json:"type"`
 	}
 	_ = json.Unmarshal(b, &disc)
+	named := true
 	switch disc.Value {
 	case "select":
-		var v UnstableSessionConfigOptionSelect
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("UnstableSessionConfigOption: variant Select: %w", err)
+		if t.fits("Select", decodeVariant(b, &u.Select, opts)) {
+			return nil
 		}
-		u.Select = &v
-		return nil
 	case "boolean":
-		var v UnstableSessionConfigOptionBoolean
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("UnstableSessionConfigOption: variant Boolean: %w", err)
+		if t.fits("Boolean", decodeVariant(b, &u.Boolean, opts)) {
+			return nil
 		}
-		u.Boolean = &v
-		return nil
+	default:
+		named = false
 	}
 	if names, ok := objectMembers(b); ok {
-		if names.has("type") && names.has("currentValue") && names.has("options") {
-			var v UnstableSessionConfigOptionSelect
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableSessionConfigOption: variant Select: %w", err)
-			}
-			u.Select = &v
+		if names.has("type") && names.has("currentValue") && names.has("options") && disc.Value == "" && t.fits("Select", decodeVariant(b, &u.Select, opts)) {
 			return nil
 		}
-		if names.has("type") && names.has("currentValue") {
-			var v UnstableSessionConfigOptionBoolean
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableSessionConfigOption: variant Boolean: %w", err)
-			}
-			u.Boolean = &v
+		if names.has("type") && names.has("currentValue") && disc.Value == "" && t.fits("Boolean", decodeVariant(b, &u.Boolean, opts)) {
 			return nil
 		}
-		if names.has("type") {
-			var v UnstableSessionConfigOptionOther
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableSessionConfigOption: variant Other: %w", err)
-			}
-			u.Other = &v
+		if names.has("type") && !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
 			return nil
 		}
 	}
-	{
-		var v UnstableSessionConfigOptionSelect
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Select = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v UnstableSessionConfigOptionBoolean
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Boolean = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Select", decodeVariant(b, &u.Select, opts)) {
+		return nil
 	}
-	{
-		var v UnstableSessionConfigOptionOther
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Other = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Boolean", decodeVariant(b, &u.Boolean, opts)) {
+		return nil
 	}
-	return errors.New("UnstableSessionConfigOption: no matching variant")
+	if !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u UnstableSessionConfigOption) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -20276,6 +23526,17 @@ type UnstableSessionConfigSelect struct {
 	Options UnstableSessionConfigSelectOptions `json:"options"`
 }
 
+func (v *UnstableSessionConfigSelect) fields() any {
+	type Plain UnstableSessionConfigSelect
+	return (*Plain)(v)
+}
+
+var unstableSessionConfigSelectMembers = []member{{name: "currentValue"}, {name: "options"}}
+
+func (v *UnstableSessionConfigSelect) members() []member {
+	return unstableSessionConfigSelectMembers
+}
+
 func (v *UnstableSessionConfigSelect) Validate() error {
 	if v.CurrentValue == "" {
 		return errors.New("currentValue is required")
@@ -20293,13 +23554,32 @@ type UnstableSessionConfigSelectGroup struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Identifier for this group. MUST be unique within the option.
 	GroupId SessionConfigGroupId `json:"groupId"`
 	// Human-readable label the Client can display as a plain-text group header.
 	Name string `json:"name"`
 	// The set of option values in this group. MUST contain at least one value.
 	Options []UnstableSessionConfigSelectOption `json:"options"`
+}
+
+func (v *UnstableSessionConfigSelectGroup) fields() any {
+	type Plain UnstableSessionConfigSelectGroup
+	return &struct {
+		*Plain
+		Options lenientList[UnstableSessionConfigSelectOption] `json:"options"`
+	}{Plain: (*Plain)(v), Options: lenientList[UnstableSessionConfigSelectOption]{to: &v.Options}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableSessionConfigSelectGroup) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableSessionConfigSelectGroupMembers = []member{{name: "groupId"}, {name: "name"}, {name: "options", null: true}}
+
+func (v *UnstableSessionConfigSelectGroup) members() []member {
+	return unstableSessionConfigSelectGroupMembers
 }
 
 func (v *UnstableSessionConfigSelectGroup) Validate() error {
@@ -20319,7 +23599,7 @@ type UnstableSessionConfigSelectOption struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Optional description for this option value.
 	// May contain Markdown.
 	//
@@ -20329,6 +23609,25 @@ type UnstableSessionConfigSelectOption struct {
 	Name string `json:"name"`
 	// Unique identifier for this option value.
 	Value SessionConfigValueId `json:"value"`
+}
+
+func (v *UnstableSessionConfigSelectOption) fields() any {
+	type Plain UnstableSessionConfigSelectOption
+	return &struct {
+		*Plain
+		Description lenient[*string] `json:"description"`
+	}{Plain: (*Plain)(v), Description: lenient[*string]{to: &v.Description}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableSessionConfigSelectOption) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableSessionConfigSelectOptionMembers = []member{{name: "name"}, {name: "value"}}
+
+func (v *UnstableSessionConfigSelectOption) members() []member {
+	return unstableSessionConfigSelectOptionMembers
 }
 
 func (v *UnstableSessionConfigSelectOption) Validate() error {
@@ -20358,39 +23657,25 @@ func (u *UnstableSessionConfigSelectOptions) UnmarshalJSONFrom(dec *jsontext.Dec
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "UnstableSessionConfigSelectOptions"}
 	if items, ok := arrayItemMembers(b); ok {
-		if items.allHave("name", "value") {
-			var v UnstableSessionConfigSelectOptionsUngrouped
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableSessionConfigSelectOptions: variant Ungrouped: %w", err)
-			}
-			u.Ungrouped = &v
+		if items.allHave("name", "value") && t.fits("Ungrouped", decodeVariant(b, &u.Ungrouped, opts)) {
 			return nil
 		}
-		if items.allHave("groupId", "name", "options") {
-			var v UnstableSessionConfigSelectOptionsGrouped
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableSessionConfigSelectOptions: variant Grouped: %w", err)
-			}
-			u.Grouped = &v
+		if items.allHave("groupId", "name", "options") && t.fits("Grouped", decodeVariant(b, &u.Grouped, opts)) {
 			return nil
 		}
 	}
-	{
-		var v UnstableSessionConfigSelectOptionsUngrouped
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Ungrouped = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v UnstableSessionConfigSelectOptionsGrouped
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Grouped = &v
-			return nil
-		}
+	if t.fits("Ungrouped", decodeVariant(b, &u.Ungrouped, opts)) {
+		return nil
 	}
-	return errors.New("UnstableSessionConfigSelectOptions: no matching variant")
+	if t.fits("Grouped", decodeVariant(b, &u.Grouped, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u UnstableSessionConfigSelectOptions) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -20435,9 +23720,20 @@ type UnstableSessionNotFoundErrorData struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The session ID from the request.
 	SessionId UnstableSessionId `json:"sessionId"`
+}
+
+func (v *UnstableSessionNotFoundErrorData) fields() any {
+	type Plain UnstableSessionNotFoundErrorData
+	return (*Plain)(v)
+}
+
+var unstableSessionNotFoundErrorDataMembers = []member{{name: "sessionId"}}
+
+func (v *UnstableSessionNotFoundErrorData) members() []member {
+	return unstableSessionNotFoundErrorDataMembers
 }
 
 func (v *UnstableSessionNotFoundErrorData) Validate() error {
@@ -20476,9 +23772,20 @@ type UnstableSessionStatusRequest struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the session to check.
 	SessionId UnstableSessionId `json:"sessionId"`
+}
+
+func (v *UnstableSessionStatusRequest) fields() any {
+	type Plain UnstableSessionStatusRequest
+	return (*Plain)(v)
+}
+
+var unstableSessionStatusRequestMembers = []member{{name: "sessionId"}}
+
+func (v *UnstableSessionStatusRequest) members() []member {
+	return unstableSessionStatusRequestMembers
 }
 
 func (v *UnstableSessionStatusRequest) Validate() error {
@@ -20502,7 +23809,7 @@ type UnstableSessionStatusResponse struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The session's current foreground state, as the same snapshot the Agent sends in
 	// 'state_update' notifications.
 	//
@@ -20515,6 +23822,25 @@ type UnstableSessionStatusResponse struct {
 	//
 	// Required. Clients MUST treat a value they do not recognize as 'saved'.
 	Status UnstableSessionStatus `json:"status"`
+}
+
+func (v *UnstableSessionStatusResponse) fields() any {
+	type Plain UnstableSessionStatusResponse
+	return &struct {
+		*Plain
+		State lenient[*UnstableStateUpdate] `json:"state"`
+	}{Plain: (*Plain)(v), State: lenient[*UnstableStateUpdate]{to: &v.State}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableSessionStatusResponse) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableSessionStatusResponseMembers = []member{{name: "status"}}
+
+func (v *UnstableSessionStatusResponse) members() []member {
+	return unstableSessionStatusResponseMembers
 }
 
 func (v *UnstableSessionStatusResponse) Validate() error {
@@ -20537,16 +23863,27 @@ type UnstableSetProviderRequest struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Protocol type for this provider.
 	ApiType UnstableLlmProtocol `json:"apiType"`
 	// Base URL for requests sent through this provider.
 	BaseUrl string `json:"baseUrl"`
 	// Full headers map for this provider.
 	// May include authorization, routing, or other integration-specific headers.
-	Headers map[string]any `json:"headers,omitempty"`
+	Headers map[string]any `json:"headers,omitzero"`
 	// Provider ID to configure.
 	ProviderId UnstableProviderId `json:"providerId"`
+}
+
+func (v *UnstableSetProviderRequest) fields() any {
+	type Plain UnstableSetProviderRequest
+	return (*Plain)(v)
+}
+
+var unstableSetProviderRequestMembers = []member{{name: "apiType"}, {name: "baseUrl"}, {name: "providerId"}}
+
+func (v *UnstableSetProviderRequest) members() []member {
+	return unstableSetProviderRequestMembers
 }
 
 func (v *UnstableSetProviderRequest) Validate() error {
@@ -20570,7 +23907,7 @@ type UnstableSetProviderResponse struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *UnstableSetProviderResponse) Validate() error {
@@ -20598,7 +23935,7 @@ type UnstableSkill struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Human-readable description of what the skill does, shown to users.
 	// May contain Markdown.
 	Description string `json:"description"`
@@ -20614,6 +23951,25 @@ type UnstableSkill struct {
 	// Omitted and 'null' are equivalent and mean the skill has no such file,
 	// as with a skill that is built into the Agent or served by an MCP server.
 	Path *AbsolutePath `json:"path,omitzero"`
+}
+
+func (v *UnstableSkill) fields() any {
+	type Plain UnstableSkill
+	return &struct {
+		*Plain
+		Path lenient[*AbsolutePath] `json:"path"`
+	}{Plain: (*Plain)(v), Path: lenient[*AbsolutePath]{to: &v.Path}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableSkill) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableSkillMembers = []member{{name: "description"}, {name: "name"}}
+
+func (v *UnstableSkill) members() []member {
+	return unstableSkillMembers
 }
 
 func (v *UnstableSkill) Validate() error {
@@ -20644,12 +24000,23 @@ type UnstableSkillReference struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The 'name' of a 'skill' entry in the session's current command list.
 	//
 	// Required and non-null. The Agent MUST reject the prompt with '-32602'
 	// when it cannot resolve the name to a skill the user can invoke.
 	Name string `json:"name"`
+}
+
+func (v *UnstableSkillReference) fields() any {
+	type Plain UnstableSkillReference
+	return (*Plain)(v)
+}
+
+var unstableSkillReferenceMembers = []member{{name: "name"}}
+
+func (v *UnstableSkillReference) members() []member {
+	return unstableSkillReferenceMembers
 }
 
 func (v *UnstableSkillReference) Validate() error {
@@ -20703,7 +24070,7 @@ type UnstableStateUpdateRunning struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Work running independently of foreground work, as a complete snapshot.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting
@@ -20712,8 +24079,27 @@ type UnstableStateUpdateRunning struct {
 	// update for the session.
 	//
 	// See protocol docs: [Background Work](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#background-work)
-	Background []UnstableBackgroundWork `json:"background,omitempty"`
+	Background []UnstableBackgroundWork `json:"background,omitzero"`
 	State      string                   `json:"state"`
+}
+
+func (v *UnstableStateUpdateRunning) fields() any {
+	type Plain UnstableStateUpdateRunning
+	return &struct {
+		*Plain
+		Background lenient[[]UnstableBackgroundWork] `json:"background"`
+	}{Plain: (*Plain)(v), Background: lenient[[]UnstableBackgroundWork]{to: &v.Background}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableStateUpdateRunning) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableStateUpdateRunningMembers = []member{{name: "state"}}
+
+func (v *UnstableStateUpdateRunning) members() []member {
+	return unstableStateUpdateRunningMembers
 }
 
 func (v *UnstableStateUpdateRunning) Validate() error {
@@ -20727,7 +24113,7 @@ type UnstableStateUpdateIdle struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Work running independently of foreground work, as a complete snapshot.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting
@@ -20736,7 +24122,7 @@ type UnstableStateUpdateIdle struct {
 	// update for the session.
 	//
 	// See protocol docs: [Background Work](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#background-work)
-	Background []UnstableBackgroundWork `json:"background,omitempty"`
+	Background []UnstableBackgroundWork `json:"background,omitzero"`
 	// The failure, as a JSON-RPC error object.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting failure details.
@@ -20751,6 +24137,27 @@ type UnstableStateUpdateIdle struct {
 	StopReason *string `json:"stopReason,omitzero"`
 }
 
+func (v *UnstableStateUpdateIdle) fields() any {
+	type Plain UnstableStateUpdateIdle
+	return &struct {
+		*Plain
+		Background lenient[[]UnstableBackgroundWork] `json:"background"`
+		Error      lenient[*UnstableError]           `json:"error"`
+		StopReason lenient[*string]                  `json:"stopReason"`
+	}{Plain: (*Plain)(v), Background: lenient[[]UnstableBackgroundWork]{to: &v.Background}, Error: lenient[*UnstableError]{to: &v.Error}, StopReason: lenient[*string]{to: &v.StopReason}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableStateUpdateIdle) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableStateUpdateIdleMembers = []member{{name: "state"}}
+
+func (v *UnstableStateUpdateIdle) members() []member {
+	return unstableStateUpdateIdleMembers
+}
+
 func (v *UnstableStateUpdateIdle) Validate() error {
 	return nil
 }
@@ -20762,7 +24169,7 @@ type UnstableStateUpdateRequiresAction struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Work running independently of foreground work, as a complete snapshot.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting
@@ -20771,8 +24178,27 @@ type UnstableStateUpdateRequiresAction struct {
 	// update for the session.
 	//
 	// See protocol docs: [Background Work](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#background-work)
-	Background []UnstableBackgroundWork `json:"background,omitempty"`
+	Background []UnstableBackgroundWork `json:"background,omitzero"`
 	State      string                   `json:"state"`
+}
+
+func (v *UnstableStateUpdateRequiresAction) fields() any {
+	type Plain UnstableStateUpdateRequiresAction
+	return &struct {
+		*Plain
+		Background lenient[[]UnstableBackgroundWork] `json:"background"`
+	}{Plain: (*Plain)(v), Background: lenient[[]UnstableBackgroundWork]{to: &v.Background}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableStateUpdateRequiresAction) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableStateUpdateRequiresActionMembers = []member{{name: "state"}}
+
+func (v *UnstableStateUpdateRequiresAction) members() []member {
+	return unstableStateUpdateRequiresActionMembers
 }
 
 func (v *UnstableStateUpdateRequiresAction) Validate() error {
@@ -20787,7 +24213,7 @@ type UnstableStateUpdateUnknown struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Work running independently of foreground work, as a complete snapshot.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting
@@ -20796,8 +24222,27 @@ type UnstableStateUpdateUnknown struct {
 	// update for the session.
 	//
 	// See protocol docs: [Background Work](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#background-work)
-	Background []UnstableBackgroundWork `json:"background,omitempty"`
+	Background []UnstableBackgroundWork `json:"background,omitzero"`
 	State      string                   `json:"state"`
+}
+
+func (v *UnstableStateUpdateUnknown) fields() any {
+	type Plain UnstableStateUpdateUnknown
+	return &struct {
+		*Plain
+		Background lenient[[]UnstableBackgroundWork] `json:"background"`
+	}{Plain: (*Plain)(v), Background: lenient[[]UnstableBackgroundWork]{to: &v.Background}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableStateUpdateUnknown) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableStateUpdateUnknownMembers = []member{{name: "state"}}
+
+func (v *UnstableStateUpdateUnknown) members() []member {
+	return unstableStateUpdateUnknownMembers
 }
 
 func (v *UnstableStateUpdateUnknown) Validate() error {
@@ -20822,6 +24267,17 @@ type UnstableStateUpdateOther struct {
 	// extensions. Unknown values that do not begin with '_' are reserved for
 	// future ACP variants.
 	State string `json:"state"`
+}
+
+func (v *UnstableStateUpdateOther) fields() any {
+	type Plain UnstableStateUpdateOther
+	return (*Plain)(v)
+}
+
+var unstableStateUpdateOtherMembers = []member{{name: "state"}}
+
+func (v *UnstableStateUpdateOther) members() []member {
+	return unstableStateUpdateOtherMembers
 }
 
 func (v *UnstableStateUpdateOther) Validate() error {
@@ -20858,118 +24314,68 @@ func (u *UnstableStateUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	t := variants{union: "UnstableStateUpdate"}
 	var disc struct {
 		Value string `json:"state"`
 	}
 	_ = json.Unmarshal(b, &disc)
+	named := true
 	switch disc.Value {
 	case "running":
-		var v UnstableStateUpdateRunning
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("UnstableStateUpdate: variant Running: %w", err)
+		if t.fits("Running", decodeVariant(b, &u.Running, opts)) {
+			return nil
 		}
-		u.Running = &v
-		return nil
 	case "idle":
-		var v UnstableStateUpdateIdle
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("UnstableStateUpdate: variant Idle: %w", err)
+		if t.fits("Idle", decodeVariant(b, &u.Idle, opts)) {
+			return nil
 		}
-		u.Idle = &v
-		return nil
 	case "requires_action":
-		var v UnstableStateUpdateRequiresAction
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("UnstableStateUpdate: variant RequiresAction: %w", err)
+		if t.fits("RequiresAction", decodeVariant(b, &u.RequiresAction, opts)) {
+			return nil
 		}
-		u.RequiresAction = &v
-		return nil
 	case "unknown":
-		var v UnstableStateUpdateUnknown
-		if err := json.Unmarshal(b, &v, opts); err != nil {
-			return fmt.Errorf("UnstableStateUpdate: variant Unknown: %w", err)
+		if t.fits("Unknown", decodeVariant(b, &u.Unknown, opts)) {
+			return nil
 		}
-		u.Unknown = &v
-		return nil
+	default:
+		named = false
 	}
 	if names, ok := objectMembers(b); ok {
-		if names.has("state") {
-			var v UnstableStateUpdateRunning
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableStateUpdate: variant Running: %w", err)
-			}
-			u.Running = &v
+		if names.has("state") && disc.Value == "" && t.fits("Running", decodeVariant(b, &u.Running, opts)) {
 			return nil
 		}
-		if names.has("state") {
-			var v UnstableStateUpdateIdle
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableStateUpdate: variant Idle: %w", err)
-			}
-			u.Idle = &v
+		if names.has("state") && disc.Value == "" && t.fits("Idle", decodeVariant(b, &u.Idle, opts)) {
 			return nil
 		}
-		if names.has("state") {
-			var v UnstableStateUpdateRequiresAction
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableStateUpdate: variant RequiresAction: %w", err)
-			}
-			u.RequiresAction = &v
+		if names.has("state") && disc.Value == "" && t.fits("RequiresAction", decodeVariant(b, &u.RequiresAction, opts)) {
 			return nil
 		}
-		if names.has("state") {
-			var v UnstableStateUpdateUnknown
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableStateUpdate: variant Unknown: %w", err)
-			}
-			u.Unknown = &v
+		if names.has("state") && disc.Value == "" && t.fits("Unknown", decodeVariant(b, &u.Unknown, opts)) {
 			return nil
 		}
-		if names.has("state") {
-			var v UnstableStateUpdateOther
-			if err := json.Unmarshal(b, &v, opts); err != nil {
-				return fmt.Errorf("UnstableStateUpdate: variant Other: %w", err)
-			}
-			u.Other = &v
+		if names.has("state") && !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
 			return nil
 		}
 	}
-	{
-		var v UnstableStateUpdateRunning
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Running = &v
-			return nil
-		}
+	if t.err != nil {
+		return t.err
 	}
-	{
-		var v UnstableStateUpdateIdle
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Idle = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Running", decodeVariant(b, &u.Running, opts)) {
+		return nil
 	}
-	{
-		var v UnstableStateUpdateRequiresAction
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.RequiresAction = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Idle", decodeVariant(b, &u.Idle, opts)) {
+		return nil
 	}
-	{
-		var v UnstableStateUpdateUnknown
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Unknown = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("RequiresAction", decodeVariant(b, &u.RequiresAction, opts)) {
+		return nil
 	}
-	{
-		var v UnstableStateUpdateOther
-		if json.Unmarshal(b, &v, opts) == nil {
-			u.Other = &v
-			return nil
-		}
+	if disc.Value == "" && t.fits("Unknown", decodeVariant(b, &u.Unknown, opts)) {
+		return nil
 	}
-	return errors.New("UnstableStateUpdate: no matching variant")
+	if !named && t.fits("Other", decodeVariant(b, &u.Other, opts)) {
+		return nil
+	}
+	return t.failed()
 }
 
 func (u UnstableStateUpdate) MarshalJSONTo(enc *jsontext.Encoder) error {
@@ -21060,7 +24466,7 @@ type UnstableSystemPrompt struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The system prompt content.
 	//
 	// Agents advertising the capability MUST accept 'text' content blocks.
@@ -21076,6 +24482,17 @@ type UnstableSystemPrompt struct {
 	// Required. Agents MUST return an error for a mode they do not support rather than
 	// treating it as 'append' or 'override'.
 	Mode SystemPromptMode `json:"mode"`
+}
+
+func (v *UnstableSystemPrompt) fields() any {
+	type Plain UnstableSystemPrompt
+	return (*Plain)(v)
+}
+
+var unstableSystemPromptMembers = []member{{name: "content"}, {name: "mode"}}
+
+func (v *UnstableSystemPrompt) members() []member {
+	return unstableSystemPromptMembers
 }
 
 func (v *UnstableSystemPrompt) Validate() error {
@@ -21100,10 +24517,21 @@ type UnstableTextCommandInput struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Plain-text hint about the input the command expects. The Client can display it
 	// when the user hasn't provided input yet.
 	Hint string `json:"hint"`
+}
+
+func (v *UnstableTextCommandInput) fields() any {
+	type Plain UnstableTextCommandInput
+	return (*Plain)(v)
+}
+
+var unstableTextCommandInputMembers = []member{{name: "hint"}}
+
+func (v *UnstableTextCommandInput) members() []member {
+	return unstableTextCommandInputMembers
 }
 
 func (v *UnstableTextCommandInput) Validate() error {
@@ -21117,13 +24545,32 @@ type UnstableTextContent struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Optional annotations that help Clients decide how to display or route this content.
 	//
 	// Omitted and 'null' are equivalent and mean no annotations are provided.
 	Annotations *UnstableAnnotations `json:"annotations,omitzero"`
 	// Text payload carried by this content block. It may be plain text or Markdown.
 	Text string `json:"text"`
+}
+
+func (v *UnstableTextContent) fields() any {
+	type Plain UnstableTextContent
+	return &struct {
+		*Plain
+		Annotations lenient[*UnstableAnnotations] `json:"annotations"`
+	}{Plain: (*Plain)(v), Annotations: lenient[*UnstableAnnotations]{to: &v.Annotations}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableTextContent) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableTextContentMembers = []member{{name: "text"}}
+
+func (v *UnstableTextContent) members() []member {
+	return unstableTextContentMembers
 }
 
 func (v *UnstableTextContent) Validate() error {
@@ -21137,7 +24584,7 @@ type UnstableTextResourceContents struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// MIME type describing the encoded media payload.
 	//
 	// Omitted and 'null' are equivalent and mean the MIME type is not specified.
@@ -21146,6 +24593,25 @@ type UnstableTextResourceContents struct {
 	Text string `json:"text"`
 	// URI associated with this resource or media payload.
 	Uri string `json:"uri"`
+}
+
+func (v *UnstableTextResourceContents) fields() any {
+	type Plain UnstableTextResourceContents
+	return &struct {
+		*Plain
+		MimeType lenient[*MediaType] `json:"mimeType"`
+	}{Plain: (*Plain)(v), MimeType: lenient[*MediaType]{to: &v.MimeType}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableTextResourceContents) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var unstableTextResourceContentsMembers = []member{{name: "text"}, {name: "uri"}}
+
+func (v *UnstableTextResourceContents) members() []member {
+	return unstableTextResourceContentsMembers
 }
 
 func (v *UnstableTextResourceContents) Validate() error {
@@ -21171,9 +24637,20 @@ type UnstableUnarchiveSessionRequest struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the session to unarchive.
 	SessionId UnstableSessionId `json:"sessionId"`
+}
+
+func (v *UnstableUnarchiveSessionRequest) fields() any {
+	type Plain UnstableUnarchiveSessionRequest
+	return (*Plain)(v)
+}
+
+var unstableUnarchiveSessionRequestMembers = []member{{name: "sessionId"}}
+
+func (v *UnstableUnarchiveSessionRequest) members() []member {
+	return unstableUnarchiveSessionRequestMembers
 }
 
 func (v *UnstableUnarchiveSessionRequest) Validate() error {
@@ -21194,7 +24671,7 @@ type UnstableUnarchiveSessionResponse struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 }
 
 func (v *UnstableUnarchiveSessionResponse) Validate() error {
@@ -21219,7 +24696,7 @@ type UnstableUnknownStateUpdate struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Work running independently of foreground work, as a complete snapshot.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting
@@ -21228,7 +24705,20 @@ type UnstableUnknownStateUpdate struct {
 	// update for the session.
 	//
 	// See protocol docs: [Background Work](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#background-work)
-	Background []UnstableBackgroundWork `json:"background,omitempty"`
+	Background []UnstableBackgroundWork `json:"background,omitzero"`
+}
+
+func (v *UnstableUnknownStateUpdate) fields() any {
+	type Plain UnstableUnknownStateUpdate
+	return &struct {
+		*Plain
+		Background lenient[[]UnstableBackgroundWork] `json:"background"`
+	}{Plain: (*Plain)(v), Background: lenient[[]UnstableBackgroundWork]{to: &v.Background}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableUnknownStateUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
 }
 
 func (v *UnstableUnknownStateUpdate) Validate() error {
@@ -21244,11 +24734,22 @@ type UnstableUnsupportedProtocolVersionErrorData struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The protocol version the Client requested.
 	Requested ProtocolVersion `json:"requested"`
 	// The protocol versions the Agent supports.
 	Supported []ProtocolVersion `json:"supported"`
+}
+
+func (v *UnstableUnsupportedProtocolVersionErrorData) fields() any {
+	type Plain UnstableUnsupportedProtocolVersionErrorData
+	return (*Plain)(v)
+}
+
+var unstableUnsupportedProtocolVersionErrorDataMembers = []member{{name: "requested"}, {name: "supported"}}
+
+func (v *UnstableUnsupportedProtocolVersionErrorData) members() []member {
+	return unstableUnsupportedProtocolVersionErrorDataMembers
 }
 
 func (v *UnstableUnsupportedProtocolVersionErrorData) Validate() error {
@@ -21267,11 +24768,22 @@ type UnsupportedProtocolVersionErrorData struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The protocol version the Client requested.
 	Requested ProtocolVersion `json:"requested"`
 	// The protocol versions the Agent supports.
 	Supported []ProtocolVersion `json:"supported"`
+}
+
+func (v *UnsupportedProtocolVersionErrorData) fields() any {
+	type Plain UnsupportedProtocolVersionErrorData
+	return (*Plain)(v)
+}
+
+var unsupportedProtocolVersionErrorDataMembers = []member{{name: "requested"}, {name: "supported"}}
+
+func (v *UnsupportedProtocolVersionErrorData) members() []member {
+	return unsupportedProtocolVersionErrorDataMembers
 }
 
 func (v *UnsupportedProtocolVersionErrorData) Validate() error {
@@ -21292,11 +24804,22 @@ type UpdateSessionNotification struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// The ID of the session this update pertains to.
 	SessionId SessionId `json:"sessionId"`
 	// The actual update content.
 	Update SessionUpdate `json:"update"`
+}
+
+func (v *UpdateSessionNotification) fields() any {
+	type Plain UpdateSessionNotification
+	return (*Plain)(v)
+}
+
+var updateSessionNotificationMembers = []member{{name: "sessionId"}, {name: "update"}}
+
+func (v *UpdateSessionNotification) members() []member {
+	return updateSessionNotificationMembers
 }
 
 func (v *UpdateSessionNotification) Validate() error {
@@ -21329,7 +24852,7 @@ type Usage struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitempty"`
+	Meta map[string]any `json:"_meta,omitzero"`
 	// Input tokens read from the prompt cache. Part of 'inputTokens'.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting this count.
@@ -21357,6 +24880,29 @@ type Usage struct {
 	// Required and non-null. An Agent that sends both 'inputTokens' and 'outputTokens'
 	// MUST send a 'totalTokens' equal to their sum.
 	TotalTokens int `json:"totalTokens"`
+}
+
+func (v *Usage) fields() any {
+	type Plain Usage
+	return &struct {
+		*Plain
+		CachedReadTokens  lenient[*int] `json:"cachedReadTokens"`
+		CachedWriteTokens lenient[*int] `json:"cachedWriteTokens"`
+		InputTokens       lenient[*int] `json:"inputTokens"`
+		OutputTokens      lenient[*int] `json:"outputTokens"`
+		ThoughtTokens     lenient[*int] `json:"thoughtTokens"`
+	}{Plain: (*Plain)(v), CachedReadTokens: lenient[*int]{to: &v.CachedReadTokens}, CachedWriteTokens: lenient[*int]{to: &v.CachedWriteTokens}, InputTokens: lenient[*int]{to: &v.InputTokens}, OutputTokens: lenient[*int]{to: &v.OutputTokens}, ThoughtTokens: lenient[*int]{to: &v.ThoughtTokens}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *Usage) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var usageMembers = []member{{name: "totalTokens"}}
+
+func (v *Usage) members() []member {
+	return usageMembers
 }
 
 func (v *Usage) Validate() error {
@@ -21401,6 +24947,20 @@ type UsageUpdate struct {
 	Used Patch[int] `json:"used,omitzero"`
 }
 
+func (v *UsageUpdate) fields() any {
+	type Plain UsageUpdate
+	return &struct {
+		*Plain
+		Cost            lenient[Patch[Cost]]            `json:"cost"`
+		CumulativeUsage lenient[Patch[CumulativeUsage]] `json:"cumulativeUsage"`
+	}{Plain: (*Plain)(v), Cost: lenient[Patch[Cost]]{to: &v.Cost}, CumulativeUsage: lenient[Patch[CumulativeUsage]]{to: &v.CumulativeUsage}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UsageUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
 func (v *UsageUpdate) Validate() error {
 	return nil
 }
@@ -21429,9 +24989,28 @@ type UserMessage struct {
 	// See protocol docs: [Metadata Patches](https://agentclientprotocol.com/protocol/v2/draft/extensibility#metadata-patches)
 	Meta Patch[map[string]any] `json:"_meta,omitzero"`
 	// Complete replacement content for this message.
-	Content []ContentBlock `json:"content,omitempty"`
+	Content []ContentBlock `json:"content,omitzero"`
 	// A unique identifier for the message.
 	MessageId MessageId `json:"messageId"`
+}
+
+func (v *UserMessage) fields() any {
+	type Plain UserMessage
+	return &struct {
+		*Plain
+		Content lenientList[ContentBlock] `json:"content"`
+	}{Plain: (*Plain)(v), Content: lenientList[ContentBlock]{to: &v.Content}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UserMessage) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
+}
+
+var userMessageMembers = []member{{name: "messageId"}}
+
+func (v *UserMessage) members() []member {
+	return userMessageMembers
 }
 
 func (v *UserMessage) Validate() error {

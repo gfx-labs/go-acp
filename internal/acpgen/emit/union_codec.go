@@ -39,28 +39,58 @@ type variantInfo struct {
 	constPairs        [][2]string
 	isNull            bool
 	description       string
+	// anyDisc is set when the variant has the discriminator and takes any
+	// value of it.
+	anyDisc bool
 	// metaAnnotations is set when the variant has both _meta and annotations.
 	metaAnnotations bool
 }
 
-// jDecodeVariant emits: decode b into a new variant value and keep it.
-func jDecodeVariant(union string, vi variantInfo) []Code {
-	return []Code{
-		Var().Id("v").Id(vi.typeName),
-		If(List(ID("err")).Op(":=").Qual(jsonPkg, "Unmarshal").Call(ID("b"), Op("&").Id("v"), ID("opts")), ID("err").Op("!=").Nil()).Block(
-			Return(Qual("fmt", "Errorf").Call(Lit(union+": variant "+vi.fieldName+": %w"), ID("err"))),
-		),
-		ID("u").Dot(vi.fieldName).Op("=").Op("&").Id("v"),
-		Return(Nil()),
-	}
-}
-
-// emitUnionUnmarshal emits UnmarshalJSONFrom. The variant is chosen in the
-// order upstream chose it: a null variant for null, the discriminator, the
-// first variant whose required members are all present, the first array
-// variant whose items all have their required members, and last the first
-// variant the value decodes into.
+// emitUnionUnmarshal emits UnmarshalJSONFrom. A variant that fits the value
+// is tried, and the next one when the value does not decode into it. In order,
+// the variants tried are: a null variant for null, the one the discriminator
+// names, those whose required members are all present, and the array variants
+// whose items all have their required members. Only when there was none of
+// these is the value given to each variant in turn.
+//
+// A value with a discriminator is never read as a variant that has another
+// one. A variant that takes any discriminator, such as the "other" variants of
+// v2, is for values that no other variant names.
 func emitUnionUnmarshal(f *File, name, discKey string, variants []variantInfo) {
+	hasDisc := false
+	if discKey != "" {
+		for _, vi := range variants {
+			hasDisc = hasDisc || vi.discValue != ""
+		}
+	}
+	// cond adds to a condition what the discriminator has to be.
+	cond := func(vi variantInfo, c *Statement) *Statement {
+		var extra Code
+		switch {
+		case !hasDisc:
+		case vi.discValue != "":
+			extra = ID("disc").Dot("Value").Op("==").Lit("")
+		case vi.anyDisc:
+			extra = Op("!").Id("named")
+		}
+		switch {
+		case extra == nil:
+			return c
+		case c == nil:
+			return Add(extra)
+		}
+		return c.Op("&&").Add(extra)
+	}
+	try := func(vi variantInfo) *Statement {
+		return ID("t").Dot("fits").Call(Lit(vi.fieldName), ID("decodeVariant").Call(ID("b"), Op("&").Id("u").Dot(vi.fieldName), ID("opts")))
+	}
+	tryIf := func(vi variantInfo, c *Statement) Code {
+		if c = cond(vi, c); c == nil {
+			return If(try(vi)).Block(Return(Nil()))
+		}
+		return If(c.Op("&&").Add(try(vi))).Block(Return(Nil()))
+	}
+
 	f.Func().Params(ID("u").Op("*").Id(name)).Id("UnmarshalJSONFrom").Params(ID("dec").Op("*").Qual(jsontextPkg, "Decoder")).Error().BlockFunc(func(g *Group) {
 		g.List(ID("b"), ID("err")).Op(":=").Id("dec").Dot("ReadValue").Call()
 		g.If(ID("err").Op("!=").Nil()).Block(Return(ID("err")))
@@ -70,30 +100,34 @@ func emitUnionUnmarshal(f *File, name, discKey string, variants []variantInfo) {
 		for _, vi := range variants {
 			if vi.isNull {
 				g.If(ID("b").Dot("Kind").Call().Op("==").LitRune('n')).Block(
-					Var().Id("v").Id(vi.typeName),
-					ID("u").Dot(vi.fieldName).Op("=").Op("&").Id("v"),
+					ID("u").Dot(vi.fieldName).Op("=").New(ID(vi.typeName)),
 					Return(Nil()),
 				)
 				break
 			}
 		}
+		g.Id("t").Op(":=").Id("variants").Values(ID("union").Op(":").Lit(name))
 
-		hasDisc := false
-		if discKey != "" {
-			for _, vi := range variants {
-				hasDisc = hasDisc || vi.discValue != ""
-			}
-		}
 		if hasDisc {
-			// A discriminator that is absent or not a string selects no
-			// variant here.
+			// A discriminator that is absent or not a string names no
+			// variant.
 			g.Var().Id("disc").Struct(ID("Value").String().Tag(map[string]string{"json": discKey}))
 			g.Id("_").Op("=").Qual(jsonPkg, "Unmarshal").Call(ID("b"), Op("&").Id("disc"))
+			anyDisc := false
+			for _, vi := range variants {
+				anyDisc = anyDisc || vi.anyDisc
+			}
+			if anyDisc {
+				g.Id("named").Op(":=").True()
+			}
 			g.Switch(ID("disc").Dot("Value")).BlockFunc(func(sw *Group) {
 				for _, vi := range variants {
 					if vi.discValue != "" {
-						sw.Case(Lit(vi.discValue)).Block(jDecodeVariant(name, vi)...)
+						sw.Case(Lit(vi.discValue)).Block(If(try(vi)).Block(Return(Nil())))
 					}
+				}
+				if anyDisc {
+					sw.Default().Block(ID("named").Op("=").False())
 				}
 			})
 		}
@@ -108,11 +142,11 @@ func emitUnionUnmarshal(f *File, name, discKey string, variants []variantInfo) {
 					if !vi.isObject || len(vi.required) == 0 {
 						continue
 					}
-					cond := ID("names").Dot("has").Call(Lit(vi.required[0]))
+					c := ID("names").Dot("has").Call(Lit(vi.required[0]))
 					for _, rk := range vi.required[1:] {
-						cond = cond.Op("&&").Id("names").Dot("has").Call(Lit(rk))
+						c = c.Op("&&").Id("names").Dot("has").Call(Lit(rk))
 					}
-					obj.If(cond).Block(jDecodeVariant(name, vi)...)
+					obj.Add(tryIf(vi, c))
 				}
 			})
 		}
@@ -131,21 +165,16 @@ func emitUnionUnmarshal(f *File, name, discKey string, variants []variantInfo) {
 					for _, rk := range vi.arrayItemRequired {
 						args = append(args, Lit(rk))
 					}
-					arr.If(ID("items").Dot("allHave").Call(args...)).Block(jDecodeVariant(name, vi)...)
+					arr.Add(tryIf(vi, ID("items").Dot("allHave").Call(args...)))
 				}
 			})
 		}
 
+		g.If(ID("t").Dot("err").Op("!=").Nil()).Block(Return(ID("t").Dot("err")))
 		for _, vi := range variants {
-			g.Block(
-				Var().Id("v").Id(vi.typeName),
-				If(Qual(jsonPkg, "Unmarshal").Call(ID("b"), Op("&").Id("v"), ID("opts")).Op("==").Nil()).Block(
-					ID("u").Dot(vi.fieldName).Op("=").Op("&").Id("v"),
-					Return(Nil()),
-				),
-			)
+			g.Add(tryIf(vi, nil))
 		}
-		g.Return(Qual("errors", "New").Call(Lit(name + ": no matching variant")))
+		g.Return(ID("t").Dot("failed").Call())
 	})
 	f.Line()
 }
@@ -181,22 +210,16 @@ func emitUnionMarshal(f *File, name string, variants []variantInfo) {
 }
 
 // omitOption returns the tag option that leaves an optional field of type t
-// out of the output exactly when encoding/json v1 left it out with
-// omitempty: a false, a zero number, an empty string, a nil pointer, a nil
-// interface, and a slice or map that is nil or empty.
-//
-// v2's omitempty looks at the encoded value instead, so it would keep a
-// false and drop a pointer to "" or an interface holding {}. Those take
-// omitzero. A slice or map keeps omitempty, which drops both nil and empty.
-// v1 never left a struct out, so a struct takes no option.
+// out of the output when it is not set: a false, a zero number, an empty
+// string, a nil pointer, interface, slice or map. An empty slice or map that
+// is not nil is a value of its own and is written: an empty list clears what
+// the receiver has. A struct takes no option and is always written.
 func omitOption(schema *load.Schema, t Code) string {
-	const zero, empty, never = ",omitzero", ",omitempty", ""
+	const zero, never = ",omitzero", ""
 	src := fmt.Sprintf("%#v", t)
 	switch {
-	case strings.HasPrefix(src, "*"):
+	case strings.HasPrefix(src, "*"), strings.HasPrefix(src, "[]"), strings.HasPrefix(src, "map["):
 		return zero
-	case strings.HasPrefix(src, "[]"), strings.HasPrefix(src, "map["):
-		return empty
 	}
 	switch src {
 	case "string", "int", "float64", "bool", "any", "interface{}":
@@ -213,10 +236,8 @@ func omitOption(schema *load.Schema, t Code) string {
 		return never
 	}
 	switch ir.PrimaryType(def) {
-	case "string", "integer", "number", "boolean":
+	case "string", "integer", "number", "boolean", "array":
 		return zero
-	case "array":
-		return empty
 	case "object":
 		return never
 	}
@@ -229,30 +250,13 @@ type defaultCodec struct {
 	fieldName   string
 	propName    string
 	defaultJSON string
-	// allowNull: the schema lets the member be null, so only a missing
-	// member takes the default.
-	allowNull bool
 	// nilable: the field is a slice or a map and the default is an array or
 	// an object.
 	nilable bool
 }
 
-// zeroDefault reports whether decoding the default into a zero field leaves
-// it zero, so that applying it is not needed.
-func zeroDefault(defaultJSON string) bool {
-	switch defaultJSON {
-	case "null", "false", "0", `""`:
-		return true
-	}
-	return false
-}
-
-// emitDefaultsCodec emits UnmarshalJSONFrom for a struct with schema
-// defaults: a member that is missing, or null where the schema does not
-// allow null, takes its default.
-//
-// MarshalJSONTo fills nil collection defaults.
-// UnmarshalJSONFrom is needed only for defaults that differ from the Go zero value.
+// emitDefaultsCodec emits MarshalJSONTo for a struct with schema defaults. It
+// writes the default for a nil slice or map. emitDecode takes care of reading.
 func emitDefaultsCodec(f *File, name string, defaults []defaultCodec) {
 	if len(defaults) > 0 {
 		f.Func().Params(ID("v").Id(name)).Id("MarshalJSONTo").Params(ID("enc").Op("*").Qual(jsontextPkg, "Encoder")).Error().BlockFunc(func(g *Group) {
@@ -269,39 +273,4 @@ func emitDefaultsCodec(f *File, name string, defaults []defaultCodec) {
 		})
 		f.Line()
 	}
-	applied := []defaultCodec{}
-	for _, d := range defaults {
-		if d.nilable && d.defaultJSON != "[]" && d.defaultJSON != "{}" {
-			panic(fmt.Sprintf("%s.%s: default %s of a slice or map is not what a nil one encodes as", name, d.propName, d.defaultJSON))
-		}
-		if !zeroDefault(d.defaultJSON) {
-			applied = append(applied, d)
-		}
-	}
-	if len(applied) == 0 {
-		return
-	}
-	f.Func().Params(ID("v").Op("*").Id(name)).Id("UnmarshalJSONFrom").Params(ID("dec").Op("*").Qual(jsontextPkg, "Decoder")).Error().BlockFunc(func(g *Group) {
-		g.List(ID("b"), ID("err")).Op(":=").Id("dec").Dot("ReadValue").Call()
-		g.If(ID("err").Op("!=").Nil()).Block(Return(ID("err")))
-		// Alias has no methods, so this decode does not come back here.
-		g.Type().Id("Alias").Id(name)
-		g.Var().Id("a").Id("Alias")
-		g.If(List(ID("err")).Op(":=").Qual(jsonPkg, "Unmarshal").Call(ID("b"), Op("&").Id("a"), ID("dec").Dot("Options").Call()), ID("err").Op("!=").Nil()).Block(Return(ID("err")))
-		g.List(ID("members"), ID("_")).Op(":=").Id("objectMembers").Call(ID("b"))
-		for _, d := range applied {
-			cond := Op("!").Id("members").Dot("has").Call(Lit(d.propName))
-			if !d.allowNull {
-				cond = ID("members").Dot("missingOrNull").Call(Lit(d.propName))
-			}
-			g.If(cond).Block(
-				If(List(ID("err")).Op(":=").Qual(jsonPkg, "Unmarshal").Call(Index().Byte().Parens(Lit(d.defaultJSON)), Op("&").Id("a").Dot(d.fieldName)), ID("err").Op("!=").Nil()).Block(
-					Return(Qual("fmt", "Errorf").Call(Lit(name+"."+d.propName+": default: %w"), ID("err"))),
-				),
-			)
-		}
-		g.Op("*").Id("v").Op("=").Id(name).Call(ID("a"))
-		g.Return(Nil())
-	})
-	f.Line()
 }

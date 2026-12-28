@@ -20,6 +20,9 @@ type (
 var (
 	NewFile       = jen.NewFile
 	ID            = jen.Id
+	Add           = jen.Add
+	Parens        = jen.Parens
+	Values        = jen.Values
 	Lit           = jen.Lit
 	Line          = jen.Line
 	Func          = jen.Func

@@ -202,6 +202,29 @@ func TestErrorObjectReachesCaller(t *testing.T) {
 	})
 }
 
+func TestUnreadableResponseEndsTheCall(t *testing.T) {
+	for name, member := range map[string]string{
+		"code is not an integer":      `"error":{"code":1.5,"message":"m"}`,
+		"same name twice in an error": `"error":{"code":-1,"message":"m","data":{"a":1,"a":2}}`,
+		"same name twice in a result": `"result":{"content":"a","content":"b"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				agentConn, w := serveAgent(t, &agent{})
+				got := make(chan error, 1)
+				go func() {
+					_, err := agentConn.ReadTextFile(t.Context(), acp.ReadTextFileRequest{SessionId: "s", Path: "/a"})
+					got <- err
+				}()
+				id := w.Recv().ID
+				w.Send(`{"jsonrpc":"2.0","id":` + string(id) + `,` + member + `}`)
+				require.Error(t, <-got)
+				w.Close()
+			})
+		})
+	}
+}
+
 func TestCallerCancellationReachesHandler(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ag := &agent{}

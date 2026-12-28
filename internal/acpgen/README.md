@@ -28,7 +28,9 @@ Each changed file says so in its first lines.
 - `emit/dispatch.go`: outbound request wrappers call `SendRequest[T](ctx, c.conn, method, params)`, context first.
 - The generator and generated codecs use Go 1.27's `encoding/json/v2` and `encoding/json/jsontext`. Raw request parameters are `jsontext.Value`.
 - `ir/patch.go`, `emit/types.go`: a patch field, an optional property of an update whose description says that null clears or resets it, is a `Patch[T]` tagged `omitzero`, so absent, null and a value stay apart. Where the schema says null means absent, as for v1's `ToolCallUpdate`, the field stays a pointer. The description patterns come from the SDK's later `ir/patch.go`.
-- Optional scalar, pointer and interface fields use `omitzero`. Optional collections use `omitempty`, and optional value structs remain present, matching the old encoder.
+- Every optional field uses `omitzero`, so an empty slice or map that is not nil is written: an empty list clears what the receiver has. Optional value structs remain present.
+- `emit/decode.go`: a member that the schema marks as lenient decodes to its default when its value is bad, and a lenient list drops the items that cannot be read, including one that lacks a required member. The helpers are in `lenient.go` of the `acp` package. `_meta` is not decoded this way: one that is not an object still fails the message.
+- A union tries the next variant that fits when one fails to decode. A value whose discriminator names a variant is never read as one with another discriminator.
 - Union and default codecs implement `MarshalJSONTo` and `UnmarshalJSONFrom`. An object variant is encoded straight from its struct, in the struct's member order, with the encoder's options, so `<`, `>` and `&` are not escaped. Collection defaults are filled explicitly rather than relying on the encoder's nil-collection options.
 - `emit/union_codec.go` holds union selection and codec emission.
 - `emit/constants.go`: the comment on `ProtocolVersionNumber` no longer calls this an SDK.

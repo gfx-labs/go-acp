@@ -3,6 +3,8 @@ package acp
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
+	"fmt"
 )
 
 // Generated unions inspect the shape before decoding a variant. ReadValue
@@ -42,11 +44,6 @@ func (o objectValue) has(name string) bool {
 	return ok
 }
 
-func (o objectValue) missingOrNull(name string) bool {
-	v, ok := o[name]
-	return !ok || v.Kind() == 'n'
-}
-
 func (a arrayValue) allHave(names ...string) bool {
 	for _, item := range a {
 		for _, name := range names {
@@ -56,4 +53,36 @@ func (a arrayValue) allHave(names ...string) bool {
 		}
 	}
 	return true
+}
+
+// variants tries the variants of a union on one value and keeps the error of
+// the first that did not fit.
+type variants struct {
+	union string
+	err   error
+}
+
+// fits reports whether the variant was decoded.
+func (t *variants) fits(variant string, err error) bool {
+	if err != nil && t.err == nil {
+		t.err = fmt.Errorf("%s: variant %s: %w", t.union, variant, err)
+	}
+	return err == nil
+}
+
+// failed is the error of a value that no variant fits.
+func (t *variants) failed() error {
+	if t.err != nil {
+		return t.err
+	}
+	return errors.New(t.union + ": no matching variant")
+}
+
+func decodeVariant[T any](b jsontext.Value, to **T, opts json.Options) error {
+	v := new(T)
+	if err := json.Unmarshal(b, v, opts); err != nil {
+		return err
+	}
+	*to = v
+	return nil
 }

@@ -294,6 +294,7 @@ func buildTypesJen(schema *load.Schema, meta *load.Meta) (*File, map[string][]un
 					}
 					f.Type().Id(nestedTypeName).Struct(nestedFields...)
 					f.Line()
+					emitDecode(f, nestedTypeName, nestedChecks)
 					val.emitStruct(f, nestedTypeName, nestedChecks)
 				}
 			}
@@ -311,7 +312,6 @@ func buildTypesJen(schema *load.Schema, meta *load.Meta) (*File, map[string][]un
 				propName    string
 				defaultJSON string
 				kind        DefaultKind
-				allowNull   bool
 				nilable     bool // whether zero-value is nil (slice/map)
 			}
 			defaults := []defaultProp{}
@@ -343,7 +343,6 @@ func buildTypesJen(schema *load.Schema, meta *load.Meta) (*File, map[string][]un
 						propName:    pk,
 						defaultJSON: string(b),
 						kind:        DefaultKind(k),
-						allowNull:   includesNull(prop),
 						nilable:     nilable,
 					}
 					defaults = append(defaults, *dp)
@@ -386,11 +385,11 @@ func buildTypesJen(schema *load.Schema, meta *load.Meta) (*File, map[string][]un
 					fieldName:   dp.fieldName,
 					propName:    dp.propName,
 					defaultJSON: dp.defaultJSON,
-					allowNull:   dp.allowNull,
 					nilable:     dp.nilable && (dp.kind == KindArray || dp.kind == KindObject),
 				})
 			}
 			emitDefaultsCodec(f, name, dcs)
+			emitDecode(f, name, checks)
 			val.emitStruct(f, name, checks)
 		case ir.PrimaryType(def) == "string" || ir.PrimaryType(def) == "integer" || ir.PrimaryType(def) == "number" || ir.PrimaryType(def) == "boolean":
 			f.Type().Id(name).Add(primitiveJenType(ir.PrimaryType(def)))
@@ -1176,6 +1175,7 @@ func emitUnion(f *File, name string, schema *load.Schema, parentDef *load.Defini
 			f.Type().Id(tname).Struct(st...)
 			f.Line()
 			if isObj && !isNull {
+				emitDecode(f, tname, checks)
 				val.emitStruct(f, tname, checks)
 			}
 		skipStructEmit:
@@ -1189,6 +1189,7 @@ func emitUnion(f *File, name string, schema *load.Schema, parentDef *load.Defini
 			arrayItemRequired: arrayItemRequired,
 			discValue:         dv,
 			constPairs:        consts,
+			anyDisc:           dv == "" && discKey != "" && v.Properties[discKey] != nil,
 			isNull:            isNull,
 			description:       v.Description,
 			metaAnnotations:   hasMetaAndAnnotations(schema, v, ref),
