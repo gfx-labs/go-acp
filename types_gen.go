@@ -11757,7 +11757,7 @@ func (v *SessionSubagentUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	return json.UnmarshalDecode(dec, v.fields())
 }
 
-var sessionSubagentUpdateMembers = []member{{name: "sessionId"}, {name: "sessionUpdate"}}
+var sessionSubagentUpdateMembers = []member{{name: "additionalDirectories", optional: true, null: true, items: true}, {name: "sessionId"}, {name: "sessionUpdate"}}
 
 func (v *SessionSubagentUpdate) members() []member {
 	return sessionSubagentUpdateMembers
@@ -13456,7 +13456,7 @@ func (v *SubagentUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	return json.UnmarshalDecode(dec, v.fields())
 }
 
-var subagentUpdateMembers = []member{{name: "sessionId"}}
+var subagentUpdateMembers = []member{{name: "additionalDirectories", optional: true, null: true, items: true}, {name: "sessionId"}}
 
 func (v *SubagentUpdate) members() []member {
 	return subagentUpdateMembers

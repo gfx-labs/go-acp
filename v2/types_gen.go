@@ -9787,7 +9787,7 @@ func (v *NewSessionRequest) fields() any {
 	return (*Plain)(v)
 }
 
-var newSessionRequestMembers = []member{{name: "cwd"}}
+var newSessionRequestMembers = []member{{name: "additionalDirectories", optional: true, null: true, items: true}, {name: "cwd"}}
 
 func (v *NewSessionRequest) members() []member {
 	return newSessionRequestMembers
@@ -12198,7 +12198,7 @@ func (v *ResumeSessionRequest) fields() any {
 	return (*Plain)(v)
 }
 
-var resumeSessionRequestMembers = []member{{name: "cwd"}, {name: "sessionId"}}
+var resumeSessionRequestMembers = []member{{name: "additionalDirectories", optional: true, null: true, items: true}, {name: "cwd"}, {name: "sessionId"}}
 
 func (v *ResumeSessionRequest) members() []member {
 	return resumeSessionRequestMembers
@@ -13177,7 +13177,7 @@ func (v *SessionInfo) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	return json.UnmarshalDecode(dec, v.fields())
 }
 
-var sessionInfoMembers = []member{{name: "cwd"}, {name: "sessionId"}}
+var sessionInfoMembers = []member{{name: "additionalDirectories", optional: true, null: true, items: true}, {name: "cwd"}, {name: "sessionId"}}
 
 func (v *SessionInfo) members() []member {
 	return sessionInfoMembers
@@ -13440,7 +13440,7 @@ func (v *SessionOptionsRequest) fields() any {
 	return (*Plain)(v)
 }
 
-var sessionOptionsRequestMembers = []member{{name: "cwd"}}
+var sessionOptionsRequestMembers = []member{{name: "additionalDirectories", optional: true, null: true, items: true}, {name: "cwd"}}
 
 func (v *SessionOptionsRequest) members() []member {
 	return sessionOptionsRequestMembers
@@ -14992,7 +14992,7 @@ func (v *SessionSubagentUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	return json.UnmarshalDecode(dec, v.fields())
 }
 
-var sessionSubagentUpdateMembers = []member{{name: "sessionId"}, {name: "sessionUpdate"}}
+var sessionSubagentUpdateMembers = []member{{name: "additionalDirectories", optional: true, null: true, items: true}, {name: "sessionId"}, {name: "sessionUpdate"}}
 
 func (v *SessionSubagentUpdate) members() []member {
 	return sessionSubagentUpdateMembers
@@ -17148,7 +17148,7 @@ func (v *SubagentUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	return json.UnmarshalDecode(dec, v.fields())
 }
 
-var subagentUpdateMembers = []member{{name: "sessionId"}}
+var subagentUpdateMembers = []member{{name: "additionalDirectories", optional: true, null: true, items: true}, {name: "sessionId"}}
 
 func (v *SubagentUpdate) members() []member {
 	return subagentUpdateMembers
@@ -18660,7 +18660,7 @@ func (v *UnstableForkSessionRequest) fields() any {
 	return (*Plain)(v)
 }
 
-var unstableForkSessionRequestMembers = []member{{name: "cwd"}, {name: "sessionId"}}
+var unstableForkSessionRequestMembers = []member{{name: "additionalDirectories", optional: true, null: true, items: true}, {name: "cwd"}, {name: "sessionId"}}
 
 func (v *UnstableForkSessionRequest) members() []member {
 	return unstableForkSessionRequestMembers
@@ -19897,7 +19897,7 @@ func (v *UnsupportedProtocolVersionErrorData) fields() any {
 	return (*Plain)(v)
 }
 
-var unsupportedProtocolVersionErrorDataMembers = []member{{name: "requested"}, {name: "supported"}}
+var unsupportedProtocolVersionErrorDataMembers = []member{{name: "requested"}, {name: "supported", items: true}}
 
 func (v *UnsupportedProtocolVersionErrorData) members() []member {
 	return unsupportedProtocolVersionErrorDataMembers

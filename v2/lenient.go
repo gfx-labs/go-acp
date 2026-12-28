@@ -136,7 +136,7 @@ type member struct {
 	optional bool
 	// null: the member may be null.
 	null bool
-	// items: the member holds plain values, none of which may be null.
+	// items: the member is a list or a map, and no item may be null.
 	items bool
 }
 

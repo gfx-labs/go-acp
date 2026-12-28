@@ -7,7 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	acp "github.com/gfx-labs/go-acp"
+	acp "github.com/gfx-labs/go-acp/v2"
 )
 
 // session/new must answer before a notification names its new session. The
@@ -29,11 +29,11 @@ func TestAfterResponseOrdersNotifications(t *testing.T) {
 					}
 				}
 				if inOrder {
-					ag.initialize = func(ctx context.Context, _ acp.InitializeRequest) (acp.InitializeResponse, error) {
+					ag.initialize = func(ctx context.Context, p acp.InitializeRequest) (acp.InitializeResponse, error) {
 						queue(ctx)
-						return acp.InitializeResponse{ProtocolVersion: 1}, nil
+						return initialized(p), nil
 					}
-					wire.Send(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1}}`)
+					wire.Send(`{"jsonrpc":"2.0","id":1,` + initMembers)
 				} else {
 					ag.prompt = func(ctx context.Context, _ acp.PromptRequest) (acp.PromptResponse, error) {
 						queue(ctx)

@@ -9,7 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	acp "github.com/gfx-labs/go-acp"
+	acp "github.com/gfx-labs/go-acp/v2"
 )
 
 type extensionPeer interface {

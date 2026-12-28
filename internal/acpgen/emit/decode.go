@@ -21,7 +21,7 @@ import (
 func emitDecode(f *File, schema *load.Schema, typeName string, fields []validateField) {
 	var shadow, values, defaults, members []Code
 	for _, fl := range fields {
-		if m := memberCheck(fl); m != nil {
+		if m := memberCheck(schema, fl); m != nil {
 			members = append(members, m)
 		}
 		if d := appliedDefault(typeName, fl); d != "" {
@@ -74,9 +74,9 @@ func emitDecode(f *File, schema *load.Schema, typeName string, fields []validate
 
 // memberCheck returns the member literal of a field, or nil when any value of
 // the member will do.
-func memberCheck(fl validateField) Code {
+func memberCheck(schema *load.Schema, fl validateField) Code {
 	lenient := fl.prop.DefaultOnError || fl.prop.SkipInvalidItems
-	items := !lenient && holdsPlainValues(fl)
+	items := !lenient && readsNullItem(schema, fl)
 	if !fl.required && !items {
 		return nil
 	}
@@ -94,14 +94,34 @@ func memberCheck(fl validateField) Code {
 	return Values(parts...)
 }
 
-// holdsPlainValues reports whether a field is a list or a map of strings,
-// numbers or booleans, where Go reads a null item as the zero value.
-func holdsPlainValues(fl validateField) bool {
-	switch fmt.Sprintf("%#v", fl.goType) {
-	case "[]string", "[]int64", "[]float64", "[]bool", "map[string]string":
+// readsNullItem reports whether a field is a list or a map in which Go reads
+// a null item as the zero value although the schema has no null there. That is
+// so for strings, numbers and booleans, named types of them included, and for
+// an object with no required member. Any other item refuses a null itself.
+func readsNullItem(schema *load.Schema, fl validateField) bool {
+	d := expandAllOf(schema, fl.prop)
+	item := d.Items
+	if item == nil {
+		item = d.AdditionalProperties
+	}
+	if item == nil {
+		return false
+	}
+	item = expandAllOf(schema, item)
+	for item.Ref != "" {
+		next := schema.Defs[strings.TrimPrefix(item.Ref, "#/$defs/")]
+		if next == nil {
+			panic(fmt.Sprintf("%s: items refer to %s, which is not defined", fl.name, item.Ref))
+		}
+		item = expandAllOf(schema, next)
+	}
+	if isStringConstUnion(item) || isOpenStringEnum(item) || len(item.Enum) > 0 {
 		return true
 	}
-	return false
+	if allowsNull(item) || len(item.AnyOf) > 0 || len(item.OneOf) > 0 {
+		return false
+	}
+	return ir.PrimaryType(item) != "object" || len(item.Required) == 0
 }
 
 // allowsNull reports whether the schema of a property has null as a value,
