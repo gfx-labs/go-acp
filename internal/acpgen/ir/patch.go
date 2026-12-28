@@ -16,8 +16,9 @@ import (
 var (
 	// patchedObject matches an object whose optional properties are all
 	// patch fields, as SubagentUpdate says: "Omitted patch fields keep their
-	// previous values".
-	patchedObject = regexp.MustCompile(`(?i)omitted patch fields`)
+	// previous values", or as v2's ToolCallUpdate does: "Other fields have
+	// patch semantics".
+	patchedObject = regexp.MustCompile(`(?i)omitted patch fields|other fields have\s+patch semantics`)
 	// patchSemantics matches the sentence of an object description that
 	// names its patch fields: "`summary`, `error`, and `_meta` have patch
 	// semantics".
@@ -52,6 +53,7 @@ func PatchFields(schema *load.Schema) map[*load.Definition]bool {
 			walk(p)
 		}
 		walk(def.Items)
+		walk(def.AdditionalProperties)
 		for _, list := range [][]*load.Definition{def.AnyOf, def.OneOf, def.AllOf} {
 			for _, d := range list {
 				walk(d)

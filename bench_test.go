@@ -124,7 +124,7 @@ func BenchmarkDecodePromptRequest(b *testing.B) {
 		}
 		return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
 	}}
-	conn := acp.NewAgentSideConnection(ag, io.Discard, newNumbered(b, line, b.N), nil)
+	conn := acp.NewAgentSideConnection(ag, io.Discard, io.MultiReader(strings.NewReader(initLine+"\n"), newNumbered(b, line, b.N)), nil)
 	b.SetBytes(int64(len(line)))
 	b.ReportAllocs()
 	b.ResetTimer()

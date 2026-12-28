@@ -42,6 +42,25 @@ func (l *lenient[T]) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	return nil
 }
 
+// lenientInt is lenient for an integer with a range: one that is out of it is
+// a bad value.
+type lenientInt struct {
+	to       **int64
+	min, max int64
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (l *lenientInt) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	var n *int64
+	if err := (&lenient[*int64]{to: &n}).UnmarshalJSONFrom(dec); err != nil {
+		return err
+	}
+	if n != nil && l.min <= *n && *n <= l.max {
+		*l.to = n
+	}
+	return nil
+}
+
 // lenientList decodes a list and drops the items that cannot be read. A null
 // leaves the field as it is, and so does a value that is no list, unless
 // strict is set.

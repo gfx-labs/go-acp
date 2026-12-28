@@ -3,6 +3,7 @@ package acp_test
 import (
 	"bufio"
 	"context"
+	"encoding/json/jsontext"
 	"errors"
 	"io"
 	"strings"
@@ -157,7 +158,7 @@ func TestMessageOverSizeLimitEndsServe(t *testing.T) {
 		cancel := func(size int) string {
 			return strings.Replace(line, `""`, `"`+strings.Repeat("s", size-len(line))+`"`, 1)
 		}
-		go func() { _, _ = io.WriteString(toAgent, cancel(limit)+"\r\n"+cancel(limit+1)+"\n") }()
+		go func() { _, _ = io.WriteString(toAgent, initLine+"\n"+cancel(limit)+"\r\n"+cancel(limit+1)+"\n") }()
 
 		require.Len(t, <-cancelled, limit-len(line))
 		require.ErrorIs(t, <-served, acp.ErrMessageTooLarge)
@@ -198,7 +199,7 @@ func TestErrorObjectReachesCaller(t *testing.T) {
 		var rerr *acp.RequestError
 		require.ErrorAs(t, err, &rerr)
 		require.Equal(t, acp.NewResourceNotFound(nil).Code, rerr.Code)
-		require.Equal(t, map[string]any{"path": "/missing"}, rerr.Data)
+		require.JSONEq(t, `{"path":"/missing"}`, string(rerr.Data))
 	})
 }
 
@@ -310,7 +311,7 @@ func TestArrivalOrdersCancelAgainstPrompts(t *testing.T) {
 			s := <-arrivals
 			got[s.what] = s.arrival
 		}
-		require.Equal(t, map[string]uint64{"first": 1, "cancel": 2, "second": 3}, got)
+		require.Equal(t, map[string]uint64{"first": 2, "cancel": 3, "second": 4}, got)
 	})
 }
 
@@ -376,6 +377,30 @@ func TestErrorResponses(t *testing.T) {
 			wantCode: acp.NewInvalidParams(nil).Code,
 		},
 		{
+			name:     "missing string",
+			line:     `{"jsonrpc":"2.0","id":10,"method":"session/new","params":{"mcpServers":[]}}`,
+			wantID:   `10`,
+			wantCode: acp.NewInvalidParams(nil).Code,
+		},
+		{
+			name:     "missing string in a block",
+			line:     `{"jsonrpc":"2.0","id":11,"method":"session/prompt","params":{"sessionId":"s","prompt":[{"type":"text"}]}}`,
+			wantID:   `11`,
+			wantCode: acp.NewInvalidParams(nil).Code,
+		},
+		{
+			name:     "null in a list of strings",
+			line:     `{"jsonrpc":"2.0","id":12,"method":"session/new","params":{"cwd":"/a","mcpServers":[{"name":"n","command":"c","args":["-v",null],"env":[]}]}}`,
+			wantID:   `12`,
+			wantCode: acp.NewInvalidParams(nil).Code,
+		},
+		{
+			name:     "integer out of range",
+			line:     `{"jsonrpc":"2.0","id":13,"method":"initialize","params":{"protocolVersion":70000}}`,
+			wantID:   `13`,
+			wantCode: acp.NewInvalidParams(nil).Code,
+		},
+		{
 			name:     "params member of the wrong type",
 			line:     `{"jsonrpc":"2.0","id":2,"method":"session/prompt","params":{"sessionId":"s","prompt":"not a list"}}`,
 			wantID:   `2`,
@@ -403,14 +428,13 @@ func TestErrorResponses(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				_, w := serveAgent(t, &agent{
-					initialize: func(context.Context, acp.InitializeRequest) (acp.InitializeResponse, error) {
-						return acp.InitializeResponse{}, errors.New("boom")
-					},
-					prompt: func(context.Context, acp.PromptRequest) (acp.PromptResponse, error) {
-						return acp.PromptResponse{}, acp.NewAuthRequired(nil)
-					},
-				})
+				ag := &agent{prompt: func(context.Context, acp.PromptRequest) (acp.PromptResponse, error) {
+					return acp.PromptResponse{}, acp.NewAuthRequired(nil)
+				}}
+				_, w := serveAgent(t, ag)
+				ag.initialize = func(context.Context, acp.InitializeRequest) (acp.InitializeResponse, error) {
+					return acp.InitializeResponse{}, errors.New("boom")
+				}
 				w.Send(tt.line)
 				got := w.Recv()
 				require.JSONEq(t, tt.wantID, string(got.ID))
@@ -419,6 +443,70 @@ func TestErrorResponses(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestProtocolMethodsWaitForInitialize(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var handled []string
+		w, in, out := acptest.New(t)
+		fail := true
+		conn := acp.NewAgentSideConnection(&agent{
+			initialize: func(context.Context, acp.InitializeRequest) (acp.InitializeResponse, error) {
+				if fail {
+					fail = false
+					return acp.InitializeResponse{}, errors.New("not yet")
+				}
+				return acp.InitializeResponse{ProtocolVersion: 1}, nil
+			},
+			prompt: func(_ context.Context, p acp.PromptRequest) (acp.PromptResponse, error) {
+				handled = append(handled, "prompt "+string(p.SessionId))
+				return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
+			},
+			cancel: func(_ context.Context, p acp.CancelNotification) error {
+				handled = append(handled, "cancel "+string(p.SessionId))
+				return nil
+			},
+		}, out, in, nil)
+		require.NoError(t, conn.RegisterExtensionRequest("_example.org/status", func(context.Context, string, jsontext.Value) (any, *acp.RequestError) {
+			return "ok", nil
+		}))
+		var served sync.WaitGroup
+		served.Go(func() { _ = conn.Serve(context.Background()) })
+
+		prompt := func(id string) string {
+			return `{"jsonrpc":"2.0","id":` + id + `,"method":"session/prompt","params":{"sessionId":"s` + id + `","prompt":[]}}`
+		}
+		initialize := func(id string) string {
+			return `{"jsonrpc":"2.0","id":` + id + `,"method":"initialize","params":{"protocolVersion":1}}`
+		}
+		// Sent in one write, so the first prompt cannot profit from the
+		// initialize that follows it.
+		go w.Send(
+			`{"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":"early"}}`,
+			`{"jsonrpc":"2.0","id":1,"method":"_example.org/status"}`,
+			prompt("2"), initialize("3"), prompt("4"), initialize("5"), prompt("6"),
+		)
+		got, _ := w.Await("1", "2", "3", "4", "5", "6")
+		require.Nil(t, got["1"].Error)
+		require.Equal(t, acp.NewInvalidRequest(nil).Code, got["2"].Error.Code)
+		require.NotNil(t, got["3"].Error)
+		require.Equal(t, acp.NewInvalidRequest(nil).Code, got["4"].Error.Code)
+		require.Nil(t, got["5"].Error)
+		require.Nil(t, got["6"].Error)
+		w.Close()
+		served.Wait()
+		require.Equal(t, []string{"prompt s6"}, handled)
+	})
+}
+
+func TestErrorDataThatIsNotJSONStillAnswers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		_, w := serveAgent(t, &agent{prompt: func(context.Context, acp.PromptRequest) (acp.PromptResponse, error) {
+			return acp.PromptResponse{}, &acp.RequestError{Code: 1, Message: "m", Data: jsontext.Value(`{`)}
+		}})
+		w.Send(`{"jsonrpc":"2.0","id":1,"method":"session/prompt","params":{"sessionId":"s","prompt":[]}}`)
+		require.Equal(t, acp.NewInternalError(nil).Code, w.Recv().Error.Code)
+	})
 }
 
 func TestUnknownNotificationIsIgnored(t *testing.T) {
@@ -502,6 +590,8 @@ func TestServeStopsWhenContextIsCancelled(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		served := make(chan error, 1)
 		go func() { served <- agentConn.Serve(ctx) }()
+		w.Send(initLine)
+		w.Recv()
 
 		w.Send(`{"jsonrpc":"2.0","id":1,"method":"session/prompt","params":{"sessionId":"s","prompt":[]}}`)
 		<-started
@@ -517,7 +607,8 @@ func TestServeStopsWhenContextIsCancelled(t *testing.T) {
 }
 
 // agent is an Agent whose behavior a test sets one method at a time. A method
-// the test did not set is a nil call, which fails the test.
+// the test did not set is a nil call, which fails the test, except that
+// Initialize succeeds.
 type agent struct {
 	acp.Agent
 	initialize func(context.Context, acp.InitializeRequest) (acp.InitializeResponse, error)
@@ -526,6 +617,9 @@ type agent struct {
 }
 
 func (a *agent) Initialize(ctx context.Context, p acp.InitializeRequest) (acp.InitializeResponse, error) {
+	if a.initialize == nil {
+		return acp.InitializeResponse{ProtocolVersion: p.ProtocolVersion}, nil
+	}
 	return a.initialize(ctx, p)
 }
 
@@ -586,10 +680,16 @@ func connect(t *testing.T, a acp.Agent, c acp.Client) (*acp.AgentSideConnection,
 		}
 		served.Wait()
 	})
+	_, err := clientConn.Initialize(t.Context(), acp.InitializeRequest{ProtocolVersion: acp.ProtocolVersionNumber})
+	require.NoError(t, err)
 	return agentConn, clientConn
 }
 
-// serveAgent serves an agent whose client is the returned raw wire.
+// initLine is the request a client opens a connection with.
+const initLine = `{"jsonrpc":"2.0","id":"init","method":"initialize","params":{"protocolVersion":1}}`
+
+// serveAgent serves an agent whose client is the returned raw wire, which has
+// sent initialize.
 func serveAgent(t *testing.T, a acp.Agent) (*acp.AgentSideConnection, *acptest.Wire) {
 	t.Helper()
 	w, in, out := acptest.New(t)
@@ -601,5 +701,7 @@ func serveAgent(t *testing.T, a acp.Agent) (*acp.AgentSideConnection, *acptest.W
 		w.Close()
 		served.Wait()
 	})
+	w.Send(initLine)
+	require.Nil(t, w.Recv().Error)
 	return agentConn, w
 }

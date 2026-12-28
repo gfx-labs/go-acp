@@ -2,6 +2,8 @@ package acp
 
 import (
 	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 )
@@ -19,59 +21,74 @@ const (
 )
 
 // RequestError is a JSON-RPC error object. A handler that returns one sends
-// it to the peer unchanged.
+// it to the peer unchanged. Data holds the JSON as it was read.
 type RequestError struct {
-	Code    int    `json:"code"`
-	Message string `json:"message"`
-	Data    any    `json:"data,omitzero"`
+	Code    int            `json:"code"`
+	Message string         `json:"message"`
+	Data    jsontext.Value `json:"data,omitzero"`
 }
 
 // Error implements error.
 func (e *RequestError) Error() string {
 	if e.Data != nil {
-		return fmt.Sprintf("code %d: %s (data: %v)", e.Code, e.Message, e.Data)
+		return fmt.Sprintf("code %d: %s (data: %s)", e.Code, e.Message, e.Data)
 	}
 	return fmt.Sprintf("code %d: %s", e.Code, e.Message)
 }
 
+// NewRequestError returns an error with data encoded as JSON, and without data
+// when that is nil. Data that cannot be encoded is replaced by the reason.
+func NewRequestError(code int, message string, data any) *RequestError {
+	e := &RequestError{Code: code, Message: message}
+	if data == nil {
+		return e
+	}
+	raw, err := json.Marshal(data, wireOptions)
+	if err != nil {
+		raw, _ = json.Marshal(map[string]string{"error": "acp: encode error data: " + err.Error()})
+	}
+	e.Data = raw
+	return e
+}
+
 // NewParseError reports a message that is not valid JSON.
 func NewParseError(data any) *RequestError {
-	return &RequestError{Code: codeParseError, Message: "Parse error", Data: data}
+	return NewRequestError(codeParseError, "Parse error", data)
 }
 
 // NewInvalidRequest reports a message that is not a valid JSON-RPC message.
 func NewInvalidRequest(data any) *RequestError {
-	return &RequestError{Code: codeInvalidRequest, Message: "Invalid request", Data: data}
+	return NewRequestError(codeInvalidRequest, "Invalid request", data)
 }
 
 // NewMethodNotFound reports a method the receiver does not implement.
 func NewMethodNotFound(method string) *RequestError {
-	return &RequestError{Code: codeMethodNotFound, Message: "Method not found", Data: map[string]any{"method": method}}
+	return NewRequestError(codeMethodNotFound, "Method not found", map[string]any{"method": method})
 }
 
 // NewInvalidParams reports parameters that do not fit the method.
 func NewInvalidParams(data any) *RequestError {
-	return &RequestError{Code: codeInvalidParams, Message: "Invalid params", Data: data}
+	return NewRequestError(codeInvalidParams, "Invalid params", data)
 }
 
 // NewInternalError reports a failure inside the receiver.
 func NewInternalError(data any) *RequestError {
-	return &RequestError{Code: codeInternalError, Message: "Internal error", Data: data}
+	return NewRequestError(codeInternalError, "Internal error", data)
 }
 
 // NewRequestCancelled reports a request that was cancelled before it finished.
 func NewRequestCancelled(data any) *RequestError {
-	return &RequestError{Code: codeRequestCancelled, Message: "Request cancelled", Data: data}
+	return NewRequestError(codeRequestCancelled, "Request cancelled", data)
 }
 
 // NewAuthRequired reports that the method needs authentication first.
 func NewAuthRequired(data any) *RequestError {
-	return &RequestError{Code: codeAuthRequired, Message: "Authentication required", Data: data}
+	return NewRequestError(codeAuthRequired, "Authentication required", data)
 }
 
 // NewResourceNotFound reports a resource, such as a session, that does not exist.
 func NewResourceNotFound(data any) *RequestError {
-	return &RequestError{Code: codeResourceNotFound, Message: "Resource not found", Data: data}
+	return NewRequestError(codeResourceNotFound, "Resource not found", data)
 }
 
 // toReqErr turns a handler's error into the error object sent to the peer.

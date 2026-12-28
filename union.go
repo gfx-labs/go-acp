@@ -1,10 +1,12 @@
 package acp
 
 import (
+	"bytes"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"sync"
 )
 
 // Generated unions inspect the shape before decoding a variant. ReadValue
@@ -13,13 +15,42 @@ type objectValue map[string]jsontext.Value
 
 type arrayValue []objectValue
 
+// scanners are the decoders of objectMembers.
+var scanners = sync.Pool{New: func() any { return new(jsontext.Decoder) }}
+
+// objectMembers returns the members of an object as parts of b, not copies:
+// it runs for every object and union, and a prompt can hold whole files.
 func objectMembers(b jsontext.Value) (objectValue, bool) {
 	if b.Kind() != '{' {
 		return nil, false
 	}
-	var members objectValue
-	err := json.Unmarshal(b, &members)
-	return members, err == nil
+	dec := scanners.Get().(*jsontext.Decoder)
+	defer func() {
+		// Otherwise the pool would hold on to b.
+		dec.Reset(bytes.NewBuffer(nil))
+		scanners.Put(dec)
+	}()
+	// The names were checked when b was read.
+	dec.Reset(bytes.NewBuffer(b), jsontext.AllowDuplicateNames(true))
+	if _, err := dec.ReadToken(); err != nil {
+		return nil, false
+	}
+	members := objectValue{}
+	for dec.PeekKind() != '}' {
+		name, err := dec.ReadToken()
+		if err != nil {
+			return nil, false
+		}
+		// The token is only good until the next read.
+		key := name.String()
+		value, err := dec.ReadValue()
+		if err != nil {
+			return nil, false
+		}
+		end := int(dec.InputOffset())
+		members[key] = b[end-len(value) : end]
+	}
+	return members, true
 }
 
 func arrayItemMembers(b jsontext.Value) (arrayValue, bool) {

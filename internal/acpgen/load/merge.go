@@ -2,18 +2,20 @@ package load
 
 import (
 	"fmt"
-	"reflect"
 	"strings"
 )
 
 // MergeStableAndUnstable combines stable and unstable schema inputs without mutating either.
 //
-// The merged output keeps all stable definitions and method maps unchanged, while adding:
-//   - Unstable-only methods (present only in unstable meta)
-//   - Unstable-only $defs copied from the unstable schema under an "Unstable" prefix
-//
-// Unstable-only RPC root types (Request/Response/Notification) are always copied with the
-// Unstable prefix to avoid changing the stable API surface.
+// The merged output has one definition per name, so that a shape that stable
+// and unstable methods share has one Go type:
+//   - A definition that both schemas have and a method reaches is the unstable
+//     version, which carries the unstable additions.
+//   - A definition that only the unstable schema has, and that a stable method
+//     or a definition above reaches, keeps its name.
+//   - Methods that only the unstable meta has are added. Their Request,
+//     Response and Notification types, and the definitions that only those
+//     reach, are copied under an "Unstable" prefix.
 func MergeStableAndUnstable(stableMeta *Meta, stableSchema *Schema, unstableMeta *Meta, unstableSchema *Schema) (*Meta, *Schema, error) {
 	if stableMeta == nil {
 		return nil, nil, fmt.Errorf("stable meta is nil")
@@ -56,23 +58,31 @@ func MergeStableAndUnstable(stableMeta *Meta, stableSchema *Schema, unstableMeta
 		return nil, nil, err
 	}
 
-	dupSet, err := buildUnstableDuplicateSet(stableSchema, unstableSchema, unstableOnlyWires)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	dupMap := make(map[string]string, len(dupSet))
-	for name := range dupSet {
-		dupMap[name] = "Unstable" + name
-	}
-
-	combinedSchema := &Schema{Defs: make(map[string]*Definition, len(stableSchema.Defs)+len(dupSet))}
+	combinedSchema := &Schema{Defs: make(map[string]*Definition, len(unstableSchema.Defs))}
 	for name, def := range stableSchema.Defs {
 		combinedSchema.Defs[name] = def
 	}
+	stableRoots := methodRoots(unstableSchema, stableWires)
+	unstableRoots := methodRoots(unstableSchema, unstableOnlyWires)
+	for name := range reachable(unstableSchema, stableRoots) {
+		combinedSchema.Defs[name] = deepCopyDefinition(unstableSchema.Defs[name])
+	}
+	shared := []string{}
+	for name := range reachable(unstableSchema, unstableRoots) {
+		if stableSchema.Defs[name] != nil {
+			shared = append(shared, name)
+		}
+	}
+	for name := range reachable(unstableSchema, shared) {
+		combinedSchema.Defs[name] = deepCopyDefinition(unstableSchema.Defs[name])
+	}
 
-	promotedSharedDefs := promoteChangedSharedDefs(combinedSchema, stableSchema, unstableSchema, stableWires)
-	ensureRefsAvailable(combinedSchema, unstableSchema, promotedSharedDefs)
+	dupMap := map[string]string{}
+	for name := range reachable(unstableSchema, unstableRoots) {
+		if combinedSchema.Defs[name] == nil {
+			dupMap[name] = "Unstable" + name
+		}
+	}
 
 	for oldName, newName := range dupMap {
 		if _, exists := combinedSchema.Defs[newName]; exists {
@@ -141,188 +151,42 @@ func mergeUnstableOnlyMethods(dst *map[string]string, src map[string]string, sta
 	return nil
 }
 
-func buildUnstableDuplicateSet(stableSchema *Schema, unstableSchema *Schema, unstableOnlyWires map[string]struct{}) (map[string]struct{}, error) {
-	if stableSchema == nil {
-		return nil, fmt.Errorf("stable schema is nil")
-	}
-	if unstableSchema == nil {
-		return nil, fmt.Errorf("unstable schema is nil")
-	}
-
-	// newOrChanged tracks types that are new in unstable, or differ from stable.
-	newOrChanged := map[string]bool{}
-	for name, udef := range unstableSchema.Defs {
-		sdef := stableSchema.Defs[name]
-		if sdef == nil || !reflect.DeepEqual(sdef, udef) {
-			newOrChanged[name] = true
-		}
-	}
-
-	roots := map[string]struct{}{}
-	reachable := map[string]struct{}{}
-	queue := []string{}
-
-	// Seed with request/response/notification types for unstable-only methods.
-	for name, def := range unstableSchema.Defs {
-		if def == nil {
+// methodRoots returns the names of the Request, Response and Notification
+// definitions of the methods in wires.
+func methodRoots(schema *Schema, wires map[string]struct{}) []string {
+	var roots []string
+	for name, def := range schema.Defs {
+		if def == nil || def.XMethod == "" || def.XSide == "" {
 			continue
 		}
-		if def.XMethod == "" || def.XSide == "" {
+		if _, ok := wires[def.XMethod]; !ok {
 			continue
 		}
-		if _, ok := unstableOnlyWires[def.XMethod]; !ok {
-			continue
-		}
-		if !strings.HasSuffix(name, "Request") && !strings.HasSuffix(name, "Response") && !strings.HasSuffix(name, "Notification") {
-			continue
-		}
-		if _, ok := roots[name]; ok {
-			continue
-		}
-		roots[name] = struct{}{}
-		reachable[name] = struct{}{}
-		queue = append(queue, name)
-	}
-
-	// Traverse all reachable refs from unstable roots, including unchanged intermediaries.
-	for len(queue) > 0 {
-		name := queue[0]
-		queue = queue[1:]
-		def := unstableSchema.Defs[name]
-		if def == nil {
-			return nil, fmt.Errorf("unstable schema missing definition %q", name)
-		}
-		refs := collectDefinitionRefs(def)
-		for refName := range refs {
-			if _, ok := unstableSchema.Defs[refName]; !ok {
-				continue
-			}
-			if _, ok := reachable[refName]; ok {
-				continue
-			}
-			reachable[refName] = struct{}{}
-			queue = append(queue, refName)
+		if strings.HasSuffix(name, "Request") || strings.HasSuffix(name, "Response") || strings.HasSuffix(name, "Notification") {
+			roots = append(roots, name)
 		}
 	}
-
-	dupSet := map[string]struct{}{}
-	for name := range roots {
-		dupSet[name] = struct{}{}
-	}
-
-	// Duplicate reachable defs that are new/changed.
-	for name := range reachable {
-		if newOrChanged[name] {
-			dupSet[name] = struct{}{}
-		}
-	}
-
-	// Fixpoint: if a reachable def references a duplicated def, duplicate that def too so
-	// rewritten unstable refs remain within the unstable-prefixed subgraph.
-	changed := true
-	for changed {
-		changed = false
-		for name := range reachable {
-			if _, ok := dupSet[name]; ok {
-				continue
-			}
-			def := unstableSchema.Defs[name]
-			if def == nil {
-				return nil, fmt.Errorf("unstable schema missing definition %q", name)
-			}
-			refs := collectDefinitionRefs(def)
-			for refName := range refs {
-				if _, ok := dupSet[refName]; ok {
-					dupSet[name] = struct{}{}
-					changed = true
-					break
-				}
-			}
-		}
-	}
-
-	return dupSet, nil
+	return roots
 }
 
-func promoteChangedSharedDefs(combinedSchema *Schema, stableSchema *Schema, unstableSchema *Schema, stableWires map[string]struct{}) map[string]struct{} {
-	promoted := map[string]struct{}{}
-	queue := []string{}
+// reachable returns the definitions that roots reach through $refs, the roots
+// included.
+func reachable(schema *Schema, roots []string) map[string]struct{} {
 	seen := map[string]struct{}{}
-
-	for name, sdef := range stableSchema.Defs {
-		if sdef == nil || sdef.XMethod == "" || sdef.XSide == "" {
-			continue
-		}
-		if _, ok := stableWires[sdef.XMethod]; !ok {
-			continue
-		}
-		if !strings.HasSuffix(name, "Request") && !strings.HasSuffix(name, "Response") && !strings.HasSuffix(name, "Notification") {
-			continue
-		}
-		queue = append(queue, name)
-		seen[name] = struct{}{}
-	}
-
+	queue := append([]string(nil), roots...)
 	for len(queue) > 0 {
 		name := queue[0]
 		queue = queue[1:]
-		udef := unstableSchema.Defs[name]
-		if udef == nil {
+		def := schema.Defs[name]
+		if _, ok := seen[name]; ok || def == nil {
 			continue
 		}
-		sdef := stableSchema.Defs[name]
-		if sdef == nil || !reflect.DeepEqual(sdef, udef) {
-			combinedSchema.Defs[name] = deepCopyDefinition(udef)
-			promoted[name] = struct{}{}
-		}
-		for refName := range collectDefinitionRefs(udef) {
-			if _, ok := seen[refName]; ok {
-				continue
-			}
-			if unstableSchema.Defs[refName] == nil {
-				continue
-			}
-			seen[refName] = struct{}{}
-			queue = append(queue, refName)
-		}
-	}
-
-	return promoted
-}
-
-func ensureRefsAvailable(combinedSchema *Schema, unstableSchema *Schema, roots map[string]struct{}) {
-	if len(roots) == 0 {
-		return
-	}
-	queue := make([]string, 0, len(roots))
-	seen := make(map[string]struct{}, len(roots))
-	for name := range roots {
-		queue = append(queue, name)
 		seen[name] = struct{}{}
-	}
-	for len(queue) > 0 {
-		name := queue[0]
-		queue = queue[1:]
-		def := combinedSchema.Defs[name]
-		if def == nil {
-			def = unstableSchema.Defs[name]
-		}
-		if def == nil {
-			continue
-		}
-		refs := collectDefinitionRefs(def)
-		for refName := range refs {
-			if _, ok := combinedSchema.Defs[refName]; !ok {
-				if uref := unstableSchema.Defs[refName]; uref != nil {
-					combinedSchema.Defs[refName] = deepCopyDefinition(uref)
-				}
-			}
-			if _, ok := seen[refName]; !ok {
-				seen[refName] = struct{}{}
-				queue = append(queue, refName)
-			}
+		for ref := range collectDefinitionRefs(def) {
+			queue = append(queue, ref)
 		}
 	}
+	return seen
 }
 
 func collectDefinitionRefs(root *Definition) map[string]struct{} {
@@ -371,9 +235,8 @@ func visitDefinition(root *Definition, fn func(*Definition)) {
 		}
 		seen[d] = struct{}{}
 		fn(d)
-		if d.Items != nil {
-			walk(d.Items)
-		}
+		walk(d.Items)
+		walk(d.AdditionalProperties)
 		for _, v := range d.Properties {
 			walk(v)
 		}
@@ -416,6 +279,7 @@ func deepCopyDefinition(d *Definition) *Definition {
 		}
 	}
 	copyDef.Items = deepCopyDefinition(d.Items)
+	copyDef.AdditionalProperties = deepCopyDefinition(d.AdditionalProperties)
 	if d.AnyOf != nil {
 		copyDef.AnyOf = make([]*Definition, len(d.AnyOf))
 		for i, v := range d.AnyOf {

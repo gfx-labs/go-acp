@@ -294,7 +294,7 @@ func buildTypesJen(schema *load.Schema, meta *load.Meta) (*File, map[string][]un
 					}
 					f.Type().Id(nestedTypeName).Struct(nestedFields...)
 					f.Line()
-					emitDecode(f, nestedTypeName, nestedChecks)
+					emitDecode(f, schema, nestedTypeName, nestedChecks)
 					val.emitStruct(f, nestedTypeName, nestedChecks)
 				}
 			}
@@ -389,7 +389,7 @@ func buildTypesJen(schema *load.Schema, meta *load.Meta) (*File, map[string][]un
 				})
 			}
 			emitDefaultsCodec(f, name, dcs)
-			emitDecode(f, name, checks)
+			emitDecode(f, schema, name, checks)
 			val.emitStruct(f, name, checks)
 		case ir.PrimaryType(def) == "string" || ir.PrimaryType(def) == "integer" || ir.PrimaryType(def) == "number" || ir.PrimaryType(def) == "boolean":
 			f.Type().Id(name).Add(primitiveJenType(ir.PrimaryType(def)))
@@ -402,7 +402,9 @@ func buildTypesJen(schema *load.Schema, meta *load.Meta) (*File, map[string][]un
 			val.emitStruct(f, name, nil)
 		default:
 			f.Comment(fmt.Sprintf("%s is a union or complex schema; represented generically.", name))
-			f.Type().Id(name).Any()
+			// An alias, since a new type would lose the methods that keep
+			// the JSON as it is.
+			f.Type().Id(name).Op("=").Add(rawJSON())
 			f.Line()
 		}
 	}
@@ -586,13 +588,13 @@ func primitiveJenType(t string) Code {
 	case "string":
 		return String()
 	case "integer":
-		return Int()
+		return Int64()
 	case "number":
 		return Float64()
 	case "boolean":
 		return Bool()
 	default:
-		return Any()
+		return rawJSON()
 	}
 }
 
@@ -681,6 +683,7 @@ func expandAllOf(schema *load.Schema, d *load.Definition) *load.Definition {
 
 		if merged.Type == nil && resolved.Type != nil {
 			merged.Type = resolved.Type
+			merged.Format, merged.Minimum, merged.Maximum = resolved.Format, resolved.Minimum, resolved.Maximum
 		}
 		if merged.Items == nil && resolved.Items != nil {
 			merged.Items = resolved.Items
@@ -721,9 +724,16 @@ func expandAllOf(schema *load.Schema, d *load.Definition) *load.Definition {
 	return &merged
 }
 
+// rawJSON is the type of a value that the schema leaves open. It holds the
+// JSON as it was read, so that a number keeps every digit.
+func rawJSON() Code { return Qual(jsontextPkg, "Value") }
+
 func jenTypeFor(d *load.Definition) Code {
 	if d == nil {
-		return Any()
+		return rawJSON()
+	}
+	if d.IsMeta {
+		return ID("Meta")
 	}
 
 	// JSON Schema 2020-12 commonly uses allOf wrappers around a single $ref so a property can
@@ -747,7 +757,7 @@ func jenTypeFor(d *load.Definition) Code {
 		if strings.HasPrefix(d.Ref, "#/$defs/") {
 			return ID(d.Ref[len("#/$defs/"):])
 		}
-		return Any()
+		return rawJSON()
 	}
 	if len(d.Enum) > 0 {
 		return String()
@@ -756,7 +766,7 @@ func jenTypeFor(d *load.Definition) Code {
 	case "string":
 		return String()
 	case "integer":
-		return Int()
+		return Int64()
 	case "number":
 		return Float64()
 	case "boolean":
@@ -764,15 +774,13 @@ func jenTypeFor(d *load.Definition) Code {
 	case "array":
 		return Index().Add(jenTypeFor(d.Items))
 	case "object":
-		if len(d.Properties) == 0 {
-			return Map(String()).Any()
+		// boolSchema and an absent schema both allow any member.
+		if ap := d.AdditionalProperties; ap != nil {
+			return Map(String()).Add(jenTypeFor(ap))
 		}
-		return Map(String()).Any()
+		return Map(String()).Add(rawJSON())
 	default:
-		if len(d.AnyOf) > 0 || len(d.OneOf) > 0 {
-			return Any()
-		}
-		return Any()
+		return rawJSON()
 	}
 }
 
@@ -809,7 +817,7 @@ func nonNullType(d *load.Definition) Code {
 // jenTypeForOptional maps unions that include null to pointer types where applicable.
 func jenTypeForOptional(d *load.Definition) Code {
 	if d == nil {
-		return Any()
+		return rawJSON()
 	}
 	list := d.AnyOf
 	if len(list) == 0 {
@@ -830,7 +838,7 @@ func jenTypeForOptional(d *load.Definition) Code {
 		case "string":
 			return Op("*").String()
 		case "integer":
-			return Op("*").Int()
+			return Op("*").Int64()
 		case "number":
 			return Op("*").Float64()
 		case "boolean":
@@ -862,7 +870,7 @@ func jenTypeForOptional(d *load.Definition) Code {
 			case "string":
 				return Op("*").String()
 			case "integer":
-				return Op("*").Int()
+				return Op("*").Int64()
 			case "number":
 				return Op("*").Float64()
 			case "boolean":
@@ -1072,6 +1080,7 @@ func emitUnion(f *File, name string, schema *load.Schema, parentDef *load.Defini
 				}
 			}
 		}
+		raw := ref != "" && isRawDefinition(schema, ref)
 		// Emit struct for inline variants (non-$ref)
 		if (isObj || isNull || v.Title != "") && ref == "" {
 			// DEFENSIVE PROGRAMMING: Verify tname is registered before emitting
@@ -1159,6 +1168,7 @@ func emitUnion(f *File, name string, schema *load.Schema, parentDef *load.Defini
 				case isExtension:
 					// Emit as type alias (=) to json.RawMessage to preserve marshal/unmarshal methods.
 					// Using type alias ensures the RawMessage methods are inherited, unlike a defined type.
+					raw = true
 					f.Type().Id(tname).Op("=").Qual(jsontextPkg, "Value")
 				case ir.PrimaryType(v) != "":
 					// Non-object title-only variants can still carry payloads (e.g. arrays).
@@ -1175,7 +1185,7 @@ func emitUnion(f *File, name string, schema *load.Schema, parentDef *load.Defini
 			f.Type().Id(tname).Struct(st...)
 			f.Line()
 			if isObj && !isNull {
-				emitDecode(f, tname, checks)
+				emitDecode(f, schema, tname, checks)
 				val.emitStruct(f, tname, checks)
 			}
 		skipStructEmit:
@@ -1192,7 +1202,7 @@ func emitUnion(f *File, name string, schema *load.Schema, parentDef *load.Defini
 			anyDisc:           dv == "" && discKey != "" && v.Properties[discKey] != nil,
 			isNull:            isNull,
 			description:       v.Description,
-			metaAnnotations:   hasMetaAndAnnotations(schema, v, ref),
+			raw:               raw,
 		})
 		if exactlyOne {
 			emitted[name] = append(emitted[name], unionVariant{
@@ -1222,16 +1232,9 @@ func emitUnion(f *File, name string, schema *load.Schema, parentDef *load.Defini
 	val.emitUnion(f, name, variants, exactlyOne)
 }
 
-// hasMetaAndAnnotations reports whether a union variant, inline or by $ref,
-// has both _meta and annotations properties.
-func hasMetaAndAnnotations(schema *load.Schema, v *load.Definition, ref string) bool {
-	if ref != "" && strings.HasPrefix(ref, "#/$defs/") {
-		v = expandAllOf(schema, schema.Defs[ref[len("#/$defs/"):]])
-	}
-	if v == nil {
-		return false
-	}
-	_, meta := v.Properties["_meta"]
-	_, ann := v.Properties["annotations"]
-	return meta && ann
+// isRawDefinition reports whether ref names a definition that is emitted as
+// raw JSON.
+func isRawDefinition(schema *load.Schema, ref string) bool {
+	def := schema.Defs[strings.TrimPrefix(ref, "#/$defs/")]
+	return def != nil && len(def.Enum) == 0 && len(def.AnyOf) == 0 && len(def.OneOf) == 0 && ir.PrimaryType(def) == ""
 }

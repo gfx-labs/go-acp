@@ -120,8 +120,14 @@ type Connection struct {
 	// the goroutine that runs Serve, finished before the next message is
 	// looked at. Nil means none.
 	inOrder func(method string) bool
-	logger  *slog.Logger
-	r       io.Reader
+	// refuse returns why a request or notification is not handled, or nil.
+	// It is called on the goroutine that runs Serve, in the order the
+	// messages were read. Nil refuses none.
+	refuse func(method string) *RequestError
+	// answered is called after an inOrder request got a result.
+	answered func(method string)
+	logger   *slog.Logger
+	r        io.Reader
 	// maxMessageSize is the longest message read, in bytes. Zero means no
 	// limit.
 	maxMessageSize int
@@ -345,6 +351,12 @@ func (c *Connection) handleNotification(ctx context.Context, msg *inbound) {
 		}
 		return
 	}
+	if c.refuse != nil {
+		if rerr := c.refuse(msg.Method); rerr != nil {
+			c.logger.Warn("acp: notification dropped", "method", msg.Method, "err", rerr)
+			return
+		}
+	}
 	_, rerr := c.invoke(context.WithValue(ctx, inOrderKey{}, true), msg, true)
 	switch {
 	case rerr == nil:
@@ -357,11 +369,19 @@ func (c *Connection) handleNotification(ctx context.Context, msg *inbound) {
 }
 
 func (c *Connection) handleRequest(ctx context.Context, msg *inbound) {
+	if c.refuse != nil {
+		if rerr := c.refuse(msg.Method); rerr != nil {
+			c.handlers.Go(func() { c.respond(msg.ID, nil, rerr) })
+			return
+		}
+	}
 	after := &afterResponse{}
 	ctx = context.WithValue(ctx, afterResponseKey{}, after)
 	if c.inOrder != nil && c.inOrder(msg.Method) {
 		result, rerr := c.invoke(context.WithValue(ctx, inOrderKey{}, true), msg, false)
-		c.respond(msg.ID, result, rerr)
+		if c.respond(msg.ID, result, rerr) && c.answered != nil {
+			c.answered(msg.Method)
+		}
 		after.run()
 		return
 	}
@@ -429,7 +449,8 @@ func (c *Connection) deliver(rawID jsontext.Value, resp response) {
 }
 
 // respond answers the inbound request id with result, or with rerr when set.
-func (c *Connection) respond(id jsontext.Value, result any, rerr *RequestError) {
+// It reports whether result was the answer.
+func (c *Connection) respond(id jsontext.Value, result any, rerr *RequestError) bool {
 	var err error
 	if rerr == nil {
 		var encodeErr error
@@ -439,12 +460,16 @@ func (c *Connection) respond(id jsontext.Value, result any, rerr *RequestError) 
 		}
 	}
 	if rerr != nil {
-		writeErr, encodeErr := c.write(id, "", memberError, rerr)
-		err = errors.Join(writeErr, encodeErr)
+		var encodeErr error
+		if err, encodeErr = c.write(id, "", memberError, rerr); encodeErr != nil {
+			// The data of the handler's error is not JSON.
+			err, _ = c.write(id, "", memberError, NewInternalError(map[string]any{"error": encodeErr.Error()}))
+		}
 	}
 	if err != nil {
 		c.logger.Debug("acp: response not written", "err", err)
 	}
+	return rerr == nil && err == nil
 }
 
 // SendRequest sends a request and waits for its response, decoded into T.

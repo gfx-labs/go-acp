@@ -8,6 +8,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"math"
 )
 
 // Authentication-related capabilities supported by the agent.
@@ -17,7 +18,7 @@ type AgentAuthCapabilities struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Whether the agent supports the logout method.
 	//
 	// Optional. Omitted or 'null' both mean the agent does not advertise support.
@@ -61,7 +62,7 @@ type AgentCapabilities struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Authentication-related capabilities supported by the agent.
 	//
 	// Defaults to {} if unset.
@@ -137,12 +138,20 @@ type AgentNotification struct {
 	// The notification method name.
 	Method string `json:"method"`
 	// Method-specific notification parameters.
-	Params any `json:"params,omitzero"`
+	Params jsontext.Value `json:"params,omitzero"`
 }
 
 func (v *AgentNotification) fields() any {
 	type Plain AgentNotification
-	return (*Plain)(v)
+	return &struct {
+		*Plain
+		Params lenient[jsontext.Value] `json:"params"`
+	}{Plain: (*Plain)(v), Params: lenient[jsontext.Value]{to: &v.Params, keepNull: true, strict: true}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *AgentNotification) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
 }
 
 var agentNotificationMembers = []member{{name: "method"}}
@@ -162,12 +171,20 @@ type AgentRequest struct {
 	// The method name to invoke.
 	Method string `json:"method"`
 	// Method-specific request parameters.
-	Params any `json:"params,omitzero"`
+	Params jsontext.Value `json:"params,omitzero"`
 }
 
 func (v *AgentRequest) fields() any {
 	type Plain AgentRequest
-	return (*Plain)(v)
+	return &struct {
+		*Plain
+		Params lenient[jsontext.Value] `json:"params"`
+	}{Plain: (*Plain)(v), Params: lenient[jsontext.Value]{to: &v.Params, keepNull: true, strict: true}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *AgentRequest) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
 }
 
 var agentRequestMembers = []member{{name: "id"}, {name: "method"}}
@@ -189,7 +206,7 @@ type AgentResult struct {
 	// The id of the request this response answers.
 	Id RequestId `json:"id"`
 	// Method-specific response data.
-	Result any `json:"result"`
+	Result jsontext.Value `json:"result"`
 }
 
 func (v *AgentResult) fields() any {
@@ -252,6 +269,9 @@ func (u *AgentResponse) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	if b.Kind() == 'n' {
+		return errors.New("AgentResponse: null is no variant")
+	}
 	t := variants{union: "AgentResponse"}
 	if names, ok := objectMembers(b); ok {
 		if names.has("id") && names.has("result") && t.fits("Result", decodeVariant(b, &u.Result, opts)) {
@@ -316,7 +336,7 @@ type Annotations struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Intended recipients for this content, such as the user or assistant.
 	Audience []Role `json:"audience,omitzero"`
 	// Timestamp indicating when the underlying resource was last modified.
@@ -351,7 +371,7 @@ type AudioContent struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Optional annotations that help clients decide how to display or route this content.
 	Annotations *Annotations `json:"annotations,omitzero"`
 	// Base64-encoded media payload.
@@ -398,7 +418,7 @@ type AuthAccount struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Whether the Agent currently uses this account by default.
 	//
 	// Several accounts can be active, for example one per provider.
@@ -465,7 +485,7 @@ type AuthCapabilities struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Whether the client supports 'terminal' authentication methods.
 	//
 	// The client SHOULD set this to 'true' only when it can reproduce the
@@ -511,14 +531,14 @@ type AuthMethodTerminalInline struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Additional arguments to append to the configured agent invocation for terminal auth.
 	Args []string `json:"args,omitzero"`
 	// Optional human-readable description of this authentication method.
 	Description *string `json:"description,omitzero"`
 	// Additional environment variables to set on the configured agent invocation for terminal auth.
 	// These values override same-named variables in the base launch configuration.
-	Env map[string]any `json:"env,omitzero"`
+	Env map[string]string `json:"env,omitzero"`
 	// Unique identifier for this authentication method.
 	Id AuthMethodId `json:"id"`
 	// Human-readable name of the authentication method.
@@ -539,7 +559,7 @@ func (v *AuthMethodTerminalInline) UnmarshalJSONFrom(dec *jsontext.Decoder) erro
 	return json.UnmarshalDecode(dec, v.fields())
 }
 
-var authMethodTerminalInlineMembers = []member{{name: "args", optional: true, null: true, items: true}, {name: "id"}, {name: "name"}, {name: "type"}}
+var authMethodTerminalInlineMembers = []member{{name: "args", optional: true, null: true, items: true}, {name: "env", optional: true, null: true, items: true}, {name: "id"}, {name: "name"}, {name: "type"}}
 
 func (v *AuthMethodTerminalInline) members() []member {
 	return authMethodTerminalInlineMembers
@@ -568,6 +588,9 @@ func (u *AuthMethod) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	if b.Kind() == 'n' {
+		return errors.New("AuthMethod: null is no variant")
+	}
 	t := variants{union: "AuthMethod"}
 	var disc struct {
 		Value string `json:"type"`
@@ -645,7 +668,7 @@ type AuthMethodAgent struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Optional human-readable description of this authentication method.
 	Description *string `json:"description,omitzero"`
 	// Unique identifier for this authentication method.
@@ -696,14 +719,14 @@ type AuthMethodTerminal struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Additional arguments to append to the configured agent invocation for terminal auth.
 	Args []string `json:"args,omitzero"`
 	// Optional human-readable description of this authentication method.
 	Description *string `json:"description,omitzero"`
 	// Additional environment variables to set on the configured agent invocation for terminal auth.
 	// These values override same-named variables in the base launch configuration.
-	Env map[string]any `json:"env,omitzero"`
+	Env map[string]string `json:"env,omitzero"`
 	// Unique identifier for this authentication method.
 	Id AuthMethodId `json:"id"`
 	// Human-readable name of the authentication method.
@@ -723,7 +746,7 @@ func (v *AuthMethodTerminal) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	return json.UnmarshalDecode(dec, v.fields())
 }
 
-var authMethodTerminalMembers = []member{{name: "args", optional: true, null: true, items: true}, {name: "id"}, {name: "name"}}
+var authMethodTerminalMembers = []member{{name: "args", optional: true, null: true, items: true}, {name: "env", optional: true, null: true, items: true}, {name: "id"}, {name: "name"}}
 
 func (v *AuthMethodTerminal) members() []member {
 	return authMethodTerminalMembers
@@ -762,7 +785,7 @@ type AuthStatusCapabilities struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *AuthStatusCapabilities) Validate() error {
@@ -786,7 +809,7 @@ type AuthStatusRequest struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *AuthStatusRequest) Validate() error {
@@ -804,7 +827,7 @@ type AuthStatusResponse struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The accounts and credentials the Agent has configured, for display only.
 	//
 	// Optional. Omitted and empty are equivalent and mean no accounts are reported.
@@ -865,7 +888,7 @@ type AuthStatusUpdateNotification struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The accounts and credentials the Agent has configured, for display only.
 	//
 	// Optional. Omitted and empty are equivalent and mean no accounts are reported.
@@ -914,7 +937,7 @@ type AuthenticateRequest struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The ID of the authentication method to use.
 	// Must be one of the methods advertised in the initialize response.
 	MethodId AuthMethodId `json:"methodId"`
@@ -945,7 +968,7 @@ type AuthenticateResponse struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *AuthenticateResponse) Validate() error {
@@ -959,7 +982,7 @@ type AvailableCommand struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Human-readable description of what the command does.
 	Description string `json:"description"`
 	// Input for the command if required
@@ -1003,6 +1026,9 @@ func (u *AvailableCommandInput) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	if b.Kind() == 'n' {
+		return errors.New("AvailableCommandInput: null is no variant")
+	}
 	t := variants{union: "AvailableCommandInput"}
 	if names, ok := objectMembers(b); ok {
 		if names.has("hint") && t.fits("Unstructured", decodeVariant(b, &u.Unstructured, opts)) {
@@ -1049,7 +1075,7 @@ type AvailableCommandsUpdate struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Commands the agent can execute
 	AvailableCommands []AvailableCommand `json:"availableCommands"`
 }
@@ -1087,7 +1113,7 @@ type BlobResourceContents struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Base64-encoded bytes for a binary resource payload.
 	Blob string `json:"blob"`
 	// MIME type describing the encoded media payload.
@@ -1128,7 +1154,7 @@ type BooleanConfigOptionCapabilities struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *BooleanConfigOptionCapabilities) Validate() error {
@@ -1143,8 +1169,8 @@ type BooleanPropertySchema struct {
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no metadata.
 	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta Meta `json:"_meta,omitzero"`
 	// Default value.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no default value is provided.
@@ -1187,7 +1213,7 @@ type CancelNotification struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The ID of the session to cancel operations for.
 	SessionId SessionId `json:"sessionId"`
 }
@@ -1219,7 +1245,7 @@ type CancelRequestNotification struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The ID of the request to cancel.
 	RequestId RequestId `json:"requestId"`
 }
@@ -1254,7 +1280,7 @@ type ClientCapabilities struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Authentication capabilities supported by the client.
 	// Determines which authentication method types the agent may include
 	// in its 'InitializeResponse'.
@@ -1331,12 +1357,20 @@ type ClientNotification struct {
 	// The notification method name.
 	Method string `json:"method"`
 	// Method-specific notification parameters.
-	Params any `json:"params,omitzero"`
+	Params jsontext.Value `json:"params,omitzero"`
 }
 
 func (v *ClientNotification) fields() any {
 	type Plain ClientNotification
-	return (*Plain)(v)
+	return &struct {
+		*Plain
+		Params lenient[jsontext.Value] `json:"params"`
+	}{Plain: (*Plain)(v), Params: lenient[jsontext.Value]{to: &v.Params, keepNull: true, strict: true}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *ClientNotification) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
 }
 
 var clientNotificationMembers = []member{{name: "method"}}
@@ -1356,12 +1390,20 @@ type ClientRequest struct {
 	// The method name to invoke.
 	Method string `json:"method"`
 	// Method-specific request parameters.
-	Params any `json:"params,omitzero"`
+	Params jsontext.Value `json:"params,omitzero"`
 }
 
 func (v *ClientRequest) fields() any {
 	type Plain ClientRequest
-	return (*Plain)(v)
+	return &struct {
+		*Plain
+		Params lenient[jsontext.Value] `json:"params"`
+	}{Plain: (*Plain)(v), Params: lenient[jsontext.Value]{to: &v.Params, keepNull: true, strict: true}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *ClientRequest) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
 }
 
 var clientRequestMembers = []member{{name: "id"}, {name: "method"}}
@@ -1383,7 +1425,7 @@ type ClientResult struct {
 	// The id of the request this response answers.
 	Id RequestId `json:"id"`
 	// Method-specific response data.
-	Result any `json:"result"`
+	Result jsontext.Value `json:"result"`
 }
 
 func (v *ClientResult) fields() any {
@@ -1446,6 +1488,9 @@ func (u *ClientResponse) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	if b.Kind() == 'n' {
+		return errors.New("ClientResponse: null is no variant")
+	}
 	t := variants{union: "ClientResponse"}
 	if names, ok := objectMembers(b); ok {
 		if names.has("id") && names.has("result") && t.fits("Result", decodeVariant(b, &u.Result, opts)) {
@@ -1510,7 +1555,7 @@ type ClientSessionCapabilities struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Support for ID-addressed context compaction updates. Omitted or 'null'
 	// means unsupported. '{}' advertises the complete compaction contract.
 	Compaction *CompactionCapabilities `json:"compaction,omitzero"`
@@ -1589,7 +1634,7 @@ type CloseSessionRequest struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The ID of the session to close.
 	SessionId SessionId `json:"sessionId"`
 }
@@ -1619,7 +1664,7 @@ type CloseSessionResponse struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *CloseSessionResponse) Validate() error {
@@ -1652,7 +1697,7 @@ const (
 // the 'session.compaction' Client capability.
 type CompactionSummaryChunk struct {
 	// Metadata scoped to this chunk. Omission and 'null' both mean absent.
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// ID of the compaction whose summary receives this content.
 	CompactionId CompactionId `json:"compactionId"`
 	// One content block to append.
@@ -1690,7 +1735,7 @@ func (v *CompactionSummaryChunk) Validate() error {
 // 'summary: []' also clears the summary.
 type CompactionUpdate struct {
 	// Extensible metadata patch for this compaction.
-	Meta Patch[map[string]any] `json:"_meta,omitzero"`
+	Meta Patch[Meta] `json:"_meta,omitzero"`
 	// The Agent-owned ID of this compaction, unique within the session.
 	CompactionId CompactionId `json:"compactionId"`
 	// Human-readable error details for the compaction.
@@ -1740,7 +1785,7 @@ type CompleteElicitationNotification struct {
 	// Optional. Omitted and 'null' are equivalent and mean no metadata.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The ID of the elicitation that completed.
 	ElicitationId ElicitationId `json:"elicitationId"`
 }
@@ -1770,7 +1815,7 @@ type ConfigOptionUpdate struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The full set of configuration options and their current values.
 	ConfigOptions []SessionConfigOption `json:"configOptions"`
 }
@@ -1808,7 +1853,7 @@ type Content struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The actual content block.
 	Content ContentBlock `json:"content"`
 }
@@ -1852,7 +1897,7 @@ type ContentBlockText struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Optional annotations that help clients decide how to display or route this content.
 	Annotations *Annotations `json:"annotations,omitzero"`
 	// Text payload carried by this content block.
@@ -1892,7 +1937,7 @@ type ContentBlockImage struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Optional annotations that help clients decide how to display or route this content.
 	Annotations *Annotations `json:"annotations,omitzero"`
 	// Base64-encoded media payload.
@@ -1937,7 +1982,7 @@ type ContentBlockAudio struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Optional annotations that help clients decide how to display or route this content.
 	Annotations *Annotations `json:"annotations,omitzero"`
 	// Base64-encoded media payload.
@@ -1979,7 +2024,7 @@ type ContentBlockResourceLink struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Optional annotations that help clients decide how to display or route this content.
 	Annotations *Annotations `json:"annotations,omitzero"`
 	// Optional human-readable details shown with this protocol object.
@@ -1989,7 +2034,7 @@ type ContentBlockResourceLink struct {
 	// Human-readable name shown for this protocol object.
 	Name string `json:"name"`
 	// Optional size of the linked resource in bytes, if known.
-	Size *int `json:"size,omitzero"`
+	Size *int64 `json:"size,omitzero"`
 	// Optional display title for end-user UI.
 	Title *string `json:"title,omitzero"`
 	Type  string  `json:"type"`
@@ -2004,9 +2049,9 @@ func (v *ContentBlockResourceLink) fields() any {
 		Annotations lenient[*Annotations] `json:"annotations"`
 		Description lenient[*string]      `json:"description"`
 		MimeType    lenient[*string]      `json:"mimeType"`
-		Size        lenient[*int]         `json:"size"`
+		Size        lenient[*int64]       `json:"size"`
 		Title       lenient[*string]      `json:"title"`
-	}{Plain: (*Plain)(v), Annotations: lenient[*Annotations]{to: &v.Annotations}, Description: lenient[*string]{to: &v.Description}, MimeType: lenient[*string]{to: &v.MimeType}, Size: lenient[*int]{to: &v.Size}, Title: lenient[*string]{to: &v.Title}}
+	}{Plain: (*Plain)(v), Annotations: lenient[*Annotations]{to: &v.Annotations}, Description: lenient[*string]{to: &v.Description}, MimeType: lenient[*string]{to: &v.MimeType}, Size: lenient[*int64]{to: &v.Size}, Title: lenient[*string]{to: &v.Title}}
 }
 
 // UnmarshalJSONFrom implements json.UnmarshalerFrom.
@@ -2035,7 +2080,7 @@ type ContentBlockResource struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Optional annotations that help clients decide how to display or route this content.
 	Annotations *Annotations `json:"annotations,omitzero"`
 	// Embedded resource payload, either text or binary data.
@@ -2101,6 +2146,9 @@ func (u *ContentBlock) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	if b.Kind() == 'n' {
+		return errors.New("ContentBlock: null is no variant")
+	}
 	t := variants{union: "ContentBlock"}
 	var disc struct {
 		Value string `json:"type"`
@@ -2170,36 +2218,26 @@ func (u ContentBlock) MarshalJSONTo(enc *jsontext.Encoder) error {
 	if u.Text != nil {
 		v := *u.Text
 		v.Type = "text"
-		v.Meta = nil
-		v.Annotations = nil
 		return json.MarshalEncode(enc, &v)
 	}
 	if u.Image != nil {
 		v := *u.Image
 		v.Type = "image"
-		v.Meta = nil
-		v.Annotations = nil
 		return json.MarshalEncode(enc, &v)
 	}
 	if u.Audio != nil {
 		v := *u.Audio
 		v.Type = "audio"
-		v.Meta = nil
-		v.Annotations = nil
 		return json.MarshalEncode(enc, &v)
 	}
 	if u.ResourceLink != nil {
 		v := *u.ResourceLink
 		v.Type = "resource_link"
-		v.Meta = nil
-		v.Annotations = nil
 		return json.MarshalEncode(enc, &v)
 	}
 	if u.Resource != nil {
 		v := *u.Resource
 		v.Type = "resource"
-		v.Meta = nil
-		v.Annotations = nil
 		return json.MarshalEncode(enc, &v)
 	}
 	return errors.New("ContentBlock: no variant is set")
@@ -2260,7 +2298,7 @@ type ContentChunk struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// A single item of content
 	Content ContentBlock `json:"content"`
 	// A unique identifier for the message this chunk belongs to.
@@ -2303,7 +2341,7 @@ type Cost struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Total cumulative cost for session.
 	Amount float64 `json:"amount"`
 	// Unit of 'amount': an ISO 4217 currency code (e.g., "USD", "EUR") for money, or another
@@ -2340,7 +2378,7 @@ type CreateElicitationForm struct {
 	// Optional. Omitted and 'null' are equivalent and mean no metadata.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// A human-readable message describing what input is needed.
 	Message string `json:"message"`
 	Mode    string `json:"mode"`
@@ -2397,7 +2435,7 @@ type CreateElicitationUrl struct {
 	// Optional. Omitted and 'null' are equivalent and mean no metadata.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The unique identifier for this elicitation.
 	ElicitationId ElicitationId `json:"elicitationId"`
 	// A human-readable message describing what input is needed.
@@ -2464,7 +2502,7 @@ type CreateElicitationOther struct {
 	// Optional. Omitted and 'null' are equivalent and mean no metadata.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// A human-readable message describing what input is needed.
 	Message string `json:"message"`
 	// Custom or future elicitation mode.
@@ -2535,6 +2573,9 @@ func (u *CreateElicitationRequest) UnmarshalJSONFrom(dec *jsontext.Decoder) erro
 		return err
 	}
 	opts := dec.Options()
+	if b.Kind() == 'n' {
+		return errors.New("CreateElicitationRequest: null is no variant")
+	}
 	t := variants{union: "CreateElicitationRequest"}
 	var disc struct {
 		Value string `json:"mode"`
@@ -2639,10 +2680,10 @@ type CreateElicitationAccept struct {
 	// Optional. Omitted and 'null' are equivalent and mean no metadata.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta   map[string]any `json:"_meta,omitzero"`
-	Action string         `json:"action"`
+	Meta   Meta   `json:"_meta,omitzero"`
+	Action string `json:"action"`
 	// The user-provided content, if any, as an object matching the requested schema.
-	Content map[string]any `json:"content,omitzero"`
+	Content map[string]ElicitationContentValue `json:"content,omitzero"`
 }
 
 func (v *CreateElicitationAccept) fields() any {
@@ -2657,6 +2698,11 @@ func (v *CreateElicitationAccept) members() []member {
 }
 
 func (v *CreateElicitationAccept) Validate() error {
+	for name, x := range v.Content {
+		if err := x.Validate(); err != nil {
+			return fmt.Errorf("content.%s: %w", name, err)
+		}
+	}
 	return nil
 }
 
@@ -2669,8 +2715,8 @@ type CreateElicitationDecline struct {
 	// Optional. Omitted and 'null' are equivalent and mean no metadata.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta   map[string]any `json:"_meta,omitzero"`
-	Action string         `json:"action"`
+	Meta   Meta   `json:"_meta,omitzero"`
+	Action string `json:"action"`
 }
 
 func (v *CreateElicitationDecline) fields() any {
@@ -2697,8 +2743,8 @@ type CreateElicitationCancel struct {
 	// Optional. Omitted and 'null' are equivalent and mean no metadata.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta   map[string]any `json:"_meta,omitzero"`
-	Action string         `json:"action"`
+	Meta   Meta   `json:"_meta,omitzero"`
+	Action string `json:"action"`
 }
 
 func (v *CreateElicitationCancel) fields() any {
@@ -2733,7 +2779,7 @@ type CreateElicitationResponseOther struct {
 	// Optional. Omitted and 'null' are equivalent and mean no metadata.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Custom or future elicitation action.
 	//
 	// Values beginning with '_' are reserved for implementation-specific
@@ -2782,6 +2828,9 @@ func (u *CreateElicitationResponse) UnmarshalJSONFrom(dec *jsontext.Decoder) err
 		return err
 	}
 	opts := dec.Options()
+	if b.Kind() == 'n' {
+		return errors.New("CreateElicitationResponse: null is no variant")
+	}
 	t := variants{union: "CreateElicitationResponse"}
 	var disc struct {
 		Value string `json:"action"`
@@ -2906,7 +2955,7 @@ type CreateTerminalRequest struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Array of command arguments.
 	Args []string `json:"args,omitzero"`
 	// The command to execute.
@@ -2923,7 +2972,7 @@ type CreateTerminalRequest struct {
 	// The Client MUST ensure truncation happens at a character boundary to maintain valid
 	// string output, even if this means the retained output is slightly less than the
 	// specified limit.
-	OutputByteLimit *int `json:"outputByteLimit,omitzero"`
+	OutputByteLimit *int64 `json:"outputByteLimit,omitzero"`
 	// The session ID for this request.
 	SessionId SessionId `json:"sessionId"`
 }
@@ -2945,6 +2994,11 @@ func (v *CreateTerminalRequest) Validate() error {
 			return fmt.Errorf("env[%d]: %w", i, err)
 		}
 	}
+	if v.OutputByteLimit != nil {
+		if *v.OutputByteLimit < 0 {
+			return errors.New("outputByteLimit must be at least 0")
+		}
+	}
 	if v.SessionId == "" {
 		return errors.New("sessionId is required")
 	}
@@ -2958,7 +3012,7 @@ type CreateTerminalResponse struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The unique identifier for the created terminal.
 	TerminalId TerminalId `json:"terminalId"`
 }
@@ -3006,20 +3060,20 @@ type CumulativeUsage struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Input tokens read from the prompt cache. Part of 'inputTokens'.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting this count.
-	CachedReadTokens *int `json:"cachedReadTokens,omitzero"`
+	CachedReadTokens *int64 `json:"cachedReadTokens,omitzero"`
 	// Input tokens written to the prompt cache. Part of 'inputTokens'.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting this count.
-	CachedWriteTokens *int `json:"cachedWriteTokens,omitzero"`
+	CachedWriteTokens *int64 `json:"cachedWriteTokens,omitzero"`
 	// All input tokens, including cached input. Part of 'totalTokens'.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting this count.
 	// Agents SHOULD send it when they know it.
-	InputTokens *int `json:"inputTokens,omitzero"`
+	InputTokens *int64 `json:"inputTokens,omitzero"`
 	// The total, split by model.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting the
@@ -3031,29 +3085,29 @@ type CumulativeUsage struct {
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting this count.
 	// Agents SHOULD send it when they know it.
-	OutputTokens *int `json:"outputTokens,omitzero"`
+	OutputTokens *int64 `json:"outputTokens,omitzero"`
 	// Output tokens spent on thoughts or reasoning. Part of 'outputTokens'.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting this count.
-	ThoughtTokens *int `json:"thoughtTokens,omitzero"`
+	ThoughtTokens *int64 `json:"thoughtTokens,omitzero"`
 	// All tokens processed: input plus output.
 	//
 	// Required and non-null. An Agent that sends both 'inputTokens' and 'outputTokens'
 	// MUST send a 'totalTokens' equal to their sum.
-	TotalTokens int `json:"totalTokens"`
+	TotalTokens int64 `json:"totalTokens"`
 }
 
 func (v *CumulativeUsage) fields() any {
 	type Plain CumulativeUsage
 	return &struct {
 		*Plain
-		CachedReadTokens  lenient[*int]         `json:"cachedReadTokens"`
-		CachedWriteTokens lenient[*int]         `json:"cachedWriteTokens"`
-		InputTokens       lenient[*int]         `json:"inputTokens"`
+		CachedReadTokens  lenientInt            `json:"cachedReadTokens"`
+		CachedWriteTokens lenientInt            `json:"cachedWriteTokens"`
+		InputTokens       lenientInt            `json:"inputTokens"`
 		Models            lenient[[]ModelUsage] `json:"models"`
-		OutputTokens      lenient[*int]         `json:"outputTokens"`
-		ThoughtTokens     lenient[*int]         `json:"thoughtTokens"`
-	}{Plain: (*Plain)(v), CachedReadTokens: lenient[*int]{to: &v.CachedReadTokens}, CachedWriteTokens: lenient[*int]{to: &v.CachedWriteTokens}, InputTokens: lenient[*int]{to: &v.InputTokens}, Models: lenient[[]ModelUsage]{to: &v.Models}, OutputTokens: lenient[*int]{to: &v.OutputTokens}, ThoughtTokens: lenient[*int]{to: &v.ThoughtTokens}}
+		OutputTokens      lenientInt            `json:"outputTokens"`
+		ThoughtTokens     lenientInt            `json:"thoughtTokens"`
+	}{Plain: (*Plain)(v), CachedReadTokens: lenientInt{to: &v.CachedReadTokens, min: 0, max: math.MaxInt64}, CachedWriteTokens: lenientInt{to: &v.CachedWriteTokens, min: 0, max: math.MaxInt64}, InputTokens: lenientInt{to: &v.InputTokens, min: 0, max: math.MaxInt64}, Models: lenient[[]ModelUsage]{to: &v.Models}, OutputTokens: lenientInt{to: &v.OutputTokens, min: 0, max: math.MaxInt64}, ThoughtTokens: lenientInt{to: &v.ThoughtTokens, min: 0, max: math.MaxInt64}}
 }
 
 // UnmarshalJSONFrom implements json.UnmarshalerFrom.
@@ -3068,6 +3122,9 @@ func (v *CumulativeUsage) members() []member {
 }
 
 func (v *CumulativeUsage) Validate() error {
+	if v.TotalTokens < 0 {
+		return errors.New("totalTokens must be at least 0")
+	}
 	return nil
 }
 
@@ -3080,7 +3137,7 @@ type CurrentModeUpdate struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The ID of the current mode
 	CurrentModeId SessionModeId `json:"currentModeId"`
 }
@@ -3121,7 +3178,7 @@ type CursorAnchorUserMessage struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The ID of the anchored message.
 	MessageId MessageId `json:"messageId"`
 	// On which side of the message the cursor is.
@@ -3157,7 +3214,7 @@ type CursorAnchorAgentMessage struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The ID of the anchored message.
 	MessageId MessageId `json:"messageId"`
 	// On which side of the message the cursor is.
@@ -3193,7 +3250,7 @@ type CursorAnchorAgentThought struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The ID of the anchored message.
 	MessageId MessageId `json:"messageId"`
 	// On which side of the message the cursor is.
@@ -3229,7 +3286,7 @@ type CursorAnchorSessionMessage struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The ID of the anchored message.
 	MessageId MessageId `json:"messageId"`
 	// On which side of the message the cursor is.
@@ -3265,7 +3322,7 @@ type CursorAnchorToolCall struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// On which side of the tool call the cursor is.
 	Position CursorAnchorPosition `json:"position"`
 	// The ID of the anchored tool call.
@@ -3301,7 +3358,7 @@ type CursorAnchorCompaction struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The ID of the anchored compaction.
 	CompactionId CompactionId `json:"compactionId"`
 	// On which side of the compaction the cursor is.
@@ -3392,6 +3449,9 @@ func (u *CursorAnchor) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	if b.Kind() == 'n' {
+		return errors.New("CursorAnchor: null is no variant")
+	}
 	t := variants{union: "CursorAnchor"}
 	var disc struct {
 		Value string `json:"type"`
@@ -3603,7 +3663,7 @@ type CursorCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Permits the Client to fork the session at this cursor with 'session/fork'.
 	//
 	// Omitted and 'null' are equivalent and mean unsupported. An object (including '{}')
@@ -3639,7 +3699,7 @@ type CursorCompactionAnchor struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The ID of the anchored compaction.
 	CompactionId CompactionId `json:"compactionId"`
 	// On which side of the compaction the cursor is.
@@ -3680,7 +3740,7 @@ type CursorForkCapabilities struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *CursorForkCapabilities) Validate() error {
@@ -3710,7 +3770,7 @@ type CursorMessageAnchor struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The ID of the anchored message.
 	MessageId MessageId `json:"messageId"`
 	// On which side of the message the cursor is.
@@ -3749,7 +3809,7 @@ type CursorToolCallAnchor struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// On which side of the tool call the cursor is.
 	Position CursorAnchorPosition `json:"position"`
 	// The ID of the anchored tool call.
@@ -3795,7 +3855,7 @@ func (v *CursorToolCallAnchor) Validate() error {
 // See the [Session Cursors RFD](https://agentclientprotocol.com/rfds/session-cursors).
 type CursorUpdate struct {
 	// Extensible metadata patch for this cursor.
-	Meta Patch[map[string]any] `json:"_meta,omitzero"`
+	Meta Patch[Meta] `json:"_meta,omitzero"`
 	// Where the cursor is, relative to an entity the Client holds.
 	//
 	// Required on the first update for a cursor. The Agent MUST NOT change it afterwards.
@@ -3851,7 +3911,7 @@ type DeleteSessionRequest struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The ID of the session to delete.
 	SessionId SessionId `json:"sessionId"`
 }
@@ -3881,7 +3941,7 @@ type DeleteSessionResponse struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *DeleteSessionResponse) Validate() error {
@@ -3899,7 +3959,7 @@ type Diff struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The new content after modification.
 	NewText string `json:"newText"`
 	// The original content (omitted or 'null' for new files).
@@ -3934,10 +3994,15 @@ func (v *Diff) Validate() error {
 // The user accepted the elicitation and provided content.
 type ElicitationAcceptAction struct {
 	// The user-provided content, if any, as an object matching the requested schema.
-	Content map[string]any `json:"content,omitzero"`
+	Content map[string]ElicitationContentValue `json:"content,omitzero"`
 }
 
 func (v *ElicitationAcceptAction) Validate() error {
+	for name, x := range v.Content {
+		if err := x.Validate(); err != nil {
+			return fmt.Errorf("content.%s: %w", name, err)
+		}
+	}
 	return nil
 }
 
@@ -3950,7 +4015,7 @@ type ElicitationCapabilities struct {
 	// Optional. Omitted and 'null' are equivalent and mean no metadata.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Whether the client supports form-based elicitation.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean form support is not advertised.
@@ -3986,7 +4051,7 @@ func (v *ElicitationCapabilities) Validate() error {
 type ElicitationContentValueString string
 
 // Integer value accepted in elicitation response content.
-type ElicitationContentValueInteger int
+type ElicitationContentValueInteger int64
 
 // Number value accepted in elicitation response content.
 type ElicitationContentValueNumber float64
@@ -4016,6 +4081,9 @@ func (u *ElicitationContentValue) UnmarshalJSONFrom(dec *jsontext.Decoder) error
 		return err
 	}
 	opts := dec.Options()
+	if b.Kind() == 'n' {
+		return errors.New("ElicitationContentValue: null is no variant")
+	}
 	t := variants{union: "ElicitationContentValue"}
 	if t.err != nil {
 		return t.err
@@ -4091,7 +4159,7 @@ type ElicitationFormCapabilities struct {
 	// Optional. Omitted and 'null' are equivalent and mean no metadata.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *ElicitationFormCapabilities) Validate() error {
@@ -4113,6 +4181,9 @@ func (u *ElicitationFormMode) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	if b.Kind() == 'n' {
+		return errors.New("ElicitationFormMode: null is no variant")
+	}
 	t := variants{union: "ElicitationFormMode"}
 	if names, ok := objectMembers(b); ok {
 		if names.has("sessionId") && t.fits("Session", decodeVariant(b, &u.Session, opts)) {
@@ -4186,8 +4257,8 @@ type ElicitationPropertySchemaString struct {
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no metadata.
 	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta Meta `json:"_meta,omitzero"`
 	// Default value.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no default value is provided.
@@ -4207,11 +4278,11 @@ type ElicitationPropertySchemaString struct {
 	// Maximum string length.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean there is no maximum length constraint.
-	MaxLength *int `json:"maxLength,omitzero"`
+	MaxLength *int64 `json:"maxLength,omitzero"`
 	// Minimum string length.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean there is no minimum length constraint.
-	MinLength *int `json:"minLength,omitzero"`
+	MinLength *int64 `json:"minLength,omitzero"`
 	// Titled enum options for titled single-select enums.
 	// Optional. Omitted and 'null' are equivalent and mean no titled single-select choices are
 	// declared by 'oneOf'.
@@ -4249,6 +4320,16 @@ func (v *ElicitationPropertySchemaString) members() []member {
 }
 
 func (v *ElicitationPropertySchemaString) Validate() error {
+	if v.MaxLength != nil {
+		if *v.MaxLength < 0 || *v.MaxLength > 4294967295 {
+			return errors.New("maxLength must be from 0 to 4294967295")
+		}
+	}
+	if v.MinLength != nil {
+		if *v.MinLength < 0 || *v.MinLength > 4294967295 {
+			return errors.New("minLength must be from 0 to 4294967295")
+		}
+	}
 	for i := range v.OneOf {
 		if err := v.OneOf[i].Validate(); err != nil {
 			return fmt.Errorf("oneOf[%d]: %w", i, err)
@@ -4265,8 +4346,8 @@ type ElicitationPropertySchemaNumber struct {
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no metadata.
 	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta Meta `json:"_meta,omitzero"`
 	// Default value.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no default value is provided.
@@ -4323,12 +4404,12 @@ type ElicitationPropertySchemaInteger struct {
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no metadata.
 	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta Meta `json:"_meta,omitzero"`
 	// Default value.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no default value is provided.
-	Default *int `json:"default,omitzero"`
+	Default *int64 `json:"default,omitzero"`
 	// Human-readable description.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no description is provided.
@@ -4336,11 +4417,11 @@ type ElicitationPropertySchemaInteger struct {
 	// Maximum value (inclusive).
 	//
 	// Optional. Omitted and 'null' are equivalent and mean there is no inclusive upper bound.
-	Maximum *int `json:"maximum,omitzero"`
+	Maximum *int64 `json:"maximum,omitzero"`
 	// Minimum value (inclusive).
 	//
 	// Optional. Omitted and 'null' are equivalent and mean there is no inclusive lower bound.
-	Minimum *int `json:"minimum,omitzero"`
+	Minimum *int64 `json:"minimum,omitzero"`
 	// Optional title for the property.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no title is provided.
@@ -4352,10 +4433,10 @@ func (v *ElicitationPropertySchemaInteger) fields() any {
 	type Plain ElicitationPropertySchemaInteger
 	return &struct {
 		*Plain
-		Default     lenient[*int]    `json:"default"`
+		Default     lenient[*int64]  `json:"default"`
 		Description lenient[*string] `json:"description"`
 		Title       lenient[*string] `json:"title"`
-	}{Plain: (*Plain)(v), Default: lenient[*int]{to: &v.Default}, Description: lenient[*string]{to: &v.Description}, Title: lenient[*string]{to: &v.Title}}
+	}{Plain: (*Plain)(v), Default: lenient[*int64]{to: &v.Default}, Description: lenient[*string]{to: &v.Description}, Title: lenient[*string]{to: &v.Title}}
 }
 
 // UnmarshalJSONFrom implements json.UnmarshalerFrom.
@@ -4381,8 +4462,8 @@ type ElicitationPropertySchemaBoolean struct {
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no metadata.
 	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta Meta `json:"_meta,omitzero"`
 	// Default value.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no default value is provided.
@@ -4431,8 +4512,8 @@ type ElicitationPropertySchemaArray struct {
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no metadata.
 	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta Meta `json:"_meta,omitzero"`
 	// Default selected values.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no default selections are provided.
@@ -4446,11 +4527,11 @@ type ElicitationPropertySchemaArray struct {
 	// Maximum number of items to select.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean there is no maximum selection count.
-	MaxItems *int `json:"maxItems,omitzero"`
+	MaxItems *int64 `json:"maxItems,omitzero"`
 	// Minimum number of items to select.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean there is no minimum selection count.
-	MinItems *int `json:"minItems,omitzero"`
+	MinItems *int64 `json:"minItems,omitzero"`
 	// Optional title for the property.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no title is provided.
@@ -4482,6 +4563,16 @@ func (v *ElicitationPropertySchemaArray) members() []member {
 func (v *ElicitationPropertySchemaArray) Validate() error {
 	if err := v.Items.Validate(); err != nil {
 		return fmt.Errorf("items: %w", err)
+	}
+	if v.MaxItems != nil {
+		if *v.MaxItems < 0 {
+			return errors.New("maxItems must be at least 0")
+		}
+	}
+	if v.MinItems != nil {
+		if *v.MinItems < 0 {
+			return errors.New("minItems must be at least 0")
+		}
 	}
 	return nil
 }
@@ -4548,6 +4639,9 @@ func (u *ElicitationPropertySchema) UnmarshalJSONFrom(dec *jsontext.Decoder) err
 		return err
 	}
 	opts := dec.Options()
+	if b.Kind() == 'n' {
+		return errors.New("ElicitationPropertySchema: null is no variant")
+	}
 	t := variants{union: "ElicitationPropertySchema"}
 	var disc struct {
 		Value string `json:"type"`
@@ -4748,7 +4842,7 @@ type ElicitationSchema struct {
 	// Optional. Omitted and 'null' are equivalent and mean no metadata.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Optional description of what this schema represents.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no schema description is provided.
@@ -4756,7 +4850,7 @@ type ElicitationSchema struct {
 	// Property definitions (MUST be primitive types).
 	//
 	// Defaults to {} if unset.
-	Properties map[string]any `json:"properties"`
+	Properties map[string]ElicitationPropertySchema `json:"properties"`
 	// List of required property names.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no property names are required.
@@ -4805,6 +4899,11 @@ func (v *ElicitationSchema) members() []member {
 }
 
 func (v *ElicitationSchema) Validate() error {
+	for name, x := range v.Properties {
+		if err := x.Validate(); err != nil {
+			return fmt.Errorf("properties.%s: %w", name, err)
+		}
+	}
 	return nil
 }
 
@@ -4867,7 +4966,7 @@ type ElicitationUrlCapabilities struct {
 	// Optional. Omitted and 'null' are equivalent and mean no metadata.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *ElicitationUrlCapabilities) Validate() error {
@@ -4889,6 +4988,9 @@ func (u *ElicitationUrlMode) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	if b.Kind() == 'n' {
+		return errors.New("ElicitationUrlMode: null is no variant")
+	}
 	t := variants{union: "ElicitationUrlMode"}
 	if names, ok := objectMembers(b); ok {
 		if names.has("sessionId") && t.fits("Session", decodeVariant(b, &u.Session, opts)) {
@@ -4953,7 +5055,7 @@ type EmbeddedResource struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Optional annotations that help clients decide how to display or route this content.
 	Annotations *Annotations `json:"annotations,omitzero"`
 	// Embedded resource payload, either text or binary data.
@@ -5000,6 +5102,9 @@ func (u *EmbeddedResourceResource) UnmarshalJSONFrom(dec *jsontext.Decoder) erro
 		return err
 	}
 	opts := dec.Options()
+	if b.Kind() == 'n' {
+		return errors.New("EmbeddedResourceResource: null is no variant")
+	}
 	t := variants{union: "EmbeddedResourceResource"}
 	if names, ok := objectMembers(b); ok {
 		if names.has("text") && names.has("uri") && t.fits("TextResourceContents", decodeVariant(b, &u.TextResourceContents, opts)) {
@@ -5065,8 +5170,8 @@ type EnumOption struct {
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no metadata.
 	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta Meta `json:"_meta,omitzero"`
 	// The constant value for this option.
 	Const string `json:"const"`
 	// Human-readable description.
@@ -5107,7 +5212,7 @@ type EnvVariable struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The name of the environment variable.
 	Name string `json:"name"`
 	// The value to set for the environment variable.
@@ -5141,7 +5246,7 @@ type Error struct {
 	Code ErrorCode `json:"code"`
 	// Optional primitive or structured value that contains additional information about the error.
 	// This may include debugging information or context-specific details.
-	Data any `json:"data,omitzero"`
+	Data jsontext.Value `json:"data,omitzero"`
 	// A string providing a short description of the error.
 	// The message SHOULD be limited to a concise single sentence.
 	Message string `json:"message"`
@@ -5149,7 +5254,15 @@ type Error struct {
 
 func (v *Error) fields() any {
 	type Plain Error
-	return (*Plain)(v)
+	return &struct {
+		*Plain
+		Data lenient[jsontext.Value] `json:"data"`
+	}{Plain: (*Plain)(v), Data: lenient[jsontext.Value]{to: &v.Data, keepNull: true}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *Error) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
 }
 
 var errorMembers = []member{{name: "code"}, {name: "message"}}
@@ -5172,36 +5285,36 @@ func (v *Error) Validate() error {
 // range LSP reserves (-32899 to -32800).
 // **Parse error**: Invalid JSON was received by the server.
 // An error occurred on the server while parsing the JSON text.
-type ErrorCodeParseError int
+type ErrorCodeParseError int64
 
 // **Invalid request**: The JSON sent is not a valid Request object.
-type ErrorCodeInvalidRequest int
+type ErrorCodeInvalidRequest int64
 
 // **Method not found**: The method does not exist or is not available.
-type ErrorCodeMethodNotFound int
+type ErrorCodeMethodNotFound int64
 
 // **Invalid params**: Invalid method parameter(s).
-type ErrorCodeInvalidParams int
+type ErrorCodeInvalidParams int64
 
 // **Internal error**: Internal JSON-RPC error.
-type ErrorCodeInternalError int
+type ErrorCodeInternalError int64
 
 // **Request cancelled**: Execution of the method was aborted either due to a cancellation request from the caller or
 // because of resource constraints or shutdown.
-type ErrorCodeRequestCancelled int
+type ErrorCodeRequestCancelled int64
 
 // **Authentication required**: Authentication is required before this operation can be performed.
-type ErrorCodeAuthenticationRequired int
+type ErrorCodeAuthenticationRequired int64
 
 // **Resource not found**: A given resource, such as a session or file, was not found.
-type ErrorCodeResourceNotFound int
+type ErrorCodeResourceNotFound int64
 
 // **Quota exceeded**: A quota limit was reached. Its 'data' can carry 'poolId', 'meterId', and 'resetsAt'.
 //
 // **UNSTABLE**
 //
 // This capability is not part of the spec yet, and may be removed or changed at any point.
-type ErrorCodeQuotaExceeded int
+type ErrorCodeQuotaExceeded int64
 
 // **Overloaded**: The receiver cannot handle the request now because it, or a service it depends on,
 // is at capacity. A later attempt can succeed.
@@ -5209,10 +5322,10 @@ type ErrorCodeQuotaExceeded int
 // **UNSTABLE**
 //
 // This capability is not part of the spec yet, and may be removed or changed at any point.
-type ErrorCodeOverloaded int
+type ErrorCodeOverloaded int64
 
 // Other undefined error code.
-type ErrorCodeOther int
+type ErrorCodeOther int64
 
 type ErrorCode struct {
 	// **Parse error**: Invalid JSON was received by the server.
@@ -5256,6 +5369,9 @@ func (u *ErrorCode) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	if b.Kind() == 'n' {
+		return errors.New("ErrorCode: null is no variant")
+	}
 	t := variants{union: "ErrorCode"}
 	if t.err != nil {
 		return t.err
@@ -5406,7 +5522,7 @@ func (v *ErrorStopReason) Validate() error {
 //
 // See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/extensibility)
 // ExtNotification is a union or complex schema; represented generically.
-type ExtNotification any
+type ExtNotification = jsontext.Value
 
 // Allows for sending an arbitrary request that is not part of the ACP spec.
 // Extension methods provide a way to add custom functionality while maintaining
@@ -5414,7 +5530,7 @@ type ExtNotification any
 //
 // See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/extensibility)
 // ExtRequest is a union or complex schema; represented generically.
-type ExtRequest any
+type ExtRequest = jsontext.Value
 
 // Allows for sending an arbitrary response to an extension request that is not part of the ACP spec.
 // Extension methods provide a way to add custom functionality while maintaining
@@ -5422,7 +5538,7 @@ type ExtRequest any
 //
 // See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/extensibility)
 // ExtResponse is a union or complex schema; represented generically.
-type ExtResponse any
+type ExtResponse = jsontext.Value
 
 // File system capabilities that a client may support.
 //
@@ -5433,7 +5549,7 @@ type FileSystemCapabilities struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Whether the Client supports 'fs/read_text_file' requests.
 	//
 	// Defaults to false if unset.
@@ -5475,7 +5591,7 @@ type HttpHeader struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The name of the HTTP header.
 	Name string `json:"name"`
 	// The value to set for the HTTP header.
@@ -5505,8 +5621,8 @@ type IdleStateUpdateEndTurn struct {
 	// The _meta property is reserved by ACP for additional metadata.
 	// Implementations MUST NOT make assumptions about values at these keys.
 	// Optional. Omitted and 'null' mean no metadata for this state snapshot.
-	Meta       map[string]any `json:"_meta,omitzero"`
-	StopReason string         `json:"stopReason"`
+	Meta       Meta   `json:"_meta,omitzero"`
+	StopReason string `json:"stopReason"`
 }
 
 func (v *IdleStateUpdateEndTurn) fields() any {
@@ -5529,8 +5645,8 @@ type IdleStateUpdateMaxTokens struct {
 	// The _meta property is reserved by ACP for additional metadata.
 	// Implementations MUST NOT make assumptions about values at these keys.
 	// Optional. Omitted and 'null' mean no metadata for this state snapshot.
-	Meta       map[string]any `json:"_meta,omitzero"`
-	StopReason string         `json:"stopReason"`
+	Meta       Meta   `json:"_meta,omitzero"`
+	StopReason string `json:"stopReason"`
 }
 
 func (v *IdleStateUpdateMaxTokens) fields() any {
@@ -5554,8 +5670,8 @@ type IdleStateUpdateMaxTurnRequests struct {
 	// The _meta property is reserved by ACP for additional metadata.
 	// Implementations MUST NOT make assumptions about values at these keys.
 	// Optional. Omitted and 'null' mean no metadata for this state snapshot.
-	Meta       map[string]any `json:"_meta,omitzero"`
-	StopReason string         `json:"stopReason"`
+	Meta       Meta   `json:"_meta,omitzero"`
+	StopReason string `json:"stopReason"`
 }
 
 func (v *IdleStateUpdateMaxTurnRequests) fields() any {
@@ -5578,8 +5694,8 @@ type IdleStateUpdateRefusal struct {
 	// The _meta property is reserved by ACP for additional metadata.
 	// Implementations MUST NOT make assumptions about values at these keys.
 	// Optional. Omitted and 'null' mean no metadata for this state snapshot.
-	Meta       map[string]any `json:"_meta,omitzero"`
-	StopReason string         `json:"stopReason"`
+	Meta       Meta   `json:"_meta,omitzero"`
+	StopReason string `json:"stopReason"`
 }
 
 func (v *IdleStateUpdateRefusal) fields() any {
@@ -5602,8 +5718,8 @@ type IdleStateUpdateCancelled struct {
 	// The _meta property is reserved by ACP for additional metadata.
 	// Implementations MUST NOT make assumptions about values at these keys.
 	// Optional. Omitted and 'null' mean no metadata for this state snapshot.
-	Meta       map[string]any `json:"_meta,omitzero"`
-	StopReason string         `json:"stopReason"`
+	Meta       Meta   `json:"_meta,omitzero"`
+	StopReason string `json:"stopReason"`
 }
 
 func (v *IdleStateUpdateCancelled) fields() any {
@@ -5626,7 +5742,7 @@ type IdleStateUpdateError struct {
 	// The _meta property is reserved by ACP for additional metadata.
 	// Implementations MUST NOT make assumptions about values at these keys.
 	// Optional. Omitted and 'null' mean no metadata for this state snapshot.
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The failure, as a JSON-RPC error object.
 	//
 	// Optional. Omitted or 'null' both mean the agent is not reporting failure details.
@@ -5666,7 +5782,7 @@ type IdleStateUpdateOther struct {
 	// The _meta property is reserved by ACP for additional metadata.
 	// Implementations MUST NOT make assumptions about values at these keys.
 	// Optional. Omitted and 'null' mean no metadata for this state snapshot.
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Unrecognized stop reason.
 	StopReason string `json:"stopReason"`
 }
@@ -5691,8 +5807,21 @@ type IdleStateUpdateNone struct {
 	// The _meta property is reserved by ACP for additional metadata.
 	// Implementations MUST NOT make assumptions about values at these keys.
 	// Optional. Omitted and 'null' mean no metadata for this state snapshot.
-	Meta       map[string]any `json:"_meta,omitzero"`
-	StopReason any            `json:"stopReason,omitzero"`
+	Meta       Meta           `json:"_meta,omitzero"`
+	StopReason jsontext.Value `json:"stopReason,omitzero"`
+}
+
+func (v *IdleStateUpdateNone) fields() any {
+	type Plain IdleStateUpdateNone
+	return &struct {
+		*Plain
+		StopReason lenient[jsontext.Value] `json:"stopReason"`
+	}{Plain: (*Plain)(v), StopReason: lenient[jsontext.Value]{to: &v.StopReason, keepNull: true, strict: true}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *IdleStateUpdateNone) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
 }
 
 func (v *IdleStateUpdateNone) Validate() error {
@@ -5728,6 +5857,9 @@ func (u *IdleStateUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	if b.Kind() == 'n' {
+		return errors.New("IdleStateUpdate: null is no variant")
+	}
 	t := variants{union: "IdleStateUpdate"}
 	var disc struct {
 		Value string `json:"stopReason"`
@@ -5936,7 +6068,7 @@ type ImageContent struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Optional annotations that help clients decide how to display or route this content.
 	Annotations *Annotations `json:"annotations,omitzero"`
 	// Base64-encoded media payload.
@@ -5980,7 +6112,7 @@ type Implementation struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Intended for programmatic or logical use, but can be used as a display
 	// name fallback if title isn't present.
 	Name string `json:"name"`
@@ -6035,7 +6167,7 @@ type InitialSessionConfigOptionBoolean struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The ID of the configuration option to set.
 	ConfigId SessionConfigId `json:"configId"`
 	Type     string          `json:"type"`
@@ -6072,7 +6204,7 @@ type InitialSessionConfigOptionValueId struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The ID of the configuration option to set.
 	ConfigId SessionConfigId `json:"configId"`
 	// The value ID.
@@ -6117,6 +6249,9 @@ func (u *InitialSessionConfigOption) UnmarshalJSONFrom(dec *jsontext.Decoder) er
 		return err
 	}
 	opts := dec.Options()
+	if b.Kind() == 'n' {
+		return errors.New("InitialSessionConfigOption: null is no variant")
+	}
 	t := variants{union: "InitialSessionConfigOption"}
 	var disc struct {
 		Value string `json:"type"`
@@ -6196,7 +6331,7 @@ type InitializeRequest struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Capabilities supported by the client.
 	//
 	// Defaults to {"auth":{"terminal":false},"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false} if unset.
@@ -6236,6 +6371,9 @@ func (v *InitializeRequest) members() []member {
 }
 
 func (v *InitializeRequest) Validate() error {
+	if v.ProtocolVersion < 0 || v.ProtocolVersion > 65535 {
+		return errors.New("protocolVersion must be from 0 to 65535")
+	}
 	return nil
 }
 
@@ -6250,7 +6388,7 @@ type InitializeResponse struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Capabilities supported by the agent.
 	//
 	// Defaults to {"auth":{},"loadSession":false,"mcpCapabilities":{"acp":false,"http":false,"sse":false},"promptCapabilities":{"audio":false,"embeddedContext":false,"image":false},"sessionCapabilities":{}} if unset.
@@ -6304,6 +6442,9 @@ func (v *InitializeResponse) members() []member {
 }
 
 func (v *InitializeResponse) Validate() error {
+	if v.ProtocolVersion < 0 || v.ProtocolVersion > 65535 {
+		return errors.New("protocolVersion must be from 0 to 65535")
+	}
 	return nil
 }
 
@@ -6315,12 +6456,12 @@ type IntegerPropertySchema struct {
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no metadata.
 	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta Meta `json:"_meta,omitzero"`
 	// Default value.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no default value is provided.
-	Default *int `json:"default,omitzero"`
+	Default *int64 `json:"default,omitzero"`
 	// Human-readable description.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no description is provided.
@@ -6328,11 +6469,11 @@ type IntegerPropertySchema struct {
 	// Maximum value (inclusive).
 	//
 	// Optional. Omitted and 'null' are equivalent and mean there is no inclusive upper bound.
-	Maximum *int `json:"maximum,omitzero"`
+	Maximum *int64 `json:"maximum,omitzero"`
 	// Minimum value (inclusive).
 	//
 	// Optional. Omitted and 'null' are equivalent and mean there is no inclusive lower bound.
-	Minimum *int `json:"minimum,omitzero"`
+	Minimum *int64 `json:"minimum,omitzero"`
 	// Optional title for the property.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no title is provided.
@@ -6343,10 +6484,10 @@ func (v *IntegerPropertySchema) fields() any {
 	type Plain IntegerPropertySchema
 	return &struct {
 		*Plain
-		Default     lenient[*int]    `json:"default"`
+		Default     lenient[*int64]  `json:"default"`
 		Description lenient[*string] `json:"description"`
 		Title       lenient[*string] `json:"title"`
-	}{Plain: (*Plain)(v), Default: lenient[*int]{to: &v.Default}, Description: lenient[*string]{to: &v.Description}, Title: lenient[*string]{to: &v.Title}}
+	}{Plain: (*Plain)(v), Default: lenient[*int64]{to: &v.Default}, Description: lenient[*string]{to: &v.Description}, Title: lenient[*string]{to: &v.Title}}
 }
 
 // UnmarshalJSONFrom implements json.UnmarshalerFrom.
@@ -6365,7 +6506,7 @@ type KillTerminalRequest struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The session ID for this request.
 	SessionId SessionId `json:"sessionId"`
 	// The ID of the terminal to kill.
@@ -6400,7 +6541,7 @@ type KillTerminalResponse struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *KillTerminalResponse) Validate() error {
@@ -6416,7 +6557,7 @@ type ListSessionsRequest struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// **UNSTABLE**
 	//
 	// This capability is not part of the spec yet, and may be removed or changed at any point.
@@ -6444,7 +6585,7 @@ type ListSessionsResponse struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Opaque cursor token. If present, pass this in the next request's cursor parameter
 	// to fetch the next page. If absent, there are no more results.
 	NextCursor *string `json:"nextCursor,omitzero"`
@@ -6490,7 +6631,7 @@ type LoadSessionRequest struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Additional workspace roots to activate for this session. Each path MUST be absolute.
 	//
 	// When omitted or empty, no additional roots are activated. When non-empty,
@@ -6574,7 +6715,7 @@ type LoadSessionResponse struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Initial session configuration options if supported by the Agent.
 	ConfigOptions []SessionConfigOption `json:"configOptions,omitzero"`
 	// Initial mode state if supported by the Agent
@@ -6610,7 +6751,7 @@ type LogoutCapabilities struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *LogoutCapabilities) Validate() error {
@@ -6626,7 +6767,7 @@ type LogoutRequest struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *LogoutRequest) Validate() error {
@@ -6640,7 +6781,7 @@ type LogoutResponse struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *LogoutResponse) Validate() error {
@@ -6654,7 +6795,7 @@ type McpCapabilities struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// **UNSTABLE**
 	//
 	// This capability is not part of the spec yet, and may be removed or changed at any point.
@@ -6713,7 +6854,7 @@ type McpServerHttpInline struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// HTTP headers to set when making requests to the MCP server.
 	Headers []HttpHeader `json:"headers"`
 	// Human-readable name identifying this MCP server.
@@ -6755,7 +6896,7 @@ type McpServerSseInline struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// HTTP headers to set when making requests to the MCP server.
 	Headers []HttpHeader `json:"headers"`
 	// Human-readable name identifying this MCP server.
@@ -6802,7 +6943,7 @@ type McpServerAcpInline struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Human-readable name identifying this MCP server.
 	Name string `json:"name"`
 	// Unique identifier for this MCP server, generated by the component providing it.
@@ -6861,6 +7002,9 @@ func (u *McpServer) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	if b.Kind() == 'n' {
+		return errors.New("McpServer: null is no variant")
+	}
 	t := variants{union: "McpServer"}
 	var disc struct {
 		Value string `json:"type"`
@@ -6989,7 +7133,7 @@ type McpServerAcp struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Human-readable name identifying this MCP server.
 	Name string `json:"name"`
 	// Unique identifier for this MCP server, generated by the component providing it.
@@ -7034,7 +7178,7 @@ type McpServerHttp struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// HTTP headers to set when making requests to the MCP server.
 	Headers []HttpHeader `json:"headers"`
 	// Human-readable name identifying this MCP server.
@@ -7073,7 +7217,7 @@ type McpServerSse struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// HTTP headers to set when making requests to the MCP server.
 	Headers []HttpHeader `json:"headers"`
 	// Human-readable name identifying this MCP server.
@@ -7112,7 +7256,7 @@ type McpServerStdio struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Command-line arguments to pass to the MCP server.
 	Args []string `json:"args"`
 	// Absolute path to the MCP server executable.
@@ -7165,7 +7309,7 @@ type ModelUsage struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The model that processed these tokens.
 	//
 	// Agents SHOULD send the identifier used for the calls, such as the provider's model
@@ -7202,8 +7346,8 @@ type MultiSelectItemsString struct {
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no metadata.
 	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta Meta `json:"_meta,omitzero"`
 	// Allowed enum values.
 	Enum []string `json:"enum"`
 	Type string   `json:"type"`
@@ -7269,6 +7413,9 @@ func (u *MultiSelectItems) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	if b.Kind() == 'n' {
+		return errors.New("MultiSelectItems: null is no variant")
+	}
 	t := variants{union: "MultiSelectItems"}
 	var disc struct {
 		Value string `json:"type"`
@@ -7366,8 +7513,8 @@ type MultiSelectPropertySchema struct {
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no metadata.
 	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta Meta `json:"_meta,omitzero"`
 	// Default selected values.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no default selections are provided.
@@ -7381,11 +7528,11 @@ type MultiSelectPropertySchema struct {
 	// Maximum number of items to select.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean there is no maximum selection count.
-	MaxItems *int `json:"maxItems,omitzero"`
+	MaxItems *int64 `json:"maxItems,omitzero"`
 	// Minimum number of items to select.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean there is no minimum selection count.
-	MinItems *int `json:"minItems,omitzero"`
+	MinItems *int64 `json:"minItems,omitzero"`
 	// Optional title for the property.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no title is provided.
@@ -7417,6 +7564,16 @@ func (v *MultiSelectPropertySchema) Validate() error {
 	if err := v.Items.Validate(); err != nil {
 		return fmt.Errorf("items: %w", err)
 	}
+	if v.MaxItems != nil {
+		if *v.MaxItems < 0 {
+			return errors.New("maxItems must be at least 0")
+		}
+	}
+	if v.MinItems != nil {
+		if *v.MinItems < 0 {
+			return errors.New("minItems must be at least 0")
+		}
+	}
 	return nil
 }
 
@@ -7429,7 +7586,7 @@ type NewSessionRequest struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Additional workspace roots for this session. Each path MUST be absolute.
 	//
 	// These expand the session's filesystem scope without changing 'cwd', which
@@ -7509,7 +7666,7 @@ type NewSessionResponse struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Initial session configuration options if supported by the Agent.
 	ConfigOptions []SessionConfigOption `json:"configOptions,omitzero"`
 	// Initial mode state if supported by the Agent
@@ -7562,7 +7719,7 @@ type Notice struct {
 	// Metadata scoped to this notice.
 	//
 	// Omitted and 'null' are equivalent and mean no metadata was supplied.
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Optional plain-text detail or guidance.
 	//
 	// Omitted and 'null' are equivalent and mean no description was supplied.
@@ -7626,8 +7783,8 @@ type NumberPropertySchema struct {
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no metadata.
 	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta Meta `json:"_meta,omitzero"`
 	// Default value.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no default value is provided.
@@ -7676,7 +7833,7 @@ type PermissionOption struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Hint about the nature of this permission option.
 	Kind PermissionOptionKind `json:"kind"`
 	// Human-readable label to display to the user.
@@ -7730,7 +7887,7 @@ type Plan struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The list of tasks to be accomplished.
 	//
 	// The Agent MUST send all entries with their current status.
@@ -7771,7 +7928,7 @@ type PlanCapabilities struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *PlanCapabilities) Validate() error {
@@ -7789,7 +7946,7 @@ type PlanEntry struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Human-readable description of what this task aims to accomplish.
 	Content string `json:"content"`
 	// The relative importance of this task.
@@ -7855,7 +8012,7 @@ type PlanItems struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The list of tasks to be accomplished.
 	//
 	// The Agent MUST send all entries with their current status.
@@ -7901,7 +8058,7 @@ type PlanMarkdown struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The complete plan as Markdown, not just the text that changed.
 	Content string `json:"content"`
 	// The absolute path of the file that holds this plan.
@@ -7947,7 +8104,7 @@ type PlanRemoved struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The plan ID to remove. Clients MUST ignore a removal for an unknown ID.
 	PlanId PlanId `json:"planId"`
 }
@@ -7977,7 +8134,7 @@ type PlanUpdate struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Replaces the whole plan with this 'planId', even if its 'type' changes.
 	Plan PlanUpdateContent `json:"plan"`
 }
@@ -8008,7 +8165,7 @@ type PlanUpdateContentItems struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The list of tasks to be accomplished.
 	//
 	// The Agent MUST send all entries with their current status.
@@ -8055,7 +8212,7 @@ type PlanUpdateContentMarkdown struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The complete plan as Markdown, not just the text that changed.
 	Content string `json:"content"`
 	// The absolute path of the file that holds this plan.
@@ -8108,6 +8265,9 @@ func (u *PlanUpdateContent) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	if b.Kind() == 'n' {
+		return errors.New("PlanUpdateContent: null is no variant")
+	}
 	t := variants{union: "PlanUpdateContent"}
 	var disc struct {
 		Value string `json:"type"`
@@ -8199,7 +8359,7 @@ type PromptCapabilities struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Agent supports 'audio' content blocks.
 	//
 	// Defaults to false if unset.
@@ -8253,7 +8413,7 @@ type PromptRequest struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The blocks of content that compose the user's message.
 	//
 	// As a baseline, the Agent MUST support 'text' and 'resource_link' content blocks,
@@ -8307,7 +8467,7 @@ type PromptResponse struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Indicates why the agent stopped processing the turn.
 	StopReason StopReason `json:"stopReason"`
 }
@@ -8341,7 +8501,7 @@ type PromptSuggestion struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The content of the suggested prompt.
 	//
 	// Required and non-null. Must contain at least one content block. This is
@@ -8392,7 +8552,7 @@ type PromptSuggestionsAudioCapabilities struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *PromptSuggestionsAudioCapabilities) Validate() error {
@@ -8415,7 +8575,7 @@ type PromptSuggestionsCapabilities struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Whether prompt suggestions may include 'audio' content blocks.
 	//
 	// Optional. Omitted or 'null' both mean the client does not advertise support.
@@ -8467,7 +8627,7 @@ type PromptSuggestionsEmbeddedContextCapabilities struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *PromptSuggestionsEmbeddedContextCapabilities) Validate() error {
@@ -8487,7 +8647,7 @@ type PromptSuggestionsImageCapabilities struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *PromptSuggestionsImageCapabilities) Validate() error {
@@ -8516,7 +8676,7 @@ type PromptSuggestionsUpdate struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The suggestions the Client can offer, ordered most likely first.
 	//
 	// Required and non-null. An empty list withdraws the suggestions the
@@ -8554,7 +8714,7 @@ func (v *PromptSuggestionsUpdate) Validate() error {
 //
 // This version is only bumped for breaking changes.
 // Non-breaking changes should be introduced via capabilities.
-type ProtocolVersion int
+type ProtocolVersion int64
 
 // **UNSTABLE**
 //
@@ -8569,7 +8729,7 @@ type ProvidersCapabilities struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *ProvidersCapabilities) Validate() error {
@@ -8590,7 +8750,7 @@ type QuotaCapabilities struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *QuotaCapabilities) Validate() error {
@@ -8606,11 +8766,11 @@ type ReadTextFileRequest struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Maximum number of lines to read.
-	Limit *int `json:"limit,omitzero"`
+	Limit *int64 `json:"limit,omitzero"`
 	// Line number to start reading from (1-based).
-	Line *int `json:"line,omitzero"`
+	Line *int64 `json:"line,omitzero"`
 	// Absolute path to the file to read.
 	Path string `json:"path"`
 	// The session ID for this request.
@@ -8629,6 +8789,16 @@ func (v *ReadTextFileRequest) members() []member {
 }
 
 func (v *ReadTextFileRequest) Validate() error {
+	if v.Limit != nil {
+		if *v.Limit < 0 || *v.Limit > 4294967295 {
+			return errors.New("limit must be from 0 to 4294967295")
+		}
+	}
+	if v.Line != nil {
+		if *v.Line < 0 || *v.Line > 4294967295 {
+			return errors.New("line must be from 0 to 4294967295")
+		}
+	}
 	if v.SessionId == "" {
 		return errors.New("sessionId is required")
 	}
@@ -8642,7 +8812,7 @@ type ReadTextFileResponse struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Content payload returned by this response.
 	Content string `json:"content"`
 }
@@ -8669,7 +8839,7 @@ type ReleaseTerminalRequest struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The session ID for this request.
 	SessionId SessionId `json:"sessionId"`
 	// The ID of the terminal to release.
@@ -8704,7 +8874,7 @@ type ReleaseTerminalResponse struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *ReleaseTerminalResponse) Validate() error {
@@ -8723,7 +8893,7 @@ func (v *ReleaseTerminalResponse) Validate() error {
 type RequestIdNull struct{}
 
 // A numeric JSON-RPC request id.
-type RequestIdNumber int
+type RequestIdNumber int64
 
 // A string JSON-RPC request id.
 type RequestIdStr string
@@ -8827,7 +8997,7 @@ type RequestPermissionOutcomeSelected struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The ID of the option the user selected.
 	OptionId PermissionOptionId `json:"optionId"`
 	Outcome  string             `json:"outcome"`
@@ -8870,6 +9040,9 @@ func (u *RequestPermissionOutcome) UnmarshalJSONFrom(dec *jsontext.Decoder) erro
 		return err
 	}
 	opts := dec.Options()
+	if b.Kind() == 'n' {
+		return errors.New("RequestPermissionOutcome: null is no variant")
+	}
 	t := variants{union: "RequestPermissionOutcome"}
 	var disc struct {
 		Value string `json:"outcome"`
@@ -8954,7 +9127,7 @@ type RequestPermissionRequest struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Available permission options for the user to choose from.
 	Options []PermissionOption `json:"options"`
 	// The session ID for this request.
@@ -8999,7 +9172,7 @@ type RequestPermissionResponse struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The user's decision on the permission request.
 	Outcome RequestPermissionOutcome `json:"outcome"`
 }
@@ -9027,7 +9200,7 @@ type RequiresActionStateUpdate struct {
 	// The _meta property is reserved by ACP for additional metadata.
 	// Implementations MUST NOT make assumptions about values at these keys.
 	// Optional. Omitted and 'null' mean no metadata for this state snapshot.
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *RequiresActionStateUpdate) Validate() error {
@@ -9041,7 +9214,7 @@ type ResourceLink struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Optional annotations that help clients decide how to display or route this content.
 	Annotations *Annotations `json:"annotations,omitzero"`
 	// Optional human-readable details shown with this protocol object.
@@ -9051,7 +9224,7 @@ type ResourceLink struct {
 	// Human-readable name shown for this protocol object.
 	Name string `json:"name"`
 	// Optional size of the linked resource in bytes, if known.
-	Size *int `json:"size,omitzero"`
+	Size *int64 `json:"size,omitzero"`
 	// Optional display title for end-user UI.
 	Title *string `json:"title,omitzero"`
 	// URI associated with this resource or media payload.
@@ -9065,9 +9238,9 @@ func (v *ResourceLink) fields() any {
 		Annotations lenient[*Annotations] `json:"annotations"`
 		Description lenient[*string]      `json:"description"`
 		MimeType    lenient[*string]      `json:"mimeType"`
-		Size        lenient[*int]         `json:"size"`
+		Size        lenient[*int64]       `json:"size"`
 		Title       lenient[*string]      `json:"title"`
-	}{Plain: (*Plain)(v), Annotations: lenient[*Annotations]{to: &v.Annotations}, Description: lenient[*string]{to: &v.Description}, MimeType: lenient[*string]{to: &v.MimeType}, Size: lenient[*int]{to: &v.Size}, Title: lenient[*string]{to: &v.Title}}
+	}{Plain: (*Plain)(v), Annotations: lenient[*Annotations]{to: &v.Annotations}, Description: lenient[*string]{to: &v.Description}, MimeType: lenient[*string]{to: &v.MimeType}, Size: lenient[*int64]{to: &v.Size}, Title: lenient[*string]{to: &v.Title}}
 }
 
 // UnmarshalJSONFrom implements json.UnmarshalerFrom.
@@ -9097,7 +9270,7 @@ type ResumeSessionRequest struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Additional workspace roots to activate for this session. Each path MUST be absolute.
 	//
 	// When omitted or empty, no additional roots are activated. When non-empty,
@@ -9178,7 +9351,7 @@ type ResumeSessionResponse struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Initial session configuration options if supported by the Agent.
 	ConfigOptions []SessionConfigOption `json:"configOptions,omitzero"`
 	// Initial mode state if supported by the Agent
@@ -9218,7 +9391,7 @@ type RunningStateUpdate struct {
 	// The _meta property is reserved by ACP for additional metadata.
 	// Implementations MUST NOT make assumptions about values at these keys.
 	// Optional. Omitted and 'null' mean no metadata for this state snapshot.
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *RunningStateUpdate) Validate() error {
@@ -9232,7 +9405,7 @@ type SelectedPermissionOutcome struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The ID of the option the user selected.
 	OptionId PermissionOptionId `json:"optionId"`
 }
@@ -9267,7 +9440,7 @@ type SessionAdditionalDirectoriesCapabilities struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *SessionAdditionalDirectoriesCapabilities) Validate() error {
@@ -9288,7 +9461,7 @@ type SessionArchiveCapabilities struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *SessionArchiveCapabilities) Validate() error {
@@ -9320,7 +9493,7 @@ type SessionCancelCapabilities struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *SessionCancelCapabilities) Validate() error {
@@ -9342,7 +9515,7 @@ type SessionCapabilities struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Whether the agent supports 'additionalDirectories' on supported session lifecycle requests.
 	//
 	// Optional. Omitted or 'null' both mean the agent does not advertise support.
@@ -9458,7 +9631,7 @@ type SessionCloseCapabilities struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *SessionCloseCapabilities) Validate() error {
@@ -9500,7 +9673,7 @@ type SessionConfigOptionSelect struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Optional semantic category for this option (UX only).
 	Category *SessionConfigOptionCategory `json:"category,omitzero"`
 	// The currently selected value.
@@ -9556,7 +9729,7 @@ type SessionConfigOptionBoolean struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Optional semantic category for this option (UX only).
 	Category *SessionConfigOptionCategory `json:"category,omitzero"`
 	// The current value of the boolean option.
@@ -9610,6 +9783,9 @@ func (u *SessionConfigOption) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	if b.Kind() == 'n' {
+		return errors.New("SessionConfigOption: null is no variant")
+	}
 	t := variants{union: "SessionConfigOption"}
 	var disc struct {
 		Value string `json:"type"`
@@ -9709,7 +9885,7 @@ type SessionConfigOptionsCapabilities struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Whether the client supports boolean session configuration options.
 	//
 	// Optional. Omitted or 'null' both mean the client does not advertise support.
@@ -9772,7 +9948,7 @@ type SessionConfigSelectGroup struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Unique identifier for this group.
 	Group SessionConfigGroupId `json:"group"`
 	// Human-readable label for this group.
@@ -9817,7 +9993,7 @@ type SessionConfigSelectOption struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Optional description for this option value.
 	Description *string `json:"description,omitzero"`
 	// Human-readable label for this option value.
@@ -9872,6 +10048,9 @@ func (u *SessionConfigSelectOptions) UnmarshalJSONFrom(dec *jsontext.Decoder) er
 		return err
 	}
 	opts := dec.Options()
+	if b.Kind() == 'n' {
+		return errors.New("SessionConfigSelectOptions: null is no variant")
+	}
 	t := variants{union: "SessionConfigSelectOptions"}
 	if items, ok := arrayItemMembers(b); ok {
 		if items.allHave("name", "value") && t.fits("Ungrouped", decodeVariant(b, &u.Ungrouped, opts)) {
@@ -9942,7 +10121,7 @@ type SessionDeleteCapabilities struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *SessionDeleteCapabilities) Validate() error {
@@ -9962,7 +10141,7 @@ type SessionForkCapabilities struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *SessionForkCapabilities) Validate() error {
@@ -9984,7 +10163,7 @@ type SessionInfo struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Additional workspace roots reported for this session. Each path MUST be absolute.
 	//
 	// When present, this is the complete ordered additional-root list reported
@@ -10049,7 +10228,7 @@ type SessionInfoUpdate struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Human-readable title for the session. Set to null to clear.
 	Title Patch[string] `json:"title,omitzero"`
 	// ISO 8601 timestamp of last activity. Set to null to clear.
@@ -10083,7 +10262,7 @@ type SessionListCapabilities struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *SessionListCapabilities) Validate() error {
@@ -10095,7 +10274,7 @@ type SessionMessage struct {
 	// Omitted leaves metadata unchanged. 'null' removes it.
 	//
 	// Implementations MUST NOT make assumptions about values in '_meta'.
-	Meta Patch[map[string]any] `json:"_meta,omitzero"`
+	Meta Patch[Meta] `json:"_meta,omitzero"`
 	// Omitted leaves content unchanged. 'null' or '[]' clears it.
 	// A non-empty array replaces all content.
 	Content Patch[[]ContentBlock] `json:"content,omitzero"`
@@ -10161,7 +10340,7 @@ type SessionMessageChunk struct {
 	// Optional and nullable chunk-scoped metadata. Omitted or 'null' means none.
 	//
 	// Implementations MUST NOT make assumptions about values in '_meta'.
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// A single content block appended to the message.
 	Content ContentBlock `json:"content"`
 	// Identifier of this message within the enclosing session's transcript.
@@ -10198,7 +10377,7 @@ type SessionMode struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Optional human-readable details shown with this protocol object.
 	Description *string `json:"description,omitzero"`
 	// Stable identifier used to refer to this protocol object in later messages.
@@ -10243,7 +10422,7 @@ type SessionModeState struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The set of modes that the Agent can operate in
 	AvailableModes []SessionMode `json:"availableModes"`
 	// The current mode the Agent is in.
@@ -10290,7 +10469,7 @@ type SessionNotification struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The ID of the session this update pertains to.
 	SessionId SessionId `json:"sessionId"`
 	// The actual update content.
@@ -10330,7 +10509,7 @@ type SessionOptionsCapabilities struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *SessionOptionsCapabilities) Validate() error {
@@ -10354,7 +10533,7 @@ type SessionOptionsRequest struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Additional workspace roots the session would use alongside 'cwd'.
 	//
 	// If a Client includes 'additionalDirectories', it MUST send an array of absolute
@@ -10412,7 +10591,7 @@ type SessionOptionsResponse struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The config options the session would start with. They follow the same rules as
 	// 'configOptions' in the 'session/new' response.
 	//
@@ -10462,7 +10641,7 @@ type SessionReference struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The referenced session.
 	SessionId SessionId `json:"sessionId"`
 }
@@ -10494,7 +10673,7 @@ type SessionResumeCapabilities struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *SessionResumeCapabilities) Validate() error {
@@ -10514,7 +10693,7 @@ type SessionStatusCapabilities struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *SessionStatusCapabilities) Validate() error {
@@ -10531,7 +10710,7 @@ type SessionSystemPromptCapabilities struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Delivery modes the agent supports in addition to 'append'.
 	//
 	// Optional. Omitted or 'null' both mean the agent supports only 'append'.
@@ -10565,7 +10744,7 @@ type SessionSystemPromptModeCapabilities struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Whether the agent supports 'override' mode.
 	//
 	// Optional. Omitted or 'null' both mean the agent does not advertise support.
@@ -10601,7 +10780,7 @@ type SessionSystemPromptOverrideCapabilities struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *SessionSystemPromptOverrideCapabilities) Validate() error {
@@ -10619,7 +10798,7 @@ type SessionTitleCapabilities struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *SessionTitleCapabilities) Validate() error {
@@ -10638,7 +10817,7 @@ type SessionUpdateUserMessageChunk struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// A single item of content
 	Content ContentBlock `json:"content"`
 	// A unique identifier for the message this chunk belongs to.
@@ -10682,7 +10861,7 @@ type SessionUpdateAgentMessageChunk struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// A single item of content
 	Content ContentBlock `json:"content"`
 	// A unique identifier for the message this chunk belongs to.
@@ -10726,7 +10905,7 @@ type SessionUpdateAgentThoughtChunk struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// A single item of content
 	Content ContentBlock `json:"content"`
 	// A unique identifier for the message this chunk belongs to.
@@ -10770,7 +10949,7 @@ type SessionUpdateToolCall struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Content produced by the tool call.
 	Content []ToolCallContent `json:"content,omitzero"`
 	// The category of tool being invoked.
@@ -10785,10 +10964,10 @@ type SessionUpdateToolCall struct {
 	// tool name is available.
 	Name *string `json:"name,omitzero"`
 	// Raw input parameters sent to the tool.
-	RawInput any `json:"rawInput,omitzero"`
+	RawInput jsontext.Value `json:"rawInput,omitzero"`
 	// Raw output returned by the tool.
-	RawOutput     any    `json:"rawOutput,omitzero"`
-	SessionUpdate string `json:"sessionUpdate"`
+	RawOutput     jsontext.Value `json:"rawOutput,omitzero"`
+	SessionUpdate string         `json:"sessionUpdate"`
 	// Current execution status of the tool call.
 	Status ToolCallStatus `json:"status,omitzero"`
 	// Human-readable title describing what the tool is doing.
@@ -10805,8 +10984,10 @@ func (v *SessionUpdateToolCall) fields() any {
 		Kind      lenient[ToolKind]             `json:"kind"`
 		Locations lenientList[ToolCallLocation] `json:"locations"`
 		Name      lenient[*string]              `json:"name"`
+		RawInput  lenient[jsontext.Value]       `json:"rawInput"`
+		RawOutput lenient[jsontext.Value]       `json:"rawOutput"`
 		Status    lenient[ToolCallStatus]       `json:"status"`
-	}{Plain: (*Plain)(v), Content: lenientList[ToolCallContent]{to: &v.Content}, Kind: lenient[ToolKind]{to: &v.Kind}, Locations: lenientList[ToolCallLocation]{to: &v.Locations}, Name: lenient[*string]{to: &v.Name}, Status: lenient[ToolCallStatus]{to: &v.Status}}
+	}{Plain: (*Plain)(v), Content: lenientList[ToolCallContent]{to: &v.Content}, Kind: lenient[ToolKind]{to: &v.Kind}, Locations: lenientList[ToolCallLocation]{to: &v.Locations}, Name: lenient[*string]{to: &v.Name}, RawInput: lenient[jsontext.Value]{to: &v.RawInput, keepNull: true}, RawOutput: lenient[jsontext.Value]{to: &v.RawOutput, keepNull: true}, Status: lenient[ToolCallStatus]{to: &v.Status}}
 }
 
 // UnmarshalJSONFrom implements json.UnmarshalerFrom.
@@ -10834,7 +11015,7 @@ type SessionToolCallUpdate struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Replace the content collection.
 	Content []ToolCallContent `json:"content,omitzero"`
 	// Update the tool kind.
@@ -10847,10 +11028,10 @@ type SessionToolCallUpdate struct {
 	// the existing name is left unchanged.
 	Name *string `json:"name,omitzero"`
 	// Update the raw input.
-	RawInput any `json:"rawInput,omitzero"`
+	RawInput jsontext.Value `json:"rawInput,omitzero"`
 	// Update the raw output.
-	RawOutput     any    `json:"rawOutput,omitzero"`
-	SessionUpdate string `json:"sessionUpdate"`
+	RawOutput     jsontext.Value `json:"rawOutput,omitzero"`
+	SessionUpdate string         `json:"sessionUpdate"`
 	// Update the execution status.
 	Status *ToolCallStatus `json:"status,omitzero"`
 	// Update the human-readable title.
@@ -10867,9 +11048,11 @@ func (v *SessionToolCallUpdate) fields() any {
 		Kind      lenient[*ToolKind]            `json:"kind"`
 		Locations lenientList[ToolCallLocation] `json:"locations"`
 		Name      lenient[*string]              `json:"name"`
+		RawInput  lenient[jsontext.Value]       `json:"rawInput"`
+		RawOutput lenient[jsontext.Value]       `json:"rawOutput"`
 		Status    lenient[*ToolCallStatus]      `json:"status"`
 		Title     lenient[*string]              `json:"title"`
-	}{Plain: (*Plain)(v), Content: lenientList[ToolCallContent]{to: &v.Content}, Kind: lenient[*ToolKind]{to: &v.Kind}, Locations: lenientList[ToolCallLocation]{to: &v.Locations}, Name: lenient[*string]{to: &v.Name}, Status: lenient[*ToolCallStatus]{to: &v.Status}, Title: lenient[*string]{to: &v.Title}}
+	}{Plain: (*Plain)(v), Content: lenientList[ToolCallContent]{to: &v.Content}, Kind: lenient[*ToolKind]{to: &v.Kind}, Locations: lenientList[ToolCallLocation]{to: &v.Locations}, Name: lenient[*string]{to: &v.Name}, RawInput: lenient[jsontext.Value]{to: &v.RawInput, keepNull: true}, RawOutput: lenient[jsontext.Value]{to: &v.RawOutput, keepNull: true}, Status: lenient[*ToolCallStatus]{to: &v.Status}, Title: lenient[*string]{to: &v.Title}}
 }
 
 // UnmarshalJSONFrom implements json.UnmarshalerFrom.
@@ -10898,7 +11081,7 @@ type SessionUpdatePlan struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The list of tasks to be accomplished.
 	//
 	// The Agent MUST send all entries with their current status.
@@ -10941,7 +11124,7 @@ type SessionPlanUpdate struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Replaces the whole plan with this 'planId', even if its 'type' changes.
 	Plan          PlanUpdateContent `json:"plan"`
 	SessionUpdate string            `json:"sessionUpdate"`
@@ -10973,7 +11156,7 @@ type SessionUpdatePlanRemoved struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The plan ID to remove. Clients MUST ignore a removal for an unknown ID.
 	PlanId        PlanId `json:"planId"`
 	SessionUpdate string `json:"sessionUpdate"`
@@ -11004,7 +11187,7 @@ type SessionAvailableCommandsUpdate struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Commands the agent can execute
 	AvailableCommands []AvailableCommand `json:"availableCommands"`
 	SessionUpdate     string             `json:"sessionUpdate"`
@@ -11045,7 +11228,7 @@ type SessionCurrentModeUpdate struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The ID of the current mode
 	CurrentModeId SessionModeId `json:"currentModeId"`
 	SessionUpdate string        `json:"sessionUpdate"`
@@ -11076,7 +11259,7 @@ type SessionConfigOptionUpdate struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The full set of configuration options and their current values.
 	ConfigOptions []SessionConfigOption `json:"configOptions"`
 	SessionUpdate string                `json:"sessionUpdate"`
@@ -11115,8 +11298,8 @@ type SessionSessionInfoUpdate struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta          map[string]any `json:"_meta,omitzero"`
-	SessionUpdate string         `json:"sessionUpdate"`
+	Meta          Meta   `json:"_meta,omitzero"`
+	SessionUpdate string `json:"sessionUpdate"`
 	// Human-readable title for the session. Set to null to clear.
 	Title Patch[string] `json:"title,omitzero"`
 	// ISO 8601 timestamp of last activity. Set to null to clear.
@@ -11154,7 +11337,7 @@ type SessionUsageUpdate struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Cumulative session cost (optional).
 	Cost *Cost `json:"cost,omitzero"`
 	// **UNSTABLE**
@@ -11168,9 +11351,9 @@ type SessionUsageUpdate struct {
 	CumulativeUsage Patch[CumulativeUsage] `json:"cumulativeUsage,omitzero"`
 	SessionUpdate   string                 `json:"sessionUpdate"`
 	// Total context window size in tokens.
-	Size int `json:"size"`
+	Size int64 `json:"size"`
 	// Tokens currently in context.
-	Used int `json:"used"`
+	Used int64 `json:"used"`
 }
 
 func (v *SessionUsageUpdate) fields() any {
@@ -11194,6 +11377,12 @@ func (v *SessionUsageUpdate) members() []member {
 }
 
 func (v *SessionUsageUpdate) Validate() error {
+	if v.Size < 0 {
+		return errors.New("size must be at least 0")
+	}
+	if v.Used < 0 {
+		return errors.New("used must be at least 0")
+	}
 	return nil
 }
 
@@ -11205,7 +11394,7 @@ type SessionUpdateNotice struct {
 	// Metadata scoped to this notice.
 	//
 	// Omitted and 'null' are equivalent and mean no metadata was supplied.
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Optional plain-text detail or guidance.
 	//
 	// Omitted and 'null' are equivalent and mean no description was supplied.
@@ -11252,7 +11441,7 @@ func (v *SessionUpdateNotice) Validate() error {
 // the 'session.compaction' Client capability.
 type SessionCompactionUpdate struct {
 	// Extensible metadata patch for this compaction.
-	Meta Patch[map[string]any] `json:"_meta,omitzero"`
+	Meta Patch[Meta] `json:"_meta,omitzero"`
 	// The Agent-owned ID of this compaction, unique within the session.
 	CompactionId CompactionId `json:"compactionId"`
 	// Human-readable error details for the compaction.
@@ -11300,7 +11489,7 @@ func (v *SessionCompactionUpdate) Validate() error {
 // the 'session.compaction' Client capability.
 type SessionUpdateCompactionSummaryChunk struct {
 	// Metadata scoped to this chunk. Omission and 'null' both mean absent.
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// ID of the compaction whose summary receives this content.
 	CompactionId CompactionId `json:"compactionId"`
 	// One content block to append.
@@ -11343,8 +11532,8 @@ type SessionPromptSuggestionsUpdate struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta          map[string]any `json:"_meta,omitzero"`
-	SessionUpdate string         `json:"sessionUpdate"`
+	Meta          Meta   `json:"_meta,omitzero"`
+	SessionUpdate string `json:"sessionUpdate"`
 	// The suggestions the Client can offer, ordered most likely first.
 	//
 	// Required and non-null. An empty list withdraws the suggestions the
@@ -11388,7 +11577,7 @@ func (v *SessionPromptSuggestionsUpdate) Validate() error {
 // the 'session.cursors' Client capability.
 type SessionCursorUpdate struct {
 	// Extensible metadata patch for this cursor.
-	Meta Patch[map[string]any] `json:"_meta,omitzero"`
+	Meta Patch[Meta] `json:"_meta,omitzero"`
 	// Where the cursor is, relative to an entity the Client holds.
 	//
 	// Required on the first update for a cursor. The Agent MUST NOT change it afterwards.
@@ -11450,7 +11639,7 @@ type SessionUpdateTokenUsage struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The model that processed these tokens. An update that has a 'model' covers calls
 	// to that model only.
 	//
@@ -11506,7 +11695,7 @@ type SessionSubagentUpdate struct {
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
 	// Omitted means unchanged. 'null' removes the metadata.
-	Meta Patch[map[string]any] `json:"_meta,omitzero"`
+	Meta Patch[Meta] `json:"_meta,omitzero"`
 	// Additional workspace roots for the child. Each path MUST be absolute.
 	//
 	// Optional and nullable. Omitted means unchanged. 'null' clears the
@@ -11592,7 +11781,7 @@ type SessionUpdateSessionMessage struct {
 	// Omitted leaves metadata unchanged. 'null' removes it.
 	//
 	// Implementations MUST NOT make assumptions about values in '_meta'.
-	Meta Patch[map[string]any] `json:"_meta,omitzero"`
+	Meta Patch[Meta] `json:"_meta,omitzero"`
 	// Omitted leaves content unchanged. 'null' or '[]' clears it.
 	// A non-empty array replaces all content.
 	Content Patch[[]ContentBlock] `json:"content,omitzero"`
@@ -11661,7 +11850,7 @@ type SessionUpdateSessionMessageChunk struct {
 	// Optional and nullable chunk-scoped metadata. Omitted or 'null' means none.
 	//
 	// Implementations MUST NOT make assumptions about values in '_meta'.
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// A single content block appended to the message.
 	Content ContentBlock `json:"content"`
 	// Identifier of this message within the enclosing session's transcript.
@@ -11795,6 +11984,9 @@ func (u *SessionUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	if b.Kind() == 'n' {
+		return errors.New("SessionUpdate: null is no variant")
+	}
 	t := variants{union: "SessionUpdate"}
 	var disc struct {
 		Value string `json:"sessionUpdate"`
@@ -12336,7 +12528,7 @@ type SetSessionConfigOptionBoolean struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The ID of the configuration option to set.
 	ConfigId SessionConfigId `json:"configId"`
 	// The ID of the session to set the configuration option for.
@@ -12378,7 +12570,7 @@ type SetSessionConfigOptionValueId struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The ID of the configuration option to set.
 	ConfigId SessionConfigId `json:"configId"`
 	// The ID of the session to set the configuration option for.
@@ -12428,6 +12620,9 @@ func (u *SetSessionConfigOptionRequest) UnmarshalJSONFrom(dec *jsontext.Decoder)
 		return err
 	}
 	opts := dec.Options()
+	if b.Kind() == 'n' {
+		return errors.New("SetSessionConfigOptionRequest: null is no variant")
+	}
 	t := variants{union: "SetSessionConfigOptionRequest"}
 	var disc struct {
 		Value string `json:"type"`
@@ -12503,7 +12698,7 @@ type SetSessionConfigOptionResponse struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The full set of configuration options and their current values.
 	ConfigOptions []SessionConfigOption `json:"configOptions"`
 }
@@ -12541,7 +12736,7 @@ type SetSessionModeRequest struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The ID of the mode to set.
 	ModeId SessionModeId `json:"modeId"`
 	// The ID of the session to set the mode for.
@@ -12576,7 +12771,7 @@ type SetSessionModeResponse struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *SetSessionModeResponse) Validate() error {
@@ -12602,7 +12797,7 @@ type SetSessionTitleRequest struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The ID of the session to rename.
 	SessionId SessionId `json:"sessionId"`
 	// The new title for the session.
@@ -12640,7 +12835,7 @@ type SetSessionTitleResponse struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The title the Agent stored.
 	//
 	// It differs from the requested title if the Agent normalized it. Clients SHOULD
@@ -12673,8 +12868,8 @@ type StateUpdateRunning struct {
 	// The _meta property is reserved by ACP for additional metadata.
 	// Implementations MUST NOT make assumptions about values at these keys.
 	// Optional. Omitted and 'null' mean no metadata for this state snapshot.
-	Meta  map[string]any `json:"_meta,omitzero"`
-	State string         `json:"state"`
+	Meta  Meta   `json:"_meta,omitzero"`
+	State string `json:"state"`
 }
 
 func (v *StateUpdateRunning) fields() any {
@@ -12697,7 +12892,7 @@ type StateUpdateIdle struct {
 	// The _meta property is reserved by ACP for additional metadata.
 	// Implementations MUST NOT make assumptions about values at these keys.
 	// Optional. Omitted and 'null' mean no metadata for this state snapshot.
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The failure, as a JSON-RPC error object.
 	//
 	// Optional. Omitted or 'null' both mean the agent is not reporting failure details.
@@ -12741,8 +12936,8 @@ type StateUpdateRequiresAction struct {
 	// The _meta property is reserved by ACP for additional metadata.
 	// Implementations MUST NOT make assumptions about values at these keys.
 	// Optional. Omitted and 'null' mean no metadata for this state snapshot.
-	Meta  map[string]any `json:"_meta,omitzero"`
-	State string         `json:"state"`
+	Meta  Meta   `json:"_meta,omitzero"`
+	State string `json:"state"`
 }
 
 func (v *StateUpdateRequiresAction) fields() any {
@@ -12767,8 +12962,8 @@ type StateUpdateUnknown struct {
 	// The _meta property is reserved by ACP for additional metadata.
 	// Implementations MUST NOT make assumptions about values at these keys.
 	// Optional. Omitted and 'null' mean no metadata for this state snapshot.
-	Meta  map[string]any `json:"_meta,omitzero"`
-	State string         `json:"state"`
+	Meta  Meta   `json:"_meta,omitzero"`
+	State string `json:"state"`
 }
 
 func (v *StateUpdateUnknown) fields() any {
@@ -12834,6 +13029,9 @@ func (u *StateUpdate) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	if b.Kind() == 'n' {
+		return errors.New("StateUpdate: null is no variant")
+	}
 	t := variants{union: "StateUpdate"}
 	var disc struct {
 		Value string `json:"state"`
@@ -13005,8 +13203,8 @@ type StringMultiSelectItems struct {
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no metadata.
 	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta Meta `json:"_meta,omitzero"`
 	// Allowed enum values.
 	Enum []string `json:"enum"`
 }
@@ -13040,8 +13238,8 @@ type StringPropertySchema struct {
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no metadata.
 	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta Meta `json:"_meta,omitzero"`
 	// Default value.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no default value is provided.
@@ -13061,11 +13259,11 @@ type StringPropertySchema struct {
 	// Maximum string length.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean there is no maximum length constraint.
-	MaxLength *int `json:"maxLength,omitzero"`
+	MaxLength *int64 `json:"maxLength,omitzero"`
 	// Minimum string length.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean there is no minimum length constraint.
-	MinLength *int `json:"minLength,omitzero"`
+	MinLength *int64 `json:"minLength,omitzero"`
 	// Titled enum options for titled single-select enums.
 	// Optional. Omitted and 'null' are equivalent and mean no titled single-select choices are
 	// declared by 'oneOf'.
@@ -13102,6 +13300,16 @@ func (v *StringPropertySchema) members() []member {
 }
 
 func (v *StringPropertySchema) Validate() error {
+	if v.MaxLength != nil {
+		if *v.MaxLength < 0 || *v.MaxLength > 4294967295 {
+			return errors.New("maxLength must be from 0 to 4294967295")
+		}
+	}
+	if v.MinLength != nil {
+		if *v.MinLength < 0 || *v.MinLength > 4294967295 {
+			return errors.New("minLength must be from 0 to 4294967295")
+		}
+	}
 	for i := range v.OneOf {
 		if err := v.OneOf[i].Validate(); err != nil {
 			return fmt.Errorf("oneOf[%d]: %w", i, err)
@@ -13120,7 +13328,7 @@ type SubagentCapabilities struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
 	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
 	// these keys.
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *SubagentCapabilities) Validate() error {
@@ -13135,7 +13343,7 @@ type SubagentSessionCapabilities struct {
 	// The _meta property is reserved by ACP to allow clients and agents to attach additional
 	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
 	// these keys.
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Permits the client to cancel this child's current work without ending
 	// the session. Omitted or 'null' means unsupported. An object (including
 	// '{}') means supported.
@@ -13187,7 +13395,7 @@ type SubagentUpdate struct {
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
 	// Omitted means unchanged. 'null' removes the metadata.
-	Meta Patch[map[string]any] `json:"_meta,omitzero"`
+	Meta Patch[Meta] `json:"_meta,omitzero"`
 	// Additional workspace roots for the child. Each path MUST be absolute.
 	//
 	// Optional and nullable. Omitted means unchanged. 'null' clears the
@@ -13273,7 +13481,7 @@ type SystemPrompt struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The system prompt content.
 	//
 	// Agents advertising the capability MUST accept 'text' content blocks.
@@ -13340,7 +13548,7 @@ type Terminal struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Identifier of the terminal instance to embed in the content stream.
 	TerminalId TerminalId `json:"terminalId"`
 }
@@ -13370,9 +13578,9 @@ type TerminalExitStatus struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The process exit code (may be null if terminated by signal).
-	ExitCode *int `json:"exitCode,omitzero"`
+	ExitCode *int64 `json:"exitCode,omitzero"`
 	// The signal that terminated the process (may be null if exited normally).
 	Signal *string `json:"signal,omitzero"`
 }
@@ -13381,9 +13589,9 @@ func (v *TerminalExitStatus) fields() any {
 	type Plain TerminalExitStatus
 	return &struct {
 		*Plain
-		ExitCode lenient[*int]    `json:"exitCode"`
+		ExitCode lenientInt       `json:"exitCode"`
 		Signal   lenient[*string] `json:"signal"`
-	}{Plain: (*Plain)(v), ExitCode: lenient[*int]{to: &v.ExitCode}, Signal: lenient[*string]{to: &v.Signal}}
+	}{Plain: (*Plain)(v), ExitCode: lenientInt{to: &v.ExitCode, min: 0, max: 4294967295}, Signal: lenient[*string]{to: &v.Signal}}
 }
 
 // UnmarshalJSONFrom implements json.UnmarshalerFrom.
@@ -13405,7 +13613,7 @@ type TerminalOutputRequest struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The session ID for this request.
 	SessionId SessionId `json:"sessionId"`
 	// The ID of the terminal to get output from.
@@ -13440,7 +13648,7 @@ type TerminalOutputResponse struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Exit status if the command has completed.
 	ExitStatus *TerminalExitStatus `json:"exitStatus,omitzero"`
 	// The terminal output captured so far.
@@ -13479,7 +13687,7 @@ type TextContent struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Optional annotations that help clients decide how to display or route this content.
 	Annotations *Annotations `json:"annotations,omitzero"`
 	// Text payload carried by this content block.
@@ -13516,7 +13724,7 @@ type TextResourceContents struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// MIME type describing the encoded media payload.
 	MimeType *string `json:"mimeType,omitzero"`
 	// Text payload carried by this content block.
@@ -13556,8 +13764,8 @@ type TitledMultiSelectItems struct {
 	//
 	// Optional. Omitted and 'null' are equivalent and mean no metadata.
 	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
+	Meta Meta `json:"_meta,omitzero"`
 	// Titled enum options.
 	AnyOf []EnumOption `json:"anyOf"`
 }
@@ -13612,7 +13820,7 @@ type TokenUsage struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The model that processed these tokens. An update that has a 'model' covers calls
 	// to that model only.
 	//
@@ -13680,7 +13888,7 @@ type ToolCall struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Content produced by the tool call.
 	Content []ToolCallContent `json:"content,omitzero"`
 	// The category of tool being invoked.
@@ -13695,9 +13903,9 @@ type ToolCall struct {
 	// tool name is available.
 	Name *string `json:"name,omitzero"`
 	// Raw input parameters sent to the tool.
-	RawInput any `json:"rawInput,omitzero"`
+	RawInput jsontext.Value `json:"rawInput,omitzero"`
 	// Raw output returned by the tool.
-	RawOutput any `json:"rawOutput,omitzero"`
+	RawOutput jsontext.Value `json:"rawOutput,omitzero"`
 	// Current execution status of the tool call.
 	Status ToolCallStatus `json:"status,omitzero"`
 	// Human-readable title describing what the tool is doing.
@@ -13714,8 +13922,10 @@ func (v *ToolCall) fields() any {
 		Kind      lenient[ToolKind]             `json:"kind"`
 		Locations lenientList[ToolCallLocation] `json:"locations"`
 		Name      lenient[*string]              `json:"name"`
+		RawInput  lenient[jsontext.Value]       `json:"rawInput"`
+		RawOutput lenient[jsontext.Value]       `json:"rawOutput"`
 		Status    lenient[ToolCallStatus]       `json:"status"`
-	}{Plain: (*Plain)(v), Content: lenientList[ToolCallContent]{to: &v.Content}, Kind: lenient[ToolKind]{to: &v.Kind}, Locations: lenientList[ToolCallLocation]{to: &v.Locations}, Name: lenient[*string]{to: &v.Name}, Status: lenient[ToolCallStatus]{to: &v.Status}}
+	}{Plain: (*Plain)(v), Content: lenientList[ToolCallContent]{to: &v.Content}, Kind: lenient[ToolKind]{to: &v.Kind}, Locations: lenientList[ToolCallLocation]{to: &v.Locations}, Name: lenient[*string]{to: &v.Name}, RawInput: lenient[jsontext.Value]{to: &v.RawInput, keepNull: true}, RawOutput: lenient[jsontext.Value]{to: &v.RawOutput, keepNull: true}, Status: lenient[ToolCallStatus]{to: &v.Status}}
 }
 
 // UnmarshalJSONFrom implements json.UnmarshalerFrom.
@@ -13749,7 +13959,7 @@ type ToolCallContentContent struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The actual content block.
 	Content ContentBlock `json:"content"`
 	Type    string       `json:"type"`
@@ -13780,7 +13990,7 @@ type ToolCallContentDiff struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The new content after modification.
 	NewText string `json:"newText"`
 	// The original content (omitted or 'null' for new files).
@@ -13824,7 +14034,7 @@ type ToolCallContentTerminal struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Identifier of the terminal instance to embed in the content stream.
 	TerminalId TerminalId `json:"terminalId"`
 	Type       string     `json:"type"`
@@ -13860,7 +14070,7 @@ type ToolCallContentSession struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The referenced session.
 	SessionId SessionId `json:"sessionId"`
 	Type      string    `json:"type"`
@@ -13910,6 +14120,9 @@ func (u *ToolCallContent) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	opts := dec.Options()
+	if b.Kind() == 'n' {
+		return errors.New("ToolCallContent: null is no variant")
+	}
 	t := variants{union: "ToolCallContent"}
 	var disc struct {
 		Value string `json:"type"`
@@ -14044,9 +14257,9 @@ type ToolCallLocation struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Optional 1-based line number within the file.
-	Line *int `json:"line,omitzero"`
+	Line *int64 `json:"line,omitzero"`
 	// The absolute file path being accessed or modified.
 	Path string `json:"path"`
 }
@@ -14055,8 +14268,8 @@ func (v *ToolCallLocation) fields() any {
 	type Plain ToolCallLocation
 	return &struct {
 		*Plain
-		Line lenient[*int] `json:"line"`
-	}{Plain: (*Plain)(v), Line: lenient[*int]{to: &v.Line}}
+		Line lenientInt `json:"line"`
+	}{Plain: (*Plain)(v), Line: lenientInt{to: &v.Line, min: 0, max: 4294967295}}
 }
 
 // UnmarshalJSONFrom implements json.UnmarshalerFrom.
@@ -14100,7 +14313,7 @@ type ToolCallUpdate struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Replace the content collection.
 	Content []ToolCallContent `json:"content,omitzero"`
 	// Update the tool kind.
@@ -14113,9 +14326,9 @@ type ToolCallUpdate struct {
 	// the existing name is left unchanged.
 	Name *string `json:"name,omitzero"`
 	// Update the raw input.
-	RawInput any `json:"rawInput,omitzero"`
+	RawInput jsontext.Value `json:"rawInput,omitzero"`
 	// Update the raw output.
-	RawOutput any `json:"rawOutput,omitzero"`
+	RawOutput jsontext.Value `json:"rawOutput,omitzero"`
 	// Update the execution status.
 	Status *ToolCallStatus `json:"status,omitzero"`
 	// Update the human-readable title.
@@ -14132,9 +14345,11 @@ func (v *ToolCallUpdate) fields() any {
 		Kind      lenient[*ToolKind]            `json:"kind"`
 		Locations lenientList[ToolCallLocation] `json:"locations"`
 		Name      lenient[*string]              `json:"name"`
+		RawInput  lenient[jsontext.Value]       `json:"rawInput"`
+		RawOutput lenient[jsontext.Value]       `json:"rawOutput"`
 		Status    lenient[*ToolCallStatus]      `json:"status"`
 		Title     lenient[*string]              `json:"title"`
-	}{Plain: (*Plain)(v), Content: lenientList[ToolCallContent]{to: &v.Content}, Kind: lenient[*ToolKind]{to: &v.Kind}, Locations: lenientList[ToolCallLocation]{to: &v.Locations}, Name: lenient[*string]{to: &v.Name}, Status: lenient[*ToolCallStatus]{to: &v.Status}, Title: lenient[*string]{to: &v.Title}}
+	}{Plain: (*Plain)(v), Content: lenientList[ToolCallContent]{to: &v.Content}, Kind: lenient[*ToolKind]{to: &v.Kind}, Locations: lenientList[ToolCallLocation]{to: &v.Locations}, Name: lenient[*string]{to: &v.Name}, RawInput: lenient[jsontext.Value]{to: &v.RawInput, keepNull: true}, RawOutput: lenient[jsontext.Value]{to: &v.RawOutput, keepNull: true}, Status: lenient[*ToolCallStatus]{to: &v.Status}, Title: lenient[*string]{to: &v.Title}}
 }
 
 // UnmarshalJSONFrom implements json.UnmarshalerFrom.
@@ -14192,45 +14407,10 @@ type UnknownStateUpdate struct {
 	// The _meta property is reserved by ACP for additional metadata.
 	// Implementations MUST NOT make assumptions about values at these keys.
 	// Optional. Omitted and 'null' mean no metadata for this state snapshot.
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *UnknownStateUpdate) Validate() error {
-	return nil
-}
-
-// Optional annotations for the client. The client can use annotations to inform how objects are used or displayed
-type UnstableAnnotations struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
-	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
-	// Intended recipients for this content, such as the user or assistant.
-	Audience []Role `json:"audience,omitzero"`
-	// Timestamp indicating when the underlying resource was last modified.
-	LastModified *string `json:"lastModified,omitzero"`
-	// Relative importance of this content when clients choose what to surface.
-	Priority *float64 `json:"priority,omitzero"`
-}
-
-func (v *UnstableAnnotations) fields() any {
-	type Plain UnstableAnnotations
-	return &struct {
-		*Plain
-		Audience     lenientList[Role] `json:"audience"`
-		LastModified lenient[*string]  `json:"lastModified"`
-		Priority     lenient[*float64] `json:"priority"`
-	}{Plain: (*Plain)(v), Audience: lenientList[Role]{to: &v.Audience}, LastModified: lenient[*string]{to: &v.LastModified}, Priority: lenient[*float64]{to: &v.Priority}}
-}
-
-// UnmarshalJSONFrom implements json.UnmarshalerFrom.
-func (v *UnstableAnnotations) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return json.UnmarshalDecode(dec, v.fields())
-}
-
-func (v *UnstableAnnotations) Validate() error {
 	return nil
 }
 
@@ -14252,9 +14432,9 @@ type UnstableArchiveSessionRequest struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The ID of the session to archive.
-	SessionId UnstableSessionId `json:"sessionId"`
+	SessionId SessionId `json:"sessionId"`
 }
 
 func (v *UnstableArchiveSessionRequest) fields() any {
@@ -14286,514 +14466,12 @@ type UnstableArchiveSessionResponse struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *UnstableArchiveSessionResponse) Validate() error {
 	return nil
 }
-
-// Audio provided to or from an LLM.
-type UnstableAudioContent struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
-	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
-	// Optional annotations that help clients decide how to display or route this content.
-	Annotations *UnstableAnnotations `json:"annotations,omitzero"`
-	// Base64-encoded media payload.
-	Data string `json:"data"`
-	// MIME type describing the encoded media payload.
-	MimeType string `json:"mimeType"`
-}
-
-func (v *UnstableAudioContent) fields() any {
-	type Plain UnstableAudioContent
-	return &struct {
-		*Plain
-		Annotations lenient[*UnstableAnnotations] `json:"annotations"`
-	}{Plain: (*Plain)(v), Annotations: lenient[*UnstableAnnotations]{to: &v.Annotations}}
-}
-
-// UnmarshalJSONFrom implements json.UnmarshalerFrom.
-func (v *UnstableAudioContent) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return json.UnmarshalDecode(dec, v.fields())
-}
-
-var unstableAudioContentMembers = []member{{name: "data"}, {name: "mimeType"}}
-
-func (v *UnstableAudioContent) members() []member {
-	return unstableAudioContentMembers
-}
-
-func (v *UnstableAudioContent) Validate() error {
-	return nil
-}
-
-// Binary resource contents.
-type UnstableBlobResourceContents struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
-	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
-	// Base64-encoded bytes for a binary resource payload.
-	Blob string `json:"blob"`
-	// MIME type describing the encoded media payload.
-	MimeType *string `json:"mimeType,omitzero"`
-	// URI associated with this resource or media payload.
-	Uri string `json:"uri"`
-}
-
-func (v *UnstableBlobResourceContents) fields() any {
-	type Plain UnstableBlobResourceContents
-	return &struct {
-		*Plain
-		MimeType lenient[*string] `json:"mimeType"`
-	}{Plain: (*Plain)(v), MimeType: lenient[*string]{to: &v.MimeType}}
-}
-
-// UnmarshalJSONFrom implements json.UnmarshalerFrom.
-func (v *UnstableBlobResourceContents) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return json.UnmarshalDecode(dec, v.fields())
-}
-
-var unstableBlobResourceContentsMembers = []member{{name: "blob"}, {name: "uri"}}
-
-func (v *UnstableBlobResourceContents) members() []member {
-	return unstableBlobResourceContentsMembers
-}
-
-func (v *UnstableBlobResourceContents) Validate() error {
-	return nil
-}
-
-// Content blocks represent displayable information in the Agent Client Protocol.
-//
-// Content blocks appear in:
-// - User prompts sent via 'session/prompt'
-// - Language model output streamed through 'session/update' notifications
-// - Progress updates and results from tool calls
-//
-// This structure is compatible with the Model Context Protocol (MCP), so agents can
-// forward content from MCP tool outputs without transformation.
-//
-// See protocol docs: [Content](https://agentclientprotocol.com/protocol/v1/draft/content)
-// Text content. May be plain text or formatted with Markdown.
-//
-// All agents MUST support text content blocks in prompts.
-// Clients SHOULD render this text as Markdown.
-type UnstableContentBlockText struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
-	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
-	// Optional annotations that help clients decide how to display or route this content.
-	Annotations *UnstableAnnotations `json:"annotations,omitzero"`
-	// Text payload carried by this content block.
-	Text string `json:"text"`
-	Type string `json:"type"`
-}
-
-func (v *UnstableContentBlockText) fields() any {
-	type Plain UnstableContentBlockText
-	return &struct {
-		*Plain
-		Annotations lenient[*UnstableAnnotations] `json:"annotations"`
-	}{Plain: (*Plain)(v), Annotations: lenient[*UnstableAnnotations]{to: &v.Annotations}}
-}
-
-// UnmarshalJSONFrom implements json.UnmarshalerFrom.
-func (v *UnstableContentBlockText) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return json.UnmarshalDecode(dec, v.fields())
-}
-
-var unstableContentBlockTextMembers = []member{{name: "text"}, {name: "type"}}
-
-func (v *UnstableContentBlockText) members() []member {
-	return unstableContentBlockTextMembers
-}
-
-func (v *UnstableContentBlockText) Validate() error {
-	return nil
-}
-
-// Images for visual context or analysis.
-//
-// Requires the 'image' prompt capability when included in prompts.
-type UnstableContentBlockImage struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
-	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
-	// Optional annotations that help clients decide how to display or route this content.
-	Annotations *UnstableAnnotations `json:"annotations,omitzero"`
-	// Base64-encoded media payload.
-	Data string `json:"data"`
-	// MIME type describing the encoded media payload.
-	MimeType string `json:"mimeType"`
-	Type     string `json:"type"`
-	// URI associated with this resource or media payload.
-	Uri *string `json:"uri,omitzero"`
-}
-
-func (v *UnstableContentBlockImage) fields() any {
-	type Plain UnstableContentBlockImage
-	return &struct {
-		*Plain
-		Annotations lenient[*UnstableAnnotations] `json:"annotations"`
-		Uri         lenient[*string]              `json:"uri"`
-	}{Plain: (*Plain)(v), Annotations: lenient[*UnstableAnnotations]{to: &v.Annotations}, Uri: lenient[*string]{to: &v.Uri}}
-}
-
-// UnmarshalJSONFrom implements json.UnmarshalerFrom.
-func (v *UnstableContentBlockImage) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return json.UnmarshalDecode(dec, v.fields())
-}
-
-var unstableContentBlockImageMembers = []member{{name: "data"}, {name: "mimeType"}, {name: "type"}}
-
-func (v *UnstableContentBlockImage) members() []member {
-	return unstableContentBlockImageMembers
-}
-
-func (v *UnstableContentBlockImage) Validate() error {
-	return nil
-}
-
-// Audio data for transcription or analysis.
-//
-// Requires the 'audio' prompt capability when included in prompts.
-type UnstableContentBlockAudio struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
-	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
-	// Optional annotations that help clients decide how to display or route this content.
-	Annotations *UnstableAnnotations `json:"annotations,omitzero"`
-	// Base64-encoded media payload.
-	Data string `json:"data"`
-	// MIME type describing the encoded media payload.
-	MimeType string `json:"mimeType"`
-	Type     string `json:"type"`
-}
-
-func (v *UnstableContentBlockAudio) fields() any {
-	type Plain UnstableContentBlockAudio
-	return &struct {
-		*Plain
-		Annotations lenient[*UnstableAnnotations] `json:"annotations"`
-	}{Plain: (*Plain)(v), Annotations: lenient[*UnstableAnnotations]{to: &v.Annotations}}
-}
-
-// UnmarshalJSONFrom implements json.UnmarshalerFrom.
-func (v *UnstableContentBlockAudio) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return json.UnmarshalDecode(dec, v.fields())
-}
-
-var unstableContentBlockAudioMembers = []member{{name: "data"}, {name: "mimeType"}, {name: "type"}}
-
-func (v *UnstableContentBlockAudio) members() []member {
-	return unstableContentBlockAudioMembers
-}
-
-func (v *UnstableContentBlockAudio) Validate() error {
-	return nil
-}
-
-// References to resources that the agent can access.
-//
-// All agents MUST support resource links in prompts.
-type UnstableContentBlockResourceLink struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
-	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
-	// Optional annotations that help clients decide how to display or route this content.
-	Annotations *UnstableAnnotations `json:"annotations,omitzero"`
-	// Optional human-readable details shown with this protocol object.
-	Description *string `json:"description,omitzero"`
-	// MIME type describing the encoded media payload.
-	MimeType *string `json:"mimeType,omitzero"`
-	// Human-readable name shown for this protocol object.
-	Name string `json:"name"`
-	// Optional size of the linked resource in bytes, if known.
-	Size *int `json:"size,omitzero"`
-	// Optional display title for end-user UI.
-	Title *string `json:"title,omitzero"`
-	Type  string  `json:"type"`
-	// URI associated with this resource or media payload.
-	Uri string `json:"uri"`
-}
-
-func (v *UnstableContentBlockResourceLink) fields() any {
-	type Plain UnstableContentBlockResourceLink
-	return &struct {
-		*Plain
-		Annotations lenient[*UnstableAnnotations] `json:"annotations"`
-		Description lenient[*string]              `json:"description"`
-		MimeType    lenient[*string]              `json:"mimeType"`
-		Size        lenient[*int]                 `json:"size"`
-		Title       lenient[*string]              `json:"title"`
-	}{Plain: (*Plain)(v), Annotations: lenient[*UnstableAnnotations]{to: &v.Annotations}, Description: lenient[*string]{to: &v.Description}, MimeType: lenient[*string]{to: &v.MimeType}, Size: lenient[*int]{to: &v.Size}, Title: lenient[*string]{to: &v.Title}}
-}
-
-// UnmarshalJSONFrom implements json.UnmarshalerFrom.
-func (v *UnstableContentBlockResourceLink) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return json.UnmarshalDecode(dec, v.fields())
-}
-
-var unstableContentBlockResourceLinkMembers = []member{{name: "name"}, {name: "type"}, {name: "uri"}}
-
-func (v *UnstableContentBlockResourceLink) members() []member {
-	return unstableContentBlockResourceLinkMembers
-}
-
-func (v *UnstableContentBlockResourceLink) Validate() error {
-	return nil
-}
-
-// Complete resource contents embedded directly in the message.
-//
-// Preferred for including context as it avoids extra round-trips.
-//
-// Requires the 'embeddedContext' prompt capability when included in prompts.
-type UnstableContentBlockResource struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
-	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
-	// Optional annotations that help clients decide how to display or route this content.
-	Annotations *UnstableAnnotations `json:"annotations,omitzero"`
-	// Embedded resource payload, either text or binary data.
-	Resource UnstableEmbeddedResourceResource `json:"resource"`
-	Type     string                           `json:"type"`
-}
-
-func (v *UnstableContentBlockResource) fields() any {
-	type Plain UnstableContentBlockResource
-	return &struct {
-		*Plain
-		Annotations lenient[*UnstableAnnotations] `json:"annotations"`
-	}{Plain: (*Plain)(v), Annotations: lenient[*UnstableAnnotations]{to: &v.Annotations}}
-}
-
-// UnmarshalJSONFrom implements json.UnmarshalerFrom.
-func (v *UnstableContentBlockResource) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return json.UnmarshalDecode(dec, v.fields())
-}
-
-var unstableContentBlockResourceMembers = []member{{name: "resource"}, {name: "type"}}
-
-func (v *UnstableContentBlockResource) members() []member {
-	return unstableContentBlockResourceMembers
-}
-
-func (v *UnstableContentBlockResource) Validate() error {
-	if err := v.Resource.Validate(); err != nil {
-		return fmt.Errorf("resource: %w", err)
-	}
-	return nil
-}
-
-type UnstableContentBlock struct {
-	// Text content. May be plain text or formatted with Markdown.
-	//
-	// All agents MUST support text content blocks in prompts.
-	// Clients SHOULD render this text as Markdown.
-	Text *UnstableContentBlockText `json:"-"`
-	// Images for visual context or analysis.
-	//
-	// Requires the 'image' prompt capability when included in prompts.
-	Image *UnstableContentBlockImage `json:"-"`
-	// Audio data for transcription or analysis.
-	//
-	// Requires the 'audio' prompt capability when included in prompts.
-	Audio *UnstableContentBlockAudio `json:"-"`
-	// References to resources that the agent can access.
-	//
-	// All agents MUST support resource links in prompts.
-	ResourceLink *UnstableContentBlockResourceLink `json:"-"`
-	// Complete resource contents embedded directly in the message.
-	//
-	// Preferred for including context as it avoids extra round-trips.
-	//
-	// Requires the 'embeddedContext' prompt capability when included in prompts.
-	Resource *UnstableContentBlockResource `json:"-"`
-}
-
-func (u *UnstableContentBlock) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	b, err := dec.ReadValue()
-	if err != nil {
-		return err
-	}
-	opts := dec.Options()
-	t := variants{union: "UnstableContentBlock"}
-	var disc struct {
-		Value string `json:"type"`
-	}
-	_ = json.Unmarshal(b, &disc)
-	switch disc.Value {
-	case "text":
-		if t.fits("Text", decodeVariant(b, &u.Text, opts)) {
-			return nil
-		}
-	case "image":
-		if t.fits("Image", decodeVariant(b, &u.Image, opts)) {
-			return nil
-		}
-	case "audio":
-		if t.fits("Audio", decodeVariant(b, &u.Audio, opts)) {
-			return nil
-		}
-	case "resource_link":
-		if t.fits("ResourceLink", decodeVariant(b, &u.ResourceLink, opts)) {
-			return nil
-		}
-	case "resource":
-		if t.fits("Resource", decodeVariant(b, &u.Resource, opts)) {
-			return nil
-		}
-	}
-	if names, ok := objectMembers(b); ok {
-		if names.has("type") && names.has("text") && disc.Value == "" && t.fits("Text", decodeVariant(b, &u.Text, opts)) {
-			return nil
-		}
-		if names.has("type") && names.has("data") && names.has("mimeType") && disc.Value == "" && t.fits("Image", decodeVariant(b, &u.Image, opts)) {
-			return nil
-		}
-		if names.has("type") && names.has("data") && names.has("mimeType") && disc.Value == "" && t.fits("Audio", decodeVariant(b, &u.Audio, opts)) {
-			return nil
-		}
-		if names.has("type") && names.has("name") && names.has("uri") && disc.Value == "" && t.fits("ResourceLink", decodeVariant(b, &u.ResourceLink, opts)) {
-			return nil
-		}
-		if names.has("type") && names.has("resource") && disc.Value == "" && t.fits("Resource", decodeVariant(b, &u.Resource, opts)) {
-			return nil
-		}
-	}
-	if t.err != nil {
-		return t.err
-	}
-	if disc.Value == "" && t.fits("Text", decodeVariant(b, &u.Text, opts)) {
-		return nil
-	}
-	if disc.Value == "" && t.fits("Image", decodeVariant(b, &u.Image, opts)) {
-		return nil
-	}
-	if disc.Value == "" && t.fits("Audio", decodeVariant(b, &u.Audio, opts)) {
-		return nil
-	}
-	if disc.Value == "" && t.fits("ResourceLink", decodeVariant(b, &u.ResourceLink, opts)) {
-		return nil
-	}
-	if disc.Value == "" && t.fits("Resource", decodeVariant(b, &u.Resource, opts)) {
-		return nil
-	}
-	return t.failed()
-}
-
-func (u UnstableContentBlock) MarshalJSONTo(enc *jsontext.Encoder) error {
-	if u.Text != nil {
-		v := *u.Text
-		v.Type = "text"
-		return json.MarshalEncode(enc, &v)
-	}
-	if u.Image != nil {
-		v := *u.Image
-		v.Type = "image"
-		return json.MarshalEncode(enc, &v)
-	}
-	if u.Audio != nil {
-		v := *u.Audio
-		v.Type = "audio"
-		return json.MarshalEncode(enc, &v)
-	}
-	if u.ResourceLink != nil {
-		v := *u.ResourceLink
-		v.Type = "resource_link"
-		return json.MarshalEncode(enc, &v)
-	}
-	if u.Resource != nil {
-		v := *u.Resource
-		v.Type = "resource"
-		return json.MarshalEncode(enc, &v)
-	}
-	return errors.New("UnstableContentBlock: no variant is set")
-}
-
-func (u *UnstableContentBlock) Validate() error {
-	var count int
-	if u.Text != nil {
-		count++
-	}
-	if u.Image != nil {
-		count++
-	}
-	if u.Audio != nil {
-		count++
-	}
-	if u.ResourceLink != nil {
-		count++
-	}
-	if u.Resource != nil {
-		count++
-	}
-	if count != 1 {
-		return errors.New("UnstableContentBlock must have exactly one variant set")
-	}
-	if u.Text != nil {
-		if err := u.Text.Validate(); err != nil {
-			return err
-		}
-	}
-	if u.Image != nil {
-		if err := u.Image.Validate(); err != nil {
-			return err
-		}
-	}
-	if u.Audio != nil {
-		if err := u.Audio.Validate(); err != nil {
-			return err
-		}
-	}
-	if u.ResourceLink != nil {
-		if err := u.ResourceLink.Validate(); err != nil {
-			return err
-		}
-	}
-	if u.Resource != nil {
-		if err := u.Resource.Validate(); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// **UNSTABLE**
-//
-// This capability is not part of the spec yet, and may be removed or changed at any point.
-//
-// Unique identifier for a session cursor within a session.
-//
-// The Agent generates it, and it is never reused for another position in the
-// session. Clients MUST NOT parse, change, or construct it.
-//
-// See the [Session Cursors RFD](https://agentclientprotocol.com/rfds/session-cursors).
-type UnstableCursorId string
 
 // **UNSTABLE**
 //
@@ -14806,7 +14484,7 @@ type UnstableDisableProviderRequest struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Provider ID to disable.
 	ProviderId UnstableProviderId `json:"providerId"`
 }
@@ -14840,150 +14518,10 @@ type UnstableDisableProviderResponse struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *UnstableDisableProviderResponse) Validate() error {
-	return nil
-}
-
-// The contents of a resource, embedded into a prompt or tool call result.
-type UnstableEmbeddedResource struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
-	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
-	// Optional annotations that help clients decide how to display or route this content.
-	Annotations *UnstableAnnotations `json:"annotations,omitzero"`
-	// Embedded resource payload, either text or binary data.
-	Resource UnstableEmbeddedResourceResource `json:"resource"`
-}
-
-func (v *UnstableEmbeddedResource) fields() any {
-	type Plain UnstableEmbeddedResource
-	return &struct {
-		*Plain
-		Annotations lenient[*UnstableAnnotations] `json:"annotations"`
-	}{Plain: (*Plain)(v), Annotations: lenient[*UnstableAnnotations]{to: &v.Annotations}}
-}
-
-// UnmarshalJSONFrom implements json.UnmarshalerFrom.
-func (v *UnstableEmbeddedResource) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return json.UnmarshalDecode(dec, v.fields())
-}
-
-var unstableEmbeddedResourceMembers = []member{{name: "resource"}}
-
-func (v *UnstableEmbeddedResource) members() []member {
-	return unstableEmbeddedResourceMembers
-}
-
-func (v *UnstableEmbeddedResource) Validate() error {
-	if err := v.Resource.Validate(); err != nil {
-		return fmt.Errorf("resource: %w", err)
-	}
-	return nil
-}
-
-// Resource content that can be embedded in a message.
-type UnstableEmbeddedResourceResource struct {
-	// Text resource contents embedded directly in the message.
-	TextResourceContents *UnstableTextResourceContents `json:"-"`
-	// Binary resource contents embedded directly in the message.
-	BlobResourceContents *UnstableBlobResourceContents `json:"-"`
-}
-
-func (u *UnstableEmbeddedResourceResource) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	b, err := dec.ReadValue()
-	if err != nil {
-		return err
-	}
-	opts := dec.Options()
-	t := variants{union: "UnstableEmbeddedResourceResource"}
-	if names, ok := objectMembers(b); ok {
-		if names.has("text") && names.has("uri") && t.fits("TextResourceContents", decodeVariant(b, &u.TextResourceContents, opts)) {
-			return nil
-		}
-		if names.has("blob") && names.has("uri") && t.fits("BlobResourceContents", decodeVariant(b, &u.BlobResourceContents, opts)) {
-			return nil
-		}
-	}
-	if t.err != nil {
-		return t.err
-	}
-	if t.fits("TextResourceContents", decodeVariant(b, &u.TextResourceContents, opts)) {
-		return nil
-	}
-	if t.fits("BlobResourceContents", decodeVariant(b, &u.BlobResourceContents, opts)) {
-		return nil
-	}
-	return t.failed()
-}
-
-func (u UnstableEmbeddedResourceResource) MarshalJSONTo(enc *jsontext.Encoder) error {
-	if u.TextResourceContents != nil {
-		v := *u.TextResourceContents
-		return json.MarshalEncode(enc, &v)
-	}
-	if u.BlobResourceContents != nil {
-		v := *u.BlobResourceContents
-		return json.MarshalEncode(enc, &v)
-	}
-	return errors.New("UnstableEmbeddedResourceResource: no variant is set")
-}
-
-func (u *UnstableEmbeddedResourceResource) Validate() error {
-	var count int
-	if u.TextResourceContents != nil {
-		count++
-	}
-	if u.BlobResourceContents != nil {
-		count++
-	}
-	if count == 0 {
-		return errors.New("UnstableEmbeddedResourceResource has no variant set")
-	}
-	if u.TextResourceContents != nil {
-		if err := u.TextResourceContents.Validate(); err != nil {
-			return err
-		}
-	}
-	if u.BlobResourceContents != nil {
-		if err := u.BlobResourceContents.Validate(); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// An environment variable to set when launching an MCP server.
-type UnstableEnvVariable struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
-	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
-	// The name of the environment variable.
-	Name string `json:"name"`
-	// The value to set for the environment variable.
-	Value string `json:"value"`
-}
-
-func (v *UnstableEnvVariable) fields() any {
-	type Plain UnstableEnvVariable
-	return (*Plain)(v)
-}
-
-var unstableEnvVariableMembers = []member{{name: "name"}, {name: "value"}}
-
-func (v *UnstableEnvVariable) members() []member {
-	return unstableEnvVariableMembers
-}
-
-func (v *UnstableEnvVariable) Validate() error {
 	return nil
 }
 
@@ -15006,7 +14544,7 @@ type UnstableForkSessionRequest struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Additional workspace roots to activate for this session. Each path MUST be absolute.
 	//
 	// When omitted or empty, no additional roots are activated. When non-empty,
@@ -15032,7 +14570,7 @@ type UnstableForkSessionRequest struct {
 	// response. It SHOULD NOT send 'config_option_update' notifications for these entries.
 	// It SHOULD NOT send other 'session/update' notifications caused by these entries
 	// before it responds.
-	ConfigOptions []UnstableInitialSessionConfigOption `json:"configOptions,omitzero"`
+	ConfigOptions []InitialSessionConfigOption `json:"configOptions,omitzero"`
 	// **UNSTABLE**
 	//
 	// This capability is not part of the spec yet, and may be removed or changed at any point.
@@ -15052,13 +14590,13 @@ type UnstableForkSessionRequest struct {
 	// Clients MUST only send the ID of a cursor that the Agent announced on the
 	// source session and that currently advertises 'capabilities.fork'. The Agent
 	// rejects any other ID with '-32602' (Invalid params).
-	CursorId *UnstableCursorId `json:"cursorId,omitzero"`
+	CursorId *CursorId `json:"cursorId,omitzero"`
 	// The working directory for this session. Must be an absolute path.
 	Cwd string `json:"cwd"`
 	// List of MCP servers to connect to for this session.
-	McpServers []UnstableMcpServer `json:"mcpServers,omitzero"`
+	McpServers []McpServer `json:"mcpServers,omitzero"`
 	// The ID of the source session.
-	SessionId UnstableSessionId `json:"sessionId"`
+	SessionId SessionId `json:"sessionId"`
 	// System-level instructions for the forked session.
 	//
 	// Optional. Omitted and 'null' are equivalent. The Agent MAY then keep a
@@ -15066,7 +14604,7 @@ type UnstableForkSessionRequest struct {
 	// instructions. Clients MUST only send this when the Agent advertises
 	// 'sessionCapabilities.systemPrompt', and SHOULD send the same value they used
 	// for the source session.
-	SystemPrompt *UnstableSystemPrompt `json:"systemPrompt,omitzero"`
+	SystemPrompt *SystemPrompt `json:"systemPrompt,omitzero"`
 }
 
 func (v *UnstableForkSessionRequest) fields() any {
@@ -15117,24 +14655,24 @@ type UnstableForkSessionResponse struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Initial session configuration options if supported by the Agent.
-	ConfigOptions []UnstableSessionConfigOption `json:"configOptions,omitzero"`
+	ConfigOptions []SessionConfigOption `json:"configOptions,omitzero"`
 	// Initial mode state if supported by the Agent
 	//
 	// See protocol docs: [Session Modes](https://agentclientprotocol.com/protocol/v1/draft/session-modes)
-	Modes *UnstableSessionModeState `json:"modes,omitzero"`
+	Modes *SessionModeState `json:"modes,omitzero"`
 	// The ID of the new session.
-	SessionId UnstableSessionId `json:"sessionId"`
+	SessionId SessionId `json:"sessionId"`
 }
 
 func (v *UnstableForkSessionResponse) fields() any {
 	type Plain UnstableForkSessionResponse
 	return &struct {
 		*Plain
-		ConfigOptions lenientList[UnstableSessionConfigOption] `json:"configOptions"`
-		Modes         lenient[*UnstableSessionModeState]       `json:"modes"`
-	}{Plain: (*Plain)(v), ConfigOptions: lenientList[UnstableSessionConfigOption]{to: &v.ConfigOptions}, Modes: lenient[*UnstableSessionModeState]{to: &v.Modes}}
+		ConfigOptions lenientList[SessionConfigOption] `json:"configOptions"`
+		Modes         lenient[*SessionModeState]       `json:"modes"`
+	}{Plain: (*Plain)(v), ConfigOptions: lenientList[SessionConfigOption]{to: &v.ConfigOptions}, Modes: lenient[*SessionModeState]{to: &v.Modes}}
 }
 
 // UnmarshalJSONFrom implements json.UnmarshalerFrom.
@@ -15155,245 +14693,6 @@ func (v *UnstableForkSessionResponse) Validate() error {
 	return nil
 }
 
-// An HTTP header to set when making requests to the MCP server.
-type UnstableHttpHeader struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
-	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
-	// The name of the HTTP header.
-	Name string `json:"name"`
-	// The value to set for the HTTP header.
-	Value string `json:"value"`
-}
-
-func (v *UnstableHttpHeader) fields() any {
-	type Plain UnstableHttpHeader
-	return (*Plain)(v)
-}
-
-var unstableHttpHeaderMembers = []member{{name: "name"}, {name: "value"}}
-
-func (v *UnstableHttpHeader) members() []member {
-	return unstableHttpHeaderMembers
-}
-
-func (v *UnstableHttpHeader) Validate() error {
-	return nil
-}
-
-// An image provided to or from an LLM.
-type UnstableImageContent struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
-	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
-	// Optional annotations that help clients decide how to display or route this content.
-	Annotations *UnstableAnnotations `json:"annotations,omitzero"`
-	// Base64-encoded media payload.
-	Data string `json:"data"`
-	// MIME type describing the encoded media payload.
-	MimeType string `json:"mimeType"`
-	// URI associated with this resource or media payload.
-	Uri *string `json:"uri,omitzero"`
-}
-
-func (v *UnstableImageContent) fields() any {
-	type Plain UnstableImageContent
-	return &struct {
-		*Plain
-		Annotations lenient[*UnstableAnnotations] `json:"annotations"`
-		Uri         lenient[*string]              `json:"uri"`
-	}{Plain: (*Plain)(v), Annotations: lenient[*UnstableAnnotations]{to: &v.Annotations}, Uri: lenient[*string]{to: &v.Uri}}
-}
-
-// UnmarshalJSONFrom implements json.UnmarshalerFrom.
-func (v *UnstableImageContent) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return json.UnmarshalDecode(dec, v.fields())
-}
-
-var unstableImageContentMembers = []member{{name: "data"}, {name: "mimeType"}}
-
-func (v *UnstableImageContent) members() []member {
-	return unstableImageContentMembers
-}
-
-func (v *UnstableImageContent) Validate() error {
-	return nil
-}
-
-// An initial value for a config option, sent in 'configOptions' on a session setup request.
-//
-// An entry has the parameters of 'session/set_config_option' without 'sessionId'. The Agent
-// MUST ignore an entry with an unknown 'configId', a 'type' that does not match the option,
-// or a value that is not allowed. Unlike 'session/set_config_option', it does not reject the
-// request.
-//
-// Clients MUST NOT send 'type: "boolean"' entries unless they advertised
-// 'clientCapabilities.session.configOptions.boolean'.
-//
-// See protocol docs: [Initial values](https://agentclientprotocol.com/protocol/v1/draft/session-config-options#initial-values)
-// A boolean value ('type: "boolean"').
-type UnstableInitialSessionConfigOptionBoolean struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
-	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
-	// The ID of the configuration option to set.
-	ConfigId SessionConfigId `json:"configId"`
-	Type     string          `json:"type"`
-	// The boolean value.
-	Value bool `json:"value"`
-}
-
-func (v *UnstableInitialSessionConfigOptionBoolean) fields() any {
-	type Plain UnstableInitialSessionConfigOptionBoolean
-	return (*Plain)(v)
-}
-
-var unstableInitialSessionConfigOptionBooleanMembers = []member{{name: "configId"}, {name: "type"}, {name: "value"}}
-
-func (v *UnstableInitialSessionConfigOptionBoolean) members() []member {
-	return unstableInitialSessionConfigOptionBooleanMembers
-}
-
-func (v *UnstableInitialSessionConfigOptionBoolean) Validate() error {
-	if v.ConfigId == "" {
-		return errors.New("configId is required")
-	}
-	return nil
-}
-
-// A 'SessionConfigValueId' string value.
-//
-// This is the default when 'type' is absent on the wire. Unknown 'type'
-// values with string payloads also gracefully deserialize into this
-// variant.
-type UnstableInitialSessionConfigOptionValueId struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
-	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
-	// The ID of the configuration option to set.
-	ConfigId SessionConfigId `json:"configId"`
-	// The value ID.
-	Value SessionConfigValueId `json:"value"`
-}
-
-func (v *UnstableInitialSessionConfigOptionValueId) fields() any {
-	type Plain UnstableInitialSessionConfigOptionValueId
-	return (*Plain)(v)
-}
-
-var unstableInitialSessionConfigOptionValueIdMembers = []member{{name: "configId"}, {name: "value"}}
-
-func (v *UnstableInitialSessionConfigOptionValueId) members() []member {
-	return unstableInitialSessionConfigOptionValueIdMembers
-}
-
-func (v *UnstableInitialSessionConfigOptionValueId) Validate() error {
-	if v.ConfigId == "" {
-		return errors.New("configId is required")
-	}
-	if v.Value == "" {
-		return errors.New("value is required")
-	}
-	return nil
-}
-
-type UnstableInitialSessionConfigOption struct {
-	// A boolean value ('type: "boolean"').
-	Boolean *UnstableInitialSessionConfigOptionBoolean `json:"-"`
-	// A 'SessionConfigValueId' string value.
-	//
-	// This is the default when 'type' is absent on the wire. Unknown 'type'
-	// values with string payloads also gracefully deserialize into this
-	// variant.
-	ValueId *UnstableInitialSessionConfigOptionValueId `json:"-"`
-}
-
-func (u *UnstableInitialSessionConfigOption) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	b, err := dec.ReadValue()
-	if err != nil {
-		return err
-	}
-	opts := dec.Options()
-	t := variants{union: "UnstableInitialSessionConfigOption"}
-	var disc struct {
-		Value string `json:"type"`
-	}
-	_ = json.Unmarshal(b, &disc)
-	switch disc.Value {
-	case "boolean":
-		if t.fits("Boolean", decodeVariant(b, &u.Boolean, opts)) {
-			return nil
-		}
-	}
-	if names, ok := objectMembers(b); ok {
-		if names.has("type") && names.has("value") && disc.Value == "" && t.fits("Boolean", decodeVariant(b, &u.Boolean, opts)) {
-			return nil
-		}
-		if names.has("value") && t.fits("ValueId", decodeVariant(b, &u.ValueId, opts)) {
-			return nil
-		}
-	}
-	if t.err != nil {
-		return t.err
-	}
-	if disc.Value == "" && t.fits("Boolean", decodeVariant(b, &u.Boolean, opts)) {
-		return nil
-	}
-	if t.fits("ValueId", decodeVariant(b, &u.ValueId, opts)) {
-		return nil
-	}
-	return t.failed()
-}
-
-func (u UnstableInitialSessionConfigOption) MarshalJSONTo(enc *jsontext.Encoder) error {
-	if u.Boolean != nil {
-		v := *u.Boolean
-		v.Type = "boolean"
-		return json.MarshalEncode(enc, &v)
-	}
-	if u.ValueId != nil {
-		v := *u.ValueId
-		return json.MarshalEncode(enc, &v)
-	}
-	return errors.New("UnstableInitialSessionConfigOption: no variant is set")
-}
-
-func (u *UnstableInitialSessionConfigOption) Validate() error {
-	var count int
-	if u.Boolean != nil {
-		count++
-	}
-	if u.ValueId != nil {
-		count++
-	}
-	if count == 0 {
-		return errors.New("UnstableInitialSessionConfigOption has no variant set")
-	}
-	if u.Boolean != nil {
-		if err := u.Boolean.Validate(); err != nil {
-			return err
-		}
-	}
-	if u.ValueId != nil {
-		if err := u.ValueId.Validate(); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // **UNSTABLE**
 //
 // This capability is not part of the spec yet, and may be removed or changed at any point.
@@ -15405,7 +14704,7 @@ type UnstableListProvidersRequest struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *UnstableListProvidersRequest) Validate() error {
@@ -15423,7 +14722,7 @@ type UnstableListProvidersResponse struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Configurable providers with current routing info suitable for UI display.
 	Providers []UnstableProviderInfo `json:"providers"`
 }
@@ -15479,16 +14778,24 @@ const (
 // Explicit 'null' is preserved separately from an omitted key.
 type UnstableMcpError struct {
 	// Inner MCP error code. Never an ACP error code.
-	Code int `json:"code"`
+	Code int64 `json:"code"`
 	// Optional error data. Explicit null is retained.
-	Data any `json:"data,omitzero"`
+	Data jsontext.Value `json:"data,omitzero"`
 	// Inner MCP error message.
 	Message string `json:"message"`
 }
 
 func (v *UnstableMcpError) fields() any {
 	type Plain UnstableMcpError
-	return (*Plain)(v)
+	return &struct {
+		*Plain
+		Data lenient[jsontext.Value] `json:"data"`
+	}{Plain: (*Plain)(v), Data: lenient[jsontext.Value]{to: &v.Data, keepNull: true, strict: true}}
+}
+
+// UnmarshalJSONFrom implements json.UnmarshalerFrom.
+func (v *UnstableMcpError) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	return json.UnmarshalDecode(dec, v.fields())
 }
 
 var unstableMcpErrorMembers = []member{{name: "code"}, {name: "message"}}
@@ -15498,6 +14805,9 @@ func (v *UnstableMcpError) members() []member {
 }
 
 func (v *UnstableMcpError) Validate() error {
+	if v.Code < -2147483648 || v.Code > 2147483647 {
+		return errors.New("code must be from -2147483648 to 2147483647")
+	}
 	return nil
 }
 
@@ -15510,457 +14820,6 @@ func (v *UnstableMcpError) Validate() error {
 // Generated by the caller and preserved unchanged by proxies. This is distinct
 // from the outer ACP JSON-RPC request ID.
 type UnstableMcpRequestId string
-
-// Configuration for connecting to an MCP (Model Context Protocol) server.
-//
-// MCP servers provide tools and context that the agent can use when
-// processing prompts.
-//
-// See protocol docs: [MCP Servers](https://agentclientprotocol.com/protocol/v1/draft/session-setup#mcp-servers)
-// HTTP transport configuration
-//
-// Only available when the Agent capabilities indicate 'mcpCapabilities.http' is 'true'.
-type UnstableMcpServerHttpInline struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
-	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
-	// HTTP headers to set when making requests to the MCP server.
-	Headers []UnstableHttpHeader `json:"headers"`
-	// Human-readable name identifying this MCP server.
-	Name string `json:"name"`
-	Type string `json:"type"`
-	// URL to the MCP server.
-	Url string `json:"url"`
-}
-
-func (v *UnstableMcpServerHttpInline) fields() any {
-	type Plain UnstableMcpServerHttpInline
-	return (*Plain)(v)
-}
-
-var unstableMcpServerHttpInlineMembers = []member{{name: "headers", null: true}, {name: "name"}, {name: "type"}, {name: "url"}}
-
-func (v *UnstableMcpServerHttpInline) members() []member {
-	return unstableMcpServerHttpInlineMembers
-}
-
-func (v *UnstableMcpServerHttpInline) Validate() error {
-	if v.Headers == nil {
-		return errors.New("headers is required")
-	}
-	for i := range v.Headers {
-		if err := v.Headers[i].Validate(); err != nil {
-			return fmt.Errorf("headers[%d]: %w", i, err)
-		}
-	}
-	return nil
-}
-
-// SSE transport configuration
-//
-// Only available when the Agent capabilities indicate 'mcpCapabilities.sse' is 'true'.
-type UnstableMcpServerSseInline struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
-	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
-	// HTTP headers to set when making requests to the MCP server.
-	Headers []UnstableHttpHeader `json:"headers"`
-	// Human-readable name identifying this MCP server.
-	Name string `json:"name"`
-	Type string `json:"type"`
-	// URL to the MCP server.
-	Url string `json:"url"`
-}
-
-func (v *UnstableMcpServerSseInline) fields() any {
-	type Plain UnstableMcpServerSseInline
-	return (*Plain)(v)
-}
-
-var unstableMcpServerSseInlineMembers = []member{{name: "headers", null: true}, {name: "name"}, {name: "type"}, {name: "url"}}
-
-func (v *UnstableMcpServerSseInline) members() []member {
-	return unstableMcpServerSseInlineMembers
-}
-
-func (v *UnstableMcpServerSseInline) Validate() error {
-	if v.Headers == nil {
-		return errors.New("headers is required")
-	}
-	for i := range v.Headers {
-		if err := v.Headers[i].Validate(); err != nil {
-			return fmt.Errorf("headers[%d]: %w", i, err)
-		}
-	}
-	return nil
-}
-
-// **UNSTABLE**
-//
-// This capability is not part of the spec yet, and may be removed or changed at any point.
-//
-// # ACP transport configuration
-//
-// Only available when the Agent capabilities indicate 'mcpCapabilities.acp' is 'true'.
-// The MCP server is provided by an ACP component and communicates over the ACP channel.
-type UnstableMcpServerAcpInline struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
-	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
-	// Human-readable name identifying this MCP server.
-	Name string `json:"name"`
-	// Unique identifier for this MCP server, generated by the component providing it.
-	//
-	// Providers MUST NOT reuse an ID for multiple ACP-transport MCP servers that are visible
-	// on the same ACP connection.
-	ServerId UnstableMcpServerAcpId `json:"serverId"`
-	Type     string                 `json:"type"`
-}
-
-func (v *UnstableMcpServerAcpInline) fields() any {
-	type Plain UnstableMcpServerAcpInline
-	return (*Plain)(v)
-}
-
-var unstableMcpServerAcpInlineMembers = []member{{name: "name"}, {name: "serverId"}, {name: "type"}}
-
-func (v *UnstableMcpServerAcpInline) members() []member {
-	return unstableMcpServerAcpInlineMembers
-}
-
-func (v *UnstableMcpServerAcpInline) Validate() error {
-	if v.ServerId == "" {
-		return errors.New("serverId is required")
-	}
-	return nil
-}
-
-type UnstableMcpServer struct {
-	// HTTP transport configuration
-	//
-	// Only available when the Agent capabilities indicate 'mcpCapabilities.http' is 'true'.
-	Http *UnstableMcpServerHttpInline `json:"-"`
-	// SSE transport configuration
-	//
-	// Only available when the Agent capabilities indicate 'mcpCapabilities.sse' is 'true'.
-	Sse *UnstableMcpServerSseInline `json:"-"`
-	// **UNSTABLE**
-	//
-	// This capability is not part of the spec yet, and may be removed or changed at any point.
-	//
-	// ACP transport configuration
-	//
-	// Only available when the Agent capabilities indicate 'mcpCapabilities.acp' is 'true'.
-	// The MCP server is provided by an ACP component and communicates over the ACP channel.
-	Acp *UnstableMcpServerAcpInline `json:"-"`
-	// Stdio transport configuration
-	//
-	// All Agents MUST support this transport.
-	Stdio *UnstableMcpServerStdio `json:"-"`
-}
-
-func (u *UnstableMcpServer) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	b, err := dec.ReadValue()
-	if err != nil {
-		return err
-	}
-	opts := dec.Options()
-	t := variants{union: "UnstableMcpServer"}
-	var disc struct {
-		Value string `json:"type"`
-	}
-	_ = json.Unmarshal(b, &disc)
-	switch disc.Value {
-	case "http":
-		if t.fits("Http", decodeVariant(b, &u.Http, opts)) {
-			return nil
-		}
-	case "sse":
-		if t.fits("Sse", decodeVariant(b, &u.Sse, opts)) {
-			return nil
-		}
-	case "acp":
-		if t.fits("Acp", decodeVariant(b, &u.Acp, opts)) {
-			return nil
-		}
-	}
-	if names, ok := objectMembers(b); ok {
-		if names.has("type") && names.has("name") && names.has("url") && names.has("headers") && disc.Value == "" && t.fits("Http", decodeVariant(b, &u.Http, opts)) {
-			return nil
-		}
-		if names.has("type") && names.has("name") && names.has("url") && names.has("headers") && disc.Value == "" && t.fits("Sse", decodeVariant(b, &u.Sse, opts)) {
-			return nil
-		}
-		if names.has("type") && names.has("name") && names.has("serverId") && disc.Value == "" && t.fits("Acp", decodeVariant(b, &u.Acp, opts)) {
-			return nil
-		}
-		if names.has("name") && names.has("command") && names.has("args") && names.has("env") && t.fits("Stdio", decodeVariant(b, &u.Stdio, opts)) {
-			return nil
-		}
-	}
-	if t.err != nil {
-		return t.err
-	}
-	if disc.Value == "" && t.fits("Http", decodeVariant(b, &u.Http, opts)) {
-		return nil
-	}
-	if disc.Value == "" && t.fits("Sse", decodeVariant(b, &u.Sse, opts)) {
-		return nil
-	}
-	if disc.Value == "" && t.fits("Acp", decodeVariant(b, &u.Acp, opts)) {
-		return nil
-	}
-	if t.fits("Stdio", decodeVariant(b, &u.Stdio, opts)) {
-		return nil
-	}
-	return t.failed()
-}
-
-func (u UnstableMcpServer) MarshalJSONTo(enc *jsontext.Encoder) error {
-	if u.Http != nil {
-		v := *u.Http
-		v.Type = "http"
-		return json.MarshalEncode(enc, &v)
-	}
-	if u.Sse != nil {
-		v := *u.Sse
-		v.Type = "sse"
-		return json.MarshalEncode(enc, &v)
-	}
-	if u.Acp != nil {
-		v := *u.Acp
-		v.Type = "acp"
-		return json.MarshalEncode(enc, &v)
-	}
-	if u.Stdio != nil {
-		v := *u.Stdio
-		return json.MarshalEncode(enc, &v)
-	}
-	return errors.New("UnstableMcpServer: no variant is set")
-}
-
-func (u *UnstableMcpServer) Validate() error {
-	var count int
-	if u.Http != nil {
-		count++
-	}
-	if u.Sse != nil {
-		count++
-	}
-	if u.Acp != nil {
-		count++
-	}
-	if u.Stdio != nil {
-		count++
-	}
-	if count == 0 {
-		return errors.New("UnstableMcpServer has no variant set")
-	}
-	if u.Http != nil {
-		if err := u.Http.Validate(); err != nil {
-			return err
-		}
-	}
-	if u.Sse != nil {
-		if err := u.Sse.Validate(); err != nil {
-			return err
-		}
-	}
-	if u.Acp != nil {
-		if err := u.Acp.Validate(); err != nil {
-			return err
-		}
-	}
-	if u.Stdio != nil {
-		if err := u.Stdio.Validate(); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// **UNSTABLE**
-//
-// This capability is not part of the spec yet, and may be removed or changed at any point.
-//
-// ACP transport configuration for MCP.
-//
-// The MCP server is provided by an ACP component and communicates over the ACP channel
-// using 'mcp/message'.
-type UnstableMcpServerAcp struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
-	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
-	// Human-readable name identifying this MCP server.
-	Name string `json:"name"`
-	// Unique identifier for this MCP server, generated by the component providing it.
-	//
-	// Providers MUST NOT reuse an ID for multiple ACP-transport MCP servers that are visible
-	// on the same ACP connection.
-	ServerId UnstableMcpServerAcpId `json:"serverId"`
-}
-
-func (v *UnstableMcpServerAcp) fields() any {
-	type Plain UnstableMcpServerAcp
-	return (*Plain)(v)
-}
-
-var unstableMcpServerAcpMembers = []member{{name: "name"}, {name: "serverId"}}
-
-func (v *UnstableMcpServerAcp) members() []member {
-	return unstableMcpServerAcpMembers
-}
-
-func (v *UnstableMcpServerAcp) Validate() error {
-	if v.ServerId == "" {
-		return errors.New("serverId is required")
-	}
-	return nil
-}
-
-// **UNSTABLE**
-//
-// This capability is not part of the spec yet, and may be removed or changed at any point.
-//
-// Unique identifier for an MCP server using the ACP transport.
-//
-// The value is opaque and generated by the ACP component providing the MCP server. It is
-// used by 'mcp/message' to route requests to the component that declared the server.
-type UnstableMcpServerAcpId string
-
-// HTTP transport configuration for MCP.
-type UnstableMcpServerHttp struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
-	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
-	// HTTP headers to set when making requests to the MCP server.
-	Headers []UnstableHttpHeader `json:"headers"`
-	// Human-readable name identifying this MCP server.
-	Name string `json:"name"`
-	// URL to the MCP server.
-	Url string `json:"url"`
-}
-
-func (v *UnstableMcpServerHttp) fields() any {
-	type Plain UnstableMcpServerHttp
-	return (*Plain)(v)
-}
-
-var unstableMcpServerHttpMembers = []member{{name: "headers", null: true}, {name: "name"}, {name: "url"}}
-
-func (v *UnstableMcpServerHttp) members() []member {
-	return unstableMcpServerHttpMembers
-}
-
-func (v *UnstableMcpServerHttp) Validate() error {
-	if v.Headers == nil {
-		return errors.New("headers is required")
-	}
-	for i := range v.Headers {
-		if err := v.Headers[i].Validate(); err != nil {
-			return fmt.Errorf("headers[%d]: %w", i, err)
-		}
-	}
-	return nil
-}
-
-// SSE transport configuration for MCP.
-type UnstableMcpServerSse struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
-	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
-	// HTTP headers to set when making requests to the MCP server.
-	Headers []UnstableHttpHeader `json:"headers"`
-	// Human-readable name identifying this MCP server.
-	Name string `json:"name"`
-	// URL to the MCP server.
-	Url string `json:"url"`
-}
-
-func (v *UnstableMcpServerSse) fields() any {
-	type Plain UnstableMcpServerSse
-	return (*Plain)(v)
-}
-
-var unstableMcpServerSseMembers = []member{{name: "headers", null: true}, {name: "name"}, {name: "url"}}
-
-func (v *UnstableMcpServerSse) members() []member {
-	return unstableMcpServerSseMembers
-}
-
-func (v *UnstableMcpServerSse) Validate() error {
-	if v.Headers == nil {
-		return errors.New("headers is required")
-	}
-	for i := range v.Headers {
-		if err := v.Headers[i].Validate(); err != nil {
-			return fmt.Errorf("headers[%d]: %w", i, err)
-		}
-	}
-	return nil
-}
-
-// Stdio transport configuration for MCP.
-type UnstableMcpServerStdio struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
-	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
-	// Command-line arguments to pass to the MCP server.
-	Args []string `json:"args"`
-	// Absolute path to the MCP server executable.
-	Command string `json:"command"`
-	// Environment variables to set when launching the MCP server.
-	Env []UnstableEnvVariable `json:"env"`
-	// Human-readable name identifying this MCP server.
-	Name string `json:"name"`
-}
-
-func (v *UnstableMcpServerStdio) fields() any {
-	type Plain UnstableMcpServerStdio
-	return (*Plain)(v)
-}
-
-var unstableMcpServerStdioMembers = []member{{name: "args", null: true, items: true}, {name: "command"}, {name: "env", null: true}, {name: "name"}}
-
-func (v *UnstableMcpServerStdio) members() []member {
-	return unstableMcpServerStdioMembers
-}
-
-func (v *UnstableMcpServerStdio) Validate() error {
-	if v.Args == nil {
-		return errors.New("args is required")
-	}
-	if v.Env == nil {
-		return errors.New("env is required")
-	}
-	for i := range v.Env {
-		if err := v.Env[i].Validate(); err != nil {
-			return fmt.Errorf("env[%d]: %w", i, err)
-		}
-	}
-	return nil
-}
 
 // **UNSTABLE**
 //
@@ -15976,17 +14835,17 @@ type UnstableMessageMcpNotification struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The inner MCP method name.
 	Method string `json:"method"`
 	// Optional inner MCP params.
 	//
 	// If omitted or set to 'null', the inner MCP message has no params.
-	Params map[string]any `json:"params,omitzero"`
+	Params map[string]jsontext.Value `json:"params,omitzero"`
 	// The identifier of the active inner MCP request.
 	RequestId UnstableMcpRequestId `json:"requestId"`
 	// The declared ACP MCP server handling the associated request.
-	ServerId UnstableMcpServerAcpId `json:"serverId"`
+	ServerId McpServerAcpId `json:"serverId"`
 }
 
 func (v *UnstableMessageMcpNotification) fields() any {
@@ -16029,17 +14888,17 @@ type UnstableMessageMcpRequest struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The inner MCP method name.
 	Method string `json:"method"`
 	// Optional inner MCP params.
 	//
 	// If omitted or set to 'null', the inner MCP message has no params.
-	Params map[string]any `json:"params,omitzero"`
+	Params map[string]jsontext.Value `json:"params,omitzero"`
 	// The caller-generated identifier for the inner MCP request.
 	RequestId UnstableMcpRequestId `json:"requestId"`
 	// The declared ACP MCP server receiving this request.
-	ServerId UnstableMcpServerAcpId `json:"serverId"`
+	ServerId McpServerAcpId `json:"serverId"`
 	// The session whose work caused this request. It is the 'sessionId' the
 	// Agent uses on 'session/update' for that work. For a child session's work,
 	// that is the child's ID.
@@ -16048,7 +14907,7 @@ type UnstableMessageMcpRequest struct {
 	// no session. The Agent SHOULD include it when it knows the session, and
 	// MUST NOT send another session's ID when it does not. A provider that
 	// needs the session to run the request MAY reject a request without it.
-	SessionId *UnstableSessionId `json:"sessionId,omitzero"`
+	SessionId *SessionId `json:"sessionId,omitzero"`
 	// The tool call in that session that this request is part of. It is the
 	// 'toolCallId' the Agent uses to report the call in 'session/update'. The
 	// Agent SHOULD report the tool call before it sends the request.
@@ -16101,9 +14960,9 @@ func (v *UnstableMessageMcpRequest) Validate() error {
 // An opaque inner MCP result.
 type UnstableMessageMcpResult struct {
 	// Optional ACP carrier metadata.
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Required, even if JSON null.
-	Result any `json:"result"`
+	Result jsontext.Value `json:"result"`
 }
 
 func (v *UnstableMessageMcpResult) fields() any {
@@ -16124,7 +14983,7 @@ func (v *UnstableMessageMcpResult) Validate() error {
 // A structured inner MCP error.
 type UnstableMessageMcpError struct {
 	// Optional ACP carrier metadata.
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Required, non-null MCP error object.
 	Error UnstableMcpError `json:"error"`
 }
@@ -16160,6 +15019,9 @@ func (u *UnstableMessageMcpResponse) UnmarshalJSONFrom(dec *jsontext.Decoder) er
 		return err
 	}
 	opts := dec.Options()
+	if b.Kind() == 'n' {
+		return errors.New("UnstableMessageMcpResponse: null is no variant")
+	}
 	t := variants{union: "UnstableMessageMcpResponse"}
 	if names, ok := objectMembers(b); ok {
 		if names.has("result") && t.fits("Result", decodeVariant(b, &u.Result, opts)) {
@@ -16228,7 +15090,7 @@ type UnstableProviderCurrentConfig struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Protocol currently used by this provider.
 	ApiType UnstableLlmProtocol `json:"apiType"`
 	// Base URL currently used by this provider.
@@ -16271,7 +15133,7 @@ type UnstableProviderInfo struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Current effective non-secret routing config.
 	// Null or omitted means provider is disabled.
 	Current *UnstableProviderCurrentConfig `json:"current,omitzero"`
@@ -16333,7 +15195,7 @@ type UnstableQuotaMeter struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Human-readable name for the meter, suitable for display on its own as plain text,
 	// for example '5-hour limit'.
 	//
@@ -16451,7 +15313,7 @@ type UnstableQuotaPool struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Short plain-text description shown with the label, for example the reason the pool
 	// is unavailable.
 	//
@@ -16551,7 +15413,7 @@ type UnstableQuotaStatusRequest struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *UnstableQuotaStatusRequest) Validate() error {
@@ -16572,7 +15434,7 @@ type UnstableQuotaStatusResponse struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Every quota pool the Agent knows about, in display order.
 	//
 	// Required. An empty list means the Agent has no quota data for the accounts it uses.
@@ -16628,7 +15490,7 @@ type UnstableQuotaStatusUpdateNotification struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Every quota pool the Agent knows about, in display order.
 	//
 	// Required. An empty list means the Agent has no quota data for the accounts it uses.
@@ -16657,524 +15519,6 @@ func (v *UnstableQuotaStatusUpdateNotification) members() []member {
 func (v *UnstableQuotaStatusUpdateNotification) Validate() error {
 	if v.Pools == nil {
 		return errors.New("pools is required")
-	}
-	return nil
-}
-
-// A resource that the server is capable of reading, included in a prompt or tool call result.
-type UnstableResourceLink struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
-	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
-	// Optional annotations that help clients decide how to display or route this content.
-	Annotations *UnstableAnnotations `json:"annotations,omitzero"`
-	// Optional human-readable details shown with this protocol object.
-	Description *string `json:"description,omitzero"`
-	// MIME type describing the encoded media payload.
-	MimeType *string `json:"mimeType,omitzero"`
-	// Human-readable name shown for this protocol object.
-	Name string `json:"name"`
-	// Optional size of the linked resource in bytes, if known.
-	Size *int `json:"size,omitzero"`
-	// Optional display title for end-user UI.
-	Title *string `json:"title,omitzero"`
-	// URI associated with this resource or media payload.
-	Uri string `json:"uri"`
-}
-
-func (v *UnstableResourceLink) fields() any {
-	type Plain UnstableResourceLink
-	return &struct {
-		*Plain
-		Annotations lenient[*UnstableAnnotations] `json:"annotations"`
-		Description lenient[*string]              `json:"description"`
-		MimeType    lenient[*string]              `json:"mimeType"`
-		Size        lenient[*int]                 `json:"size"`
-		Title       lenient[*string]              `json:"title"`
-	}{Plain: (*Plain)(v), Annotations: lenient[*UnstableAnnotations]{to: &v.Annotations}, Description: lenient[*string]{to: &v.Description}, MimeType: lenient[*string]{to: &v.MimeType}, Size: lenient[*int]{to: &v.Size}, Title: lenient[*string]{to: &v.Title}}
-}
-
-// UnmarshalJSONFrom implements json.UnmarshalerFrom.
-func (v *UnstableResourceLink) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return json.UnmarshalDecode(dec, v.fields())
-}
-
-var unstableResourceLinkMembers = []member{{name: "name"}, {name: "uri"}}
-
-func (v *UnstableResourceLink) members() []member {
-	return unstableResourceLinkMembers
-}
-
-func (v *UnstableResourceLink) Validate() error {
-	return nil
-}
-
-// A session configuration option selector and its current state.
-// Single-value selector (dropdown).
-type UnstableSessionConfigOptionSelect struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
-	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
-	// Optional semantic category for this option (UX only).
-	Category *SessionConfigOptionCategory `json:"category,omitzero"`
-	// The currently selected value.
-	CurrentValue SessionConfigValueId `json:"currentValue"`
-	// Optional description for the Client to display to the user.
-	Description *string `json:"description,omitzero"`
-	// Unique identifier for the configuration option.
-	Id SessionConfigId `json:"id"`
-	// Human-readable label for the option.
-	Name string `json:"name"`
-	// The set of selectable options.
-	Options UnstableSessionConfigSelectOptions `json:"options"`
-	Type    string                             `json:"type"`
-}
-
-func (v *UnstableSessionConfigOptionSelect) fields() any {
-	type Plain UnstableSessionConfigOptionSelect
-	return &struct {
-		*Plain
-		Category    lenient[*SessionConfigOptionCategory] `json:"category"`
-		Description lenient[*string]                      `json:"description"`
-	}{Plain: (*Plain)(v), Category: lenient[*SessionConfigOptionCategory]{to: &v.Category}, Description: lenient[*string]{to: &v.Description}}
-}
-
-// UnmarshalJSONFrom implements json.UnmarshalerFrom.
-func (v *UnstableSessionConfigOptionSelect) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return json.UnmarshalDecode(dec, v.fields())
-}
-
-var unstableSessionConfigOptionSelectMembers = []member{{name: "currentValue"}, {name: "id"}, {name: "name"}, {name: "options"}, {name: "type"}}
-
-func (v *UnstableSessionConfigOptionSelect) members() []member {
-	return unstableSessionConfigOptionSelectMembers
-}
-
-func (v *UnstableSessionConfigOptionSelect) Validate() error {
-	if v.CurrentValue == "" {
-		return errors.New("currentValue is required")
-	}
-	if v.Id == "" {
-		return errors.New("id is required")
-	}
-	if err := v.Options.Validate(); err != nil {
-		return fmt.Errorf("options: %w", err)
-	}
-	return nil
-}
-
-// Boolean on/off toggle.
-type UnstableSessionConfigOptionBoolean struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
-	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
-	// Optional semantic category for this option (UX only).
-	Category *SessionConfigOptionCategory `json:"category,omitzero"`
-	// The current value of the boolean option.
-	CurrentValue bool `json:"currentValue"`
-	// Optional description for the Client to display to the user.
-	Description *string `json:"description,omitzero"`
-	// Unique identifier for the configuration option.
-	Id SessionConfigId `json:"id"`
-	// Human-readable label for the option.
-	Name string `json:"name"`
-	Type string `json:"type"`
-}
-
-func (v *UnstableSessionConfigOptionBoolean) fields() any {
-	type Plain UnstableSessionConfigOptionBoolean
-	return &struct {
-		*Plain
-		Category    lenient[*SessionConfigOptionCategory] `json:"category"`
-		Description lenient[*string]                      `json:"description"`
-	}{Plain: (*Plain)(v), Category: lenient[*SessionConfigOptionCategory]{to: &v.Category}, Description: lenient[*string]{to: &v.Description}}
-}
-
-// UnmarshalJSONFrom implements json.UnmarshalerFrom.
-func (v *UnstableSessionConfigOptionBoolean) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return json.UnmarshalDecode(dec, v.fields())
-}
-
-var unstableSessionConfigOptionBooleanMembers = []member{{name: "currentValue"}, {name: "id"}, {name: "name"}, {name: "type"}}
-
-func (v *UnstableSessionConfigOptionBoolean) members() []member {
-	return unstableSessionConfigOptionBooleanMembers
-}
-
-func (v *UnstableSessionConfigOptionBoolean) Validate() error {
-	if v.Id == "" {
-		return errors.New("id is required")
-	}
-	return nil
-}
-
-type UnstableSessionConfigOption struct {
-	// Single-value selector (dropdown).
-	Select *UnstableSessionConfigOptionSelect `json:"-"`
-	// Boolean on/off toggle.
-	Boolean *UnstableSessionConfigOptionBoolean `json:"-"`
-}
-
-func (u *UnstableSessionConfigOption) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	b, err := dec.ReadValue()
-	if err != nil {
-		return err
-	}
-	opts := dec.Options()
-	t := variants{union: "UnstableSessionConfigOption"}
-	var disc struct {
-		Value string `json:"type"`
-	}
-	_ = json.Unmarshal(b, &disc)
-	switch disc.Value {
-	case "select":
-		if t.fits("Select", decodeVariant(b, &u.Select, opts)) {
-			return nil
-		}
-	case "boolean":
-		if t.fits("Boolean", decodeVariant(b, &u.Boolean, opts)) {
-			return nil
-		}
-	}
-	if names, ok := objectMembers(b); ok {
-		if names.has("type") && names.has("currentValue") && names.has("options") && disc.Value == "" && t.fits("Select", decodeVariant(b, &u.Select, opts)) {
-			return nil
-		}
-		if names.has("type") && names.has("currentValue") && disc.Value == "" && t.fits("Boolean", decodeVariant(b, &u.Boolean, opts)) {
-			return nil
-		}
-	}
-	if t.err != nil {
-		return t.err
-	}
-	if disc.Value == "" && t.fits("Select", decodeVariant(b, &u.Select, opts)) {
-		return nil
-	}
-	if disc.Value == "" && t.fits("Boolean", decodeVariant(b, &u.Boolean, opts)) {
-		return nil
-	}
-	return t.failed()
-}
-
-func (u UnstableSessionConfigOption) MarshalJSONTo(enc *jsontext.Encoder) error {
-	if u.Select != nil {
-		v := *u.Select
-		v.Type = "select"
-		return json.MarshalEncode(enc, &v)
-	}
-	if u.Boolean != nil {
-		v := *u.Boolean
-		v.Type = "boolean"
-		return json.MarshalEncode(enc, &v)
-	}
-	return errors.New("UnstableSessionConfigOption: no variant is set")
-}
-
-func (u *UnstableSessionConfigOption) Validate() error {
-	var count int
-	if u.Select != nil {
-		count++
-	}
-	if u.Boolean != nil {
-		count++
-	}
-	if count != 1 {
-		return errors.New("UnstableSessionConfigOption must have exactly one variant set")
-	}
-	if u.Select != nil {
-		if err := u.Select.Validate(); err != nil {
-			return err
-		}
-	}
-	if u.Boolean != nil {
-		if err := u.Boolean.Validate(); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// A single-value selector (dropdown) session configuration option payload.
-type UnstableSessionConfigSelect struct {
-	// The currently selected value.
-	CurrentValue SessionConfigValueId `json:"currentValue"`
-	// The set of selectable options.
-	Options UnstableSessionConfigSelectOptions `json:"options"`
-}
-
-func (v *UnstableSessionConfigSelect) fields() any {
-	type Plain UnstableSessionConfigSelect
-	return (*Plain)(v)
-}
-
-var unstableSessionConfigSelectMembers = []member{{name: "currentValue"}, {name: "options"}}
-
-func (v *UnstableSessionConfigSelect) members() []member {
-	return unstableSessionConfigSelectMembers
-}
-
-func (v *UnstableSessionConfigSelect) Validate() error {
-	if v.CurrentValue == "" {
-		return errors.New("currentValue is required")
-	}
-	if err := v.Options.Validate(); err != nil {
-		return fmt.Errorf("options: %w", err)
-	}
-	return nil
-}
-
-// A group of possible values for a session configuration option.
-type UnstableSessionConfigSelectGroup struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
-	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
-	// Unique identifier for this group.
-	Group SessionConfigGroupId `json:"group"`
-	// Human-readable label for this group.
-	Name string `json:"name"`
-	// The set of option values in this group.
-	Options []UnstableSessionConfigSelectOption `json:"options"`
-}
-
-func (v *UnstableSessionConfigSelectGroup) fields() any {
-	type Plain UnstableSessionConfigSelectGroup
-	return &struct {
-		*Plain
-		Options lenientList[UnstableSessionConfigSelectOption] `json:"options"`
-	}{Plain: (*Plain)(v), Options: lenientList[UnstableSessionConfigSelectOption]{to: &v.Options}}
-}
-
-// UnmarshalJSONFrom implements json.UnmarshalerFrom.
-func (v *UnstableSessionConfigSelectGroup) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return json.UnmarshalDecode(dec, v.fields())
-}
-
-var unstableSessionConfigSelectGroupMembers = []member{{name: "group"}, {name: "name"}, {name: "options", null: true}}
-
-func (v *UnstableSessionConfigSelectGroup) members() []member {
-	return unstableSessionConfigSelectGroupMembers
-}
-
-func (v *UnstableSessionConfigSelectGroup) Validate() error {
-	if v.Group == "" {
-		return errors.New("group is required")
-	}
-	if v.Options == nil {
-		return errors.New("options is required")
-	}
-	return nil
-}
-
-// A possible value for a session configuration option.
-type UnstableSessionConfigSelectOption struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
-	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
-	// Optional description for this option value.
-	Description *string `json:"description,omitzero"`
-	// Human-readable label for this option value.
-	Name string `json:"name"`
-	// Unique identifier for this option value.
-	Value SessionConfigValueId `json:"value"`
-}
-
-func (v *UnstableSessionConfigSelectOption) fields() any {
-	type Plain UnstableSessionConfigSelectOption
-	return &struct {
-		*Plain
-		Description lenient[*string] `json:"description"`
-	}{Plain: (*Plain)(v), Description: lenient[*string]{to: &v.Description}}
-}
-
-// UnmarshalJSONFrom implements json.UnmarshalerFrom.
-func (v *UnstableSessionConfigSelectOption) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return json.UnmarshalDecode(dec, v.fields())
-}
-
-var unstableSessionConfigSelectOptionMembers = []member{{name: "name"}, {name: "value"}}
-
-func (v *UnstableSessionConfigSelectOption) members() []member {
-	return unstableSessionConfigSelectOptionMembers
-}
-
-func (v *UnstableSessionConfigSelectOption) Validate() error {
-	if v.Value == "" {
-		return errors.New("value is required")
-	}
-	return nil
-}
-
-// Possible values for a session configuration option.
-// A flat list of options with no grouping.
-type UnstableSessionConfigSelectOptionsUngrouped []UnstableSessionConfigSelectOption
-
-// A list of options grouped under headers.
-type UnstableSessionConfigSelectOptionsGrouped []UnstableSessionConfigSelectGroup
-
-type UnstableSessionConfigSelectOptions struct {
-	// A flat list of options with no grouping.
-	Ungrouped *UnstableSessionConfigSelectOptionsUngrouped `json:"-"`
-	// A list of options grouped under headers.
-	Grouped *UnstableSessionConfigSelectOptionsGrouped `json:"-"`
-}
-
-func (u *UnstableSessionConfigSelectOptions) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	b, err := dec.ReadValue()
-	if err != nil {
-		return err
-	}
-	opts := dec.Options()
-	t := variants{union: "UnstableSessionConfigSelectOptions"}
-	if items, ok := arrayItemMembers(b); ok {
-		if items.allHave("name", "value") && t.fits("Ungrouped", decodeVariant(b, &u.Ungrouped, opts)) {
-			return nil
-		}
-		if items.allHave("group", "name", "options") && t.fits("Grouped", decodeVariant(b, &u.Grouped, opts)) {
-			return nil
-		}
-	}
-	if t.err != nil {
-		return t.err
-	}
-	if t.fits("Ungrouped", decodeVariant(b, &u.Ungrouped, opts)) {
-		return nil
-	}
-	if t.fits("Grouped", decodeVariant(b, &u.Grouped, opts)) {
-		return nil
-	}
-	return t.failed()
-}
-
-func (u UnstableSessionConfigSelectOptions) MarshalJSONTo(enc *jsontext.Encoder) error {
-	if u.Ungrouped != nil {
-		return json.MarshalEncode(enc, u.Ungrouped)
-	}
-	if u.Grouped != nil {
-		return json.MarshalEncode(enc, u.Grouped)
-	}
-	return errors.New("UnstableSessionConfigSelectOptions: no variant is set")
-}
-
-func (u *UnstableSessionConfigSelectOptions) Validate() error {
-	var count int
-	if u.Ungrouped != nil {
-		count++
-	}
-	if u.Grouped != nil {
-		count++
-	}
-	if count == 0 {
-		return errors.New("UnstableSessionConfigSelectOptions has no variant set")
-	}
-	return nil
-}
-
-// A unique identifier for a conversation session between a client and agent.
-//
-// Each session has its own context, conversation history, and state, so one
-// agent can run several independent sessions.
-//
-// See protocol docs: [Session ID](https://agentclientprotocol.com/protocol/v1/draft/session-setup#session-id)
-type UnstableSessionId string
-
-// A mode the agent can operate in.
-//
-// See protocol docs: [Session Modes](https://agentclientprotocol.com/protocol/v1/draft/session-modes)
-type UnstableSessionMode struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
-	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
-	// Optional human-readable details shown with this protocol object.
-	Description *string `json:"description,omitzero"`
-	// Stable identifier used to refer to this protocol object in later messages.
-	Id SessionModeId `json:"id"`
-	// Human-readable name shown for this protocol object.
-	Name string `json:"name"`
-}
-
-func (v *UnstableSessionMode) fields() any {
-	type Plain UnstableSessionMode
-	return &struct {
-		*Plain
-		Description lenient[*string] `json:"description"`
-	}{Plain: (*Plain)(v), Description: lenient[*string]{to: &v.Description}}
-}
-
-// UnmarshalJSONFrom implements json.UnmarshalerFrom.
-func (v *UnstableSessionMode) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return json.UnmarshalDecode(dec, v.fields())
-}
-
-var unstableSessionModeMembers = []member{{name: "id"}, {name: "name"}}
-
-func (v *UnstableSessionMode) members() []member {
-	return unstableSessionModeMembers
-}
-
-func (v *UnstableSessionMode) Validate() error {
-	if v.Id == "" {
-		return errors.New("id is required")
-	}
-	return nil
-}
-
-// The set of modes and the one currently active.
-type UnstableSessionModeState struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
-	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
-	// The set of modes that the Agent can operate in
-	AvailableModes []UnstableSessionMode `json:"availableModes"`
-	// The current mode the Agent is in.
-	CurrentModeId SessionModeId `json:"currentModeId"`
-}
-
-func (v *UnstableSessionModeState) fields() any {
-	type Plain UnstableSessionModeState
-	return &struct {
-		*Plain
-		AvailableModes lenientList[UnstableSessionMode] `json:"availableModes"`
-	}{Plain: (*Plain)(v), AvailableModes: lenientList[UnstableSessionMode]{to: &v.AvailableModes}}
-}
-
-// UnmarshalJSONFrom implements json.UnmarshalerFrom.
-func (v *UnstableSessionModeState) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return json.UnmarshalDecode(dec, v.fields())
-}
-
-var unstableSessionModeStateMembers = []member{{name: "availableModes", null: true}, {name: "currentModeId"}}
-
-func (v *UnstableSessionModeState) members() []member {
-	return unstableSessionModeStateMembers
-}
-
-func (v *UnstableSessionModeState) Validate() error {
-	if v.AvailableModes == nil {
-		return errors.New("availableModes is required")
-	}
-	if v.CurrentModeId == "" {
-		return errors.New("currentModeId is required")
 	}
 	return nil
 }
@@ -17208,9 +15552,9 @@ type UnstableSessionStatusRequest struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The ID of the session to check.
-	SessionId UnstableSessionId `json:"sessionId"`
+	SessionId SessionId `json:"sessionId"`
 }
 
 func (v *UnstableSessionStatusRequest) fields() any {
@@ -17245,7 +15589,7 @@ type UnstableSessionStatusResponse struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Whether the Agent has the session in memory.
 	//
 	// Required. Clients MUST treat a value they do not recognize as 'saved'.
@@ -17283,14 +15627,14 @@ type UnstableSetProviderRequest struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Protocol type for this provider.
 	ApiType UnstableLlmProtocol `json:"apiType"`
 	// Base URL for requests sent through this provider.
 	BaseUrl string `json:"baseUrl"`
 	// Full headers map for this provider.
 	// May include authorization, routing, or other integration-specific headers.
-	Headers map[string]any `json:"headers,omitzero"`
+	Headers map[string]string `json:"headers,omitzero"`
 	// Provider ID to configure.
 	ProviderId UnstableProviderId `json:"providerId"`
 }
@@ -17300,7 +15644,7 @@ func (v *UnstableSetProviderRequest) fields() any {
 	return (*Plain)(v)
 }
 
-var unstableSetProviderRequestMembers = []member{{name: "apiType"}, {name: "baseUrl"}, {name: "providerId"}}
+var unstableSetProviderRequestMembers = []member{{name: "apiType"}, {name: "baseUrl"}, {name: "headers", optional: true, null: true, items: true}, {name: "providerId"}}
 
 func (v *UnstableSetProviderRequest) members() []member {
 	return unstableSetProviderRequestMembers
@@ -17327,142 +15671,10 @@ type UnstableSetProviderResponse struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *UnstableSetProviderResponse) Validate() error {
-	return nil
-}
-
-// Client-provided system-level instructions for a session.
-//
-// Clients MUST only send this when the Agent advertises
-// 'sessionCapabilities.systemPrompt'. Agents that cannot apply it, for example
-// because of an unadvertised mode or an unsupported content block type, MUST
-// return an error instead of creating, loading, or resuming the session.
-type UnstableSystemPrompt struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
-	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
-	// The system prompt content.
-	//
-	// Agents advertising the capability MUST accept 'text' content blocks.
-	// Clients MUST NOT send other content block types until a future
-	// capability allows them, and Agents MUST return an error for content
-	// blocks they do not support.
-	//
-	// Clients MUST NOT send an empty array. Agents MAY reject one with
-	// '-32602' without creating, loading, or resuming the session.
-	Content []UnstableContentBlock `json:"content"`
-	// How the Agent combines 'content' with its own instructions.
-	//
-	// Required. Agents MUST return an error for a mode they do not support rather than
-	// treating it as 'append' or 'override'.
-	Mode SystemPromptMode `json:"mode"`
-}
-
-func (v *UnstableSystemPrompt) fields() any {
-	type Plain UnstableSystemPrompt
-	return (*Plain)(v)
-}
-
-var unstableSystemPromptMembers = []member{{name: "content"}, {name: "mode"}}
-
-func (v *UnstableSystemPrompt) members() []member {
-	return unstableSystemPromptMembers
-}
-
-func (v *UnstableSystemPrompt) Validate() error {
-	if v.Content == nil {
-		return errors.New("content is required")
-	}
-	for i := range v.Content {
-		if err := v.Content[i].Validate(); err != nil {
-			return fmt.Errorf("content[%d]: %w", i, err)
-		}
-	}
-	if v.Mode == "" {
-		return errors.New("mode is required")
-	}
-	return nil
-}
-
-// Text provided to or from an LLM.
-type UnstableTextContent struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
-	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
-	// Optional annotations that help clients decide how to display or route this content.
-	Annotations *UnstableAnnotations `json:"annotations,omitzero"`
-	// Text payload carried by this content block.
-	Text string `json:"text"`
-}
-
-func (v *UnstableTextContent) fields() any {
-	type Plain UnstableTextContent
-	return &struct {
-		*Plain
-		Annotations lenient[*UnstableAnnotations] `json:"annotations"`
-	}{Plain: (*Plain)(v), Annotations: lenient[*UnstableAnnotations]{to: &v.Annotations}}
-}
-
-// UnmarshalJSONFrom implements json.UnmarshalerFrom.
-func (v *UnstableTextContent) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return json.UnmarshalDecode(dec, v.fields())
-}
-
-var unstableTextContentMembers = []member{{name: "text"}}
-
-func (v *UnstableTextContent) members() []member {
-	return unstableTextContentMembers
-}
-
-func (v *UnstableTextContent) Validate() error {
-	return nil
-}
-
-// Text-based resource contents.
-type UnstableTextResourceContents struct {
-	// The _meta property is reserved by ACP to allow clients and agents to attach additional
-	// metadata to their interactions. Implementations MUST NOT make assumptions about values at
-	// these keys.
-	//
-	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
-	// MIME type describing the encoded media payload.
-	MimeType *string `json:"mimeType,omitzero"`
-	// Text payload carried by this content block.
-	Text string `json:"text"`
-	// URI associated with this resource or media payload.
-	Uri string `json:"uri"`
-}
-
-func (v *UnstableTextResourceContents) fields() any {
-	type Plain UnstableTextResourceContents
-	return &struct {
-		*Plain
-		MimeType lenient[*string] `json:"mimeType"`
-	}{Plain: (*Plain)(v), MimeType: lenient[*string]{to: &v.MimeType}}
-}
-
-// UnmarshalJSONFrom implements json.UnmarshalerFrom.
-func (v *UnstableTextResourceContents) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	return json.UnmarshalDecode(dec, v.fields())
-}
-
-var unstableTextResourceContentsMembers = []member{{name: "text"}, {name: "uri"}}
-
-func (v *UnstableTextResourceContents) members() []member {
-	return unstableTextResourceContentsMembers
-}
-
-func (v *UnstableTextResourceContents) Validate() error {
 	return nil
 }
 
@@ -17485,9 +15697,9 @@ type UnstableUnarchiveSessionRequest struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The ID of the session to unarchive.
-	SessionId UnstableSessionId `json:"sessionId"`
+	SessionId SessionId `json:"sessionId"`
 }
 
 func (v *UnstableUnarchiveSessionRequest) fields() any {
@@ -17519,7 +15731,7 @@ type UnstableUnarchiveSessionResponse struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *UnstableUnarchiveSessionResponse) Validate() error {
@@ -17533,7 +15745,7 @@ type UnstructuredCommandInput struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// A hint to display when the input hasn't been provided yet
 	Hint string `json:"hint"`
 }
@@ -17573,46 +15785,46 @@ type Usage struct {
 	// Implementations MUST NOT assign meaning to keys they do not recognize.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Input tokens read from the prompt cache. Part of 'inputTokens'.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting this count.
-	CachedReadTokens *int `json:"cachedReadTokens,omitzero"`
+	CachedReadTokens *int64 `json:"cachedReadTokens,omitzero"`
 	// Input tokens written to the prompt cache. Part of 'inputTokens'.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting this count.
-	CachedWriteTokens *int `json:"cachedWriteTokens,omitzero"`
+	CachedWriteTokens *int64 `json:"cachedWriteTokens,omitzero"`
 	// All input tokens, including cached input. Part of 'totalTokens'.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting this count.
 	// Agents SHOULD send it when they know it.
-	InputTokens *int `json:"inputTokens,omitzero"`
+	InputTokens *int64 `json:"inputTokens,omitzero"`
 	// All generated tokens, including reasoning. Part of 'totalTokens'.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting this count.
 	// Agents SHOULD send it when they know it.
-	OutputTokens *int `json:"outputTokens,omitzero"`
+	OutputTokens *int64 `json:"outputTokens,omitzero"`
 	// Output tokens spent on thoughts or reasoning. Part of 'outputTokens'.
 	//
 	// Optional. Omitted and 'null' are equivalent and mean the Agent is not reporting this count.
-	ThoughtTokens *int `json:"thoughtTokens,omitzero"`
+	ThoughtTokens *int64 `json:"thoughtTokens,omitzero"`
 	// All tokens processed: input plus output.
 	//
 	// Required and non-null. An Agent that sends both 'inputTokens' and 'outputTokens'
 	// MUST send a 'totalTokens' equal to their sum.
-	TotalTokens int `json:"totalTokens"`
+	TotalTokens int64 `json:"totalTokens"`
 }
 
 func (v *Usage) fields() any {
 	type Plain Usage
 	return &struct {
 		*Plain
-		CachedReadTokens  lenient[*int] `json:"cachedReadTokens"`
-		CachedWriteTokens lenient[*int] `json:"cachedWriteTokens"`
-		InputTokens       lenient[*int] `json:"inputTokens"`
-		OutputTokens      lenient[*int] `json:"outputTokens"`
-		ThoughtTokens     lenient[*int] `json:"thoughtTokens"`
-	}{Plain: (*Plain)(v), CachedReadTokens: lenient[*int]{to: &v.CachedReadTokens}, CachedWriteTokens: lenient[*int]{to: &v.CachedWriteTokens}, InputTokens: lenient[*int]{to: &v.InputTokens}, OutputTokens: lenient[*int]{to: &v.OutputTokens}, ThoughtTokens: lenient[*int]{to: &v.ThoughtTokens}}
+		CachedReadTokens  lenientInt `json:"cachedReadTokens"`
+		CachedWriteTokens lenientInt `json:"cachedWriteTokens"`
+		InputTokens       lenientInt `json:"inputTokens"`
+		OutputTokens      lenientInt `json:"outputTokens"`
+		ThoughtTokens     lenientInt `json:"thoughtTokens"`
+	}{Plain: (*Plain)(v), CachedReadTokens: lenientInt{to: &v.CachedReadTokens, min: 0, max: math.MaxInt64}, CachedWriteTokens: lenientInt{to: &v.CachedWriteTokens, min: 0, max: math.MaxInt64}, InputTokens: lenientInt{to: &v.InputTokens, min: 0, max: math.MaxInt64}, OutputTokens: lenientInt{to: &v.OutputTokens, min: 0, max: math.MaxInt64}, ThoughtTokens: lenientInt{to: &v.ThoughtTokens, min: 0, max: math.MaxInt64}}
 }
 
 // UnmarshalJSONFrom implements json.UnmarshalerFrom.
@@ -17627,6 +15839,9 @@ func (v *Usage) members() []member {
 }
 
 func (v *Usage) Validate() error {
+	if v.TotalTokens < 0 {
+		return errors.New("totalTokens must be at least 0")
+	}
 	return nil
 }
 
@@ -17637,7 +15852,7 @@ type UsageUpdate struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// Cumulative session cost (optional).
 	Cost *Cost `json:"cost,omitzero"`
 	// **UNSTABLE**
@@ -17650,9 +15865,9 @@ type UsageUpdate struct {
 	// as a whole.
 	CumulativeUsage Patch[CumulativeUsage] `json:"cumulativeUsage,omitzero"`
 	// Total context window size in tokens.
-	Size int `json:"size"`
+	Size int64 `json:"size"`
 	// Tokens currently in context.
-	Used int `json:"used"`
+	Used int64 `json:"used"`
 }
 
 func (v *UsageUpdate) fields() any {
@@ -17676,6 +15891,12 @@ func (v *UsageUpdate) members() []member {
 }
 
 func (v *UsageUpdate) Validate() error {
+	if v.Size < 0 {
+		return errors.New("size must be at least 0")
+	}
+	if v.Used < 0 {
+		return errors.New("used must be at least 0")
+	}
 	return nil
 }
 
@@ -17686,7 +15907,7 @@ type WaitForTerminalExitRequest struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The session ID for this request.
 	SessionId SessionId `json:"sessionId"`
 	// The ID of the terminal to wait for.
@@ -17721,9 +15942,9 @@ type WaitForTerminalExitResponse struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The process exit code (may be null if terminated by signal).
-	ExitCode *int `json:"exitCode,omitzero"`
+	ExitCode *int64 `json:"exitCode,omitzero"`
 	// The signal that terminated the process (may be null if exited normally).
 	Signal *string `json:"signal,omitzero"`
 }
@@ -17732,9 +15953,9 @@ func (v *WaitForTerminalExitResponse) fields() any {
 	type Plain WaitForTerminalExitResponse
 	return &struct {
 		*Plain
-		ExitCode lenient[*int]    `json:"exitCode"`
+		ExitCode lenientInt       `json:"exitCode"`
 		Signal   lenient[*string] `json:"signal"`
-	}{Plain: (*Plain)(v), ExitCode: lenient[*int]{to: &v.ExitCode}, Signal: lenient[*string]{to: &v.Signal}}
+	}{Plain: (*Plain)(v), ExitCode: lenientInt{to: &v.ExitCode, min: 0, max: 4294967295}, Signal: lenient[*string]{to: &v.Signal}}
 }
 
 // UnmarshalJSONFrom implements json.UnmarshalerFrom.
@@ -17755,7 +15976,7 @@ type WriteTextFileRequest struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 	// The text content to write to the file.
 	Content string `json:"content"`
 	// Absolute path to the file to write.
@@ -17789,7 +16010,7 @@ type WriteTextFileResponse struct {
 	// these keys.
 	//
 	// See protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v1/draft/extensibility)
-	Meta map[string]any `json:"_meta,omitzero"`
+	Meta Meta `json:"_meta,omitzero"`
 }
 
 func (v *WriteTextFileResponse) Validate() error {

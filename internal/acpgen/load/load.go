@@ -41,18 +41,27 @@ type Definition struct {
 	Required    []string               `json:"required"`
 	Enum        []any                  `json:"enum"`
 	Items       *Definition            `json:"items"`
-	Ref         string                 `json:"$ref"`
-	AnyOf       []*Definition          `json:"anyOf"`
-	OneOf       []*Definition          `json:"oneOf"`
-	AllOf       []*Definition          `json:"allOf"`
-	DocsIgnore  bool                   `json:"x-docs-ignore"`
-	Title       string                 `json:"title"`
-	Const       any                    `json:"const"`
-	XSide       string                 `json:"x-side"`
-	XMethod     string                 `json:"x-method"`
+	// AdditionalProperties is the schema of the members that Properties does
+	// not name.
+	AdditionalProperties *Definition   `json:"additionalProperties"`
+	Ref                  string        `json:"$ref"`
+	AnyOf                []*Definition `json:"anyOf"`
+	OneOf                []*Definition `json:"oneOf"`
+	AllOf                []*Definition `json:"allOf"`
+	DocsIgnore           bool          `json:"x-docs-ignore"`
+	Title                string        `json:"title"`
+	Const                any           `json:"const"`
+	XSide                string        `json:"x-side"`
+	XMethod              string        `json:"x-method"`
 	// Default holds the JSON Schema default value, when present.
 	// Used by generators to synthesize defaulting behavior.
 	Default any `json:"default"`
+	// Format, Minimum and Maximum give the range of an integer.
+	Format  string `json:"format"`
+	Minimum *int64 `json:"-"`
+	Maximum *int64 `json:"-"`
+	// IsMeta marks a _meta property.
+	IsMeta bool `json:"-"`
 	// MinLength is the JSON Schema minimum string length, when present.
 	MinLength *int `json:"minLength"`
 	// Discriminator specifies which property name distinguishes union variants.
@@ -89,6 +98,20 @@ func (d *Definition) UnmarshalJSON(b []byte) error {
 		return err
 	}
 	*d = Definition(a)
+	if meta := d.Properties["_meta"]; meta != nil {
+		meta.IsMeta = true
+	}
+	if t, ok := d.Type.(string); d.Type != nil && (!ok || t == "integer") {
+		// A number that is not a whole one, as a bound of a "number" is,
+		// stays out of these.
+		var bounds struct {
+			Minimum *int64 `json:"minimum"`
+			Maximum *int64 `json:"maximum"`
+		}
+		if json.Unmarshal(b, &bounds) == nil {
+			d.Minimum, d.Maximum = bounds.Minimum, bounds.Maximum
+		}
+	}
 	return nil
 }
 

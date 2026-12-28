@@ -30,7 +30,7 @@ func TestEmptyListIsKeptApartFromAbsent(t *testing.T) {
 		require.NoError(t, err)
 		require.JSONEq(t, line, string(encoded))
 	}
-	encoded, err := json.Marshal(SessionUpdate{ToolCallUpdate: &SessionToolCallUpdate{ToolCallId: "t", Content: []ToolCallContent{}}}, wireOptions)
+	encoded, err := json.Marshal(SessionUpdate{ToolCallUpdate: &SessionToolCallUpdate{ToolCallId: "t", Content: PatchSet([]ToolCallContent{})}}, wireOptions)
 	require.NoError(t, err)
 	require.JSONEq(t, `{"sessionUpdate":"tool_call_update","toolCallId":"t","content":[]}`, string(encoded))
 }

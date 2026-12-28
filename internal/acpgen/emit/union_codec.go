@@ -42,8 +42,8 @@ type variantInfo struct {
 	// anyDisc is set when the variant has the discriminator and takes any
 	// value of it.
 	anyDisc bool
-	// metaAnnotations is set when the variant has both _meta and annotations.
-	metaAnnotations bool
+	// raw is set when the variant holds any JSON.
+	raw bool
 }
 
 // emitUnionUnmarshal emits UnmarshalJSONFrom. A variant that fits the value
@@ -97,6 +97,16 @@ func emitUnionUnmarshal(f *File, name, discKey string, variants []variantInfo) {
 		// The caller's options, such as RejectUnknownMembers, apply to the variant.
 		g.Id("opts").Op(":=").Id("dec").Dot("Options").Call()
 
+		// Every Go type takes a null, as its zero value.
+		takesNull := false
+		for _, vi := range variants {
+			takesNull = takesNull || vi.isNull || vi.raw
+		}
+		if !takesNull {
+			g.If(ID("b").Dot("Kind").Call().Op("==").LitRune('n')).Block(
+				Return(Qual("errors", "New").Call(Lit(name + ": null is no variant"))),
+			)
+		}
 		for _, vi := range variants {
 			if vi.isNull {
 				g.If(ID("b").Dot("Kind").Call().Op("==").LitRune('n')).Block(
@@ -196,11 +206,6 @@ func emitUnionMarshal(f *File, name string, variants []variantInfo) {
 					for _, kv := range vi.constPairs {
 						gg.Id("v").Dot(util.ToExportedField(kv[0])).Op("=").Lit(kv[1])
 					}
-					if name == "ContentBlock" && vi.metaAnnotations {
-						// Preserve upstream's wire shaping during this migration.
-						gg.Id("v").Dot("Meta").Op("=").Nil()
-						gg.Id("v").Dot("Annotations").Op("=").Nil()
-					}
 					gg.Return(Qual(jsonPkg, "MarshalEncode").Call(ID("enc"), Op("&").Id("v")))
 				}
 			})
@@ -222,7 +227,7 @@ func omitOption(schema *load.Schema, t Code) string {
 		return zero
 	}
 	switch src {
-	case "string", "int", "float64", "bool", "any", "interface{}":
+	case "string", "int64", "float64", "bool", "jsontext.Value", "Meta":
 		return zero
 	}
 	def := schema.Defs[src]

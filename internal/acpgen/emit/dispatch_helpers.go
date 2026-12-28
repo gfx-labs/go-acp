@@ -15,11 +15,12 @@ func jInvInvalid() Code {
 // retToReqErr: wrap error to JSON-RPC request error
 func jRetToReqErr() Code { return Return(Nil(), ID("toReqErr").Call(ID("err"))) }
 
-// jUnmarshalValidate emits var p T; json.Unmarshal; p.Validate
+// jUnmarshalValidate emits var p T; json.Unmarshal; p.Validate for the agent.
+// It refuses params that lack a member the schema requires.
 func jUnmarshalValidate(typeName string) []Code {
 	return []Code{
 		Var().Id("p").Id(typeName),
-		If(List(ID("err")).Op(":=").Qual(jsonPkg, "Unmarshal").Call(ID("params"), Op("&").Id("p")), ID("err").Op("!=").Nil()).
+		If(List(ID("err")).Op(":=").Qual(jsonPkg, "Unmarshal").Call(ID("params"), Op("&").Id("p"), ID("requireMembers")), ID("err").Op("!=").Nil()).
 			Block(jInvInvalid()),
 		If(List(ID("err")).Op(":=").Id("p").Dot("Validate").Call(), ID("err").Op("!=").Nil()).
 			Block(jInvInvalid()),
@@ -27,8 +28,9 @@ func jUnmarshalValidate(typeName string) []Code {
 }
 
 // jUnmarshalCheck emits var p T; json.Unmarshal; p.Validate for the client.
-// The client talks to agents it does not control, so params that fail
-// Validate are logged at debug and still handled.
+// The client talks to agents it does not control, so a missing member reads
+// as its zero value, and params that fail Validate are logged at debug and
+// still handled.
 func jUnmarshalCheck(typeName string) []Code {
 	return []Code{
 		Var().Id("p").Id(typeName),

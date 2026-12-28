@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"strings"
 )
 
 // AgentSideConnection is the agent's end of an ACP connection. It passes the
@@ -12,6 +13,8 @@ import (
 type AgentSideConnection struct {
 	conn  *Connection
 	agent Agent
+	// initialized is used only on the goroutine that runs Serve.
+	initialized bool
 }
 
 // NewAgentSideConnection returns the agent's end of a connection that writes
@@ -22,10 +25,22 @@ type AgentSideConnection struct {
 // against the session's prompts with Arrival. The one exception is
 // initialize: it is handled in order, so it has finished before the agent
 // sees any later message, including one the client sent without waiting.
+//
+// Until an initialize has succeeded, the connection answers every other
+// request of the protocol with an invalid request error and drops its
+// notifications. Extension methods are let through: whoever registered one
+// decides what it needs.
 func NewAgentSideConnection(agent Agent, w io.Writer, r io.Reader, logger *slog.Logger, opts ...ConnectionOption) *AgentSideConnection {
 	a := &AgentSideConnection{agent: agent}
 	a.conn = NewConnection(a.handle, w, r, logger, opts...)
 	a.conn.inOrder = func(method string) bool { return method == AgentMethodInitialize }
+	a.conn.refuse = func(method string) *RequestError {
+		if a.initialized || method == AgentMethodInitialize || strings.HasPrefix(method, "_") {
+			return nil
+		}
+		return NewInvalidRequest(map[string]any{"error": "initialize must be called first"})
+	}
+	a.conn.answered = func(string) { a.initialized = true }
 	return a
 }
 

@@ -16,9 +16,11 @@ import acp "github.com/gfx-labs/go-acp"
 - `NewAgentSideConnection(agent, w, r, logger, opts...)`: the agent's end.
   It calls your `acp.Agent` for each client request and its methods call
   the client. A request or notification that fails its type's `Validate`
-  gets `-32602` before your method runs: a missing or empty required ID
-  such as `sessionId`, a missing required array, or a missing required
-  object or union, at any depth.
+  gets `-32602` before your method runs: a required member that is missing
+  or null, an empty ID such as `sessionId`, a null in a list of strings, or
+  an integer out of its range, at any depth. Until `initialize` has
+  succeeded, every other request of the protocol gets `-32600` and its
+  notifications are dropped. `_`-prefixed extension methods are let through.
 - `NewClientSideConnection(client, w, r, logger, opts...)`: the client's end. It
   calls your `acp.Client` for agent requests and `session/update`, and its
   methods (`Initialize`, `NewSession`, `LoadSession`, `Prompt`, `Cancel`,
@@ -34,6 +36,9 @@ import acp "github.com/gfx-labs/go-acp"
 - `Patch[T]` holds an update field for which null means clear, such as the
   `title` of a `session_info_update`: unset (absent), `PatchNull` or
   `PatchSet(v)`.
+- `Meta` is the `_meta` of a type. `Get` and `Set` decode and encode one
+  key. Values the schema leaves open, such as `rawInput` and the data of an
+  error, are `jsontext.Value`, so a number keeps every digit.
 - `acptest` drives an agent from a test with raw JSON lines.
 
 Requires Go 1.27 (`encoding/json/v2`). Dependencies: `valyala/bytebufferpool`,

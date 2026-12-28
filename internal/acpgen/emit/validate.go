@@ -2,6 +2,7 @@ package emit
 
 import (
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/gfx-labs/go-acp/internal/acpgen/ir"
@@ -77,6 +78,18 @@ func (v *validation) emitField(g *Group, fl validateField) {
 		return If(ID("err").Op(":=").Add(x).Dot("Validate").Call(), ID("err").Op("!=").Nil()).
 			Block(Return(Qual("fmt", "Errorf").Call(Lit(fl.name+": %w"), ID("err"))))
 	}
+	if b := boundsOf(v.schema, fl.prop); b != nil && !lenient {
+		n := field()
+		switch {
+		case strings.HasPrefix(src, "*"):
+			g.If(field().Op("!=").Nil()).Block(outOfRange(fl.name, Op("*").Add(n), b))
+		case strings.HasPrefix(src, "Patch["):
+			g.If(List(ID("x"), ID("ok")).Op(":=").Add(n).Dot("Value").Call(), ID("ok")).Block(outOfRange(fl.name, ID("x"), b))
+		default:
+			g.Add(outOfRange(fl.name, n, b))
+		}
+		return
+	}
 	switch {
 	case strings.HasPrefix(src, "Patch["):
 		elem := strings.TrimSuffix(strings.TrimPrefix(src, "Patch["), "]")
@@ -97,6 +110,16 @@ func (v *validation) emitField(g *Group, fl validateField) {
 					Block(Return(Qual("fmt", "Errorf").Call(Lit(fl.name+"[%d]: %w"), ID("i"), ID("err")))),
 			)
 		}
+	case strings.HasPrefix(src, "map[string]"):
+		if fl.required {
+			g.If(field().Op("==").Nil()).Block(required())
+		}
+		if !lenient && v.types[strings.TrimPrefix(src, "map[string]")] {
+			g.For(List(ID("name"), ID("x")).Op(":=").Range().Add(field())).Block(
+				If(ID("err").Op(":=").Id("x").Dot("Validate").Call(), ID("err").Op("!=").Nil()).
+					Block(Return(Qual("fmt", "Errorf").Call(Lit(fl.name+".%s: %w"), ID("name"), ID("err")))),
+			)
+		}
 	case !fl.required:
 	case v.strings[src]:
 		g.If(field().Op("==").Lit("")).Block(required())
@@ -107,6 +130,20 @@ func (v *validation) emitField(g *Group, fl validateField) {
 	case !lenient && v.types[src]:
 		g.Add(check(field()))
 	}
+}
+
+// outOfRange emits the check of an integer against its range.
+func outOfRange(name string, n Code, b *bounds) Code {
+	text := fmt.Sprintf("%s must be from %d to %d", name, b.min, b.max)
+	under, over := Add(n).Op("<").Add(b.minimum()), Add(n).Op(">").Add(b.maximum())
+	cond := under.Clone().Op("||").Add(over)
+	switch {
+	case b.max == math.MaxInt64:
+		text, cond = fmt.Sprintf("%s must be at least %d", name, b.min), under
+	case b.min == math.MinInt64:
+		text, cond = fmt.Sprintf("%s must be at most %d", name, b.max), over
+	}
+	return If(cond).Block(Return(Qual("errors", "New").Call(Lit(text))))
 }
 
 // emitUnion emits Validate for the union name: a oneOf union needs exactly

@@ -77,58 +77,14 @@ func TestMergeStableAndUnstable(t *testing.T) {
 		}
 	})
 
-	t.Run("transitive ref rewriting when referenced type is new or changed", func(t *testing.T) {
-		stableMeta := &Meta{Version: 1}
+	t.Run("shared definitions have one type, with the unstable shape", func(t *testing.T) {
+		wrapper := func() *Definition {
+			return &Definition{Type: "object", Properties: map[string]*Definition{"leaf": ref("Leaf")}}
+		}
 		stableSchema := &Schema{Defs: map[string]*Definition{
-			"FooParams": {Description: "stable params", Type: "object"},
+			"Wrapper": wrapper(),
+			"Leaf":    {Description: "stable leaf", Type: "object"},
 		}}
-
-		unstableMeta := &Meta{Version: 1, AgentMethods: map[string]string{"foo": "unstable/foo"}}
-		unstableSchema := &Schema{Defs: map[string]*Definition{
-			"FooRequest": {
-				Type:    "object",
-				XMethod: "unstable/foo",
-				XSide:   "agent",
-				Properties: map[string]*Definition{
-					"params": ref("FooParams"),
-				},
-			},
-			"FooParams": {Description: "unstable params", Type: "object"},
-		}}
-
-		_, combinedSchema := mustMerge(t, stableMeta, stableSchema, unstableMeta, unstableSchema)
-
-		if combinedSchema.Defs["UnstableFooParams"] == nil {
-			t.Fatalf("expected UnstableFooParams definition to be added")
-		}
-		unstableReq := combinedSchema.Defs["UnstableFooRequest"]
-		if unstableReq == nil {
-			t.Fatalf("expected UnstableFooRequest definition to be added")
-		}
-		if unstableReq.Properties == nil || unstableReq.Properties["params"] == nil {
-			t.Fatalf("expected UnstableFooRequest to have params property")
-		}
-		if got := unstableReq.Properties["params"].Ref; got != "#/$defs/UnstableFooParams" {
-			t.Fatalf("expected params ref rewritten to UnstableFooParams; got %q", got)
-		}
-		// Ensure we didn't mutate the unstable input schema in-place.
-		if got := unstableSchema.Defs["FooRequest"].Properties["params"].Ref; got != "#/$defs/FooParams" {
-			t.Fatalf("expected unstable input schema refs to remain unchanged; got %q", got)
-		}
-	})
-
-	t.Run("traverses unchanged intermediaries to reach changed descendants", func(t *testing.T) {
-		stableMeta := &Meta{Version: 1}
-		stableSchema := &Schema{Defs: map[string]*Definition{
-			"Wrapper": {
-				Type: "object",
-				Properties: map[string]*Definition{
-					"leaf": ref("Leaf"),
-				},
-			},
-			"Leaf": {Description: "stable leaf", Type: "object"},
-		}}
-
 		unstableMeta := &Meta{Version: 1, AgentMethods: map[string]string{"foo": "unstable/foo"}}
 		unstableSchema := &Schema{Defs: map[string]*Definition{
 			"FooRequest": {
@@ -137,39 +93,41 @@ func TestMergeStableAndUnstable(t *testing.T) {
 				XSide:   "agent",
 				Properties: map[string]*Definition{
 					"wrapper": ref("Wrapper"),
+					"extra":   ref("Extra"),
 				},
 			},
-			// Intentionally unchanged relative to stable.
-			"Wrapper": {
-				Type: "object",
-				Properties: map[string]*Definition{
-					"leaf": ref("Leaf"),
-				},
-			},
-			// Changed descendant reachable only through unchanged Wrapper.
-			"Leaf": {Description: "unstable leaf", Type: "object"},
+			"Wrapper": wrapper(),
+			// Changed, and reached only through the unchanged Wrapper.
+			"Leaf": {Description: "unstable leaf", Type: "object", Properties: map[string]*Definition{
+				"added": {Type: "object", AdditionalProperties: ref("Added")},
+			}},
+			"Added": {Type: "string"},
+			"Extra": {Type: "string"},
 		}}
 
-		_, combinedSchema := mustMerge(t, stableMeta, stableSchema, unstableMeta, unstableSchema)
+		_, combined := mustMerge(t, &Meta{Version: 1}, stableSchema, unstableMeta, unstableSchema)
 
-		unstableReq := combinedSchema.Defs["UnstableFooRequest"]
-		if unstableReq == nil {
-			t.Fatalf("expected UnstableFooRequest definition to be added")
+		if got := combined.Defs["Leaf"].Description; got != "unstable leaf" {
+			t.Fatalf("Leaf is not the unstable version: %q", got)
 		}
-		if got := unstableReq.Properties["wrapper"].Ref; got != "#/$defs/UnstableWrapper" {
-			t.Fatalf("expected wrapper ref rewritten to UnstableWrapper; got %q", got)
+		// What only the shared definition brings in keeps its name.
+		if combined.Defs["Added"] == nil {
+			t.Fatalf("expected Added to be there under its own name")
 		}
-
-		unstableWrapper := combinedSchema.Defs["UnstableWrapper"]
-		if unstableWrapper == nil {
-			t.Fatalf("expected UnstableWrapper definition to be added")
+		for _, name := range []string{"UnstableWrapper", "UnstableLeaf", "UnstableAdded", "Extra"} {
+			if combined.Defs[name] != nil {
+				t.Fatalf("did not expect %s", name)
+			}
 		}
-		if got := unstableWrapper.Properties["leaf"].Ref; got != "#/$defs/UnstableLeaf" {
-			t.Fatalf("expected leaf ref rewritten to UnstableLeaf; got %q", got)
+		request := combined.Defs["UnstableFooRequest"]
+		if got := request.Properties["wrapper"].Ref; got != "#/$defs/Wrapper" {
+			t.Fatalf("wrapper refers to %q", got)
 		}
-
-		if combinedSchema.Defs["UnstableLeaf"] == nil {
-			t.Fatalf("expected UnstableLeaf definition to be added")
+		if got := request.Properties["extra"].Ref; got != "#/$defs/UnstableExtra" || combined.Defs["UnstableExtra"] == nil {
+			t.Fatalf("extra refers to %q", got)
+		}
+		if got := unstableSchema.Defs["FooRequest"].Properties["extra"].Ref; got != "#/$defs/Extra" {
+			t.Fatalf("the unstable input schema was changed: %q", got)
 		}
 	})
 
@@ -207,62 +165,6 @@ func TestMergeStableAndUnstable(t *testing.T) {
 		}
 		if got := unstableReq.Properties["shared"].Ref; got != "#/$defs/Shared" {
 			t.Fatalf("expected shared ref to remain pointing at stable Shared; got %q", got)
-		}
-	})
-
-	t.Run("x-method/x-side cleared on unstable copy when x-method is stable wire method", func(t *testing.T) {
-		stableMeta := &Meta{Version: 1, AgentMethods: map[string]string{"stableThing": "stable/method"}}
-		stableSchema := &Schema{Defs: map[string]*Definition{
-			"StableThingRequest": {
-				Description: "stable StableThingRequest",
-				Type:        "object",
-				XMethod:     "stable/method",
-				XSide:       "agent",
-			},
-		}}
-
-		unstableMeta := &Meta{Version: 1, AgentMethods: map[string]string{"foo": "unstable/foo"}}
-		unstableSchema := &Schema{Defs: map[string]*Definition{
-			"FooRequest": {
-				Type:    "object",
-				XMethod: "unstable/foo",
-				XSide:   "agent",
-				Properties: map[string]*Definition{
-					"stable": ref("StableThingRequest"),
-				},
-			},
-			// Changed relative to stable, so it will be duplicated.
-			"StableThingRequest": {
-				Description: "unstable StableThingRequest",
-				Type:        "object",
-				XMethod:     "stable/method",
-				XSide:       "agent",
-			},
-		}}
-
-		_, combinedSchema := mustMerge(t, stableMeta, stableSchema, unstableMeta, unstableSchema)
-
-		unstableCopy := combinedSchema.Defs["UnstableStableThingRequest"]
-		if unstableCopy == nil {
-			t.Fatalf("expected UnstableStableThingRequest definition to be added")
-		}
-		if unstableCopy.XMethod != "" {
-			t.Fatalf("expected UnstableStableThingRequest.XMethod to be cleared; got %q", unstableCopy.XMethod)
-		}
-		if unstableCopy.XSide != "" {
-			t.Fatalf("expected UnstableStableThingRequest.XSide to be cleared; got %q", unstableCopy.XSide)
-		}
-		// The stable definition should keep its RPC markers.
-		if got := stableSchema.Defs["StableThingRequest"].XMethod; got != "stable/method" {
-			t.Fatalf("expected stable StableThingRequest to retain XMethod; got %q", got)
-		}
-
-		unstableReq := combinedSchema.Defs["UnstableFooRequest"]
-		if unstableReq == nil {
-			t.Fatalf("expected UnstableFooRequest definition to be added")
-		}
-		if got := unstableReq.Properties["stable"].Ref; got != "#/$defs/UnstableStableThingRequest" {
-			t.Fatalf("expected ref rewritten to UnstableStableThingRequest; got %q", got)
 		}
 	})
 

@@ -12,7 +12,7 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 	switch method {
 	case AgentMethodAuthLogin:
 		var p LoginAuthRequest
-		if err := json.Unmarshal(params, &p); err != nil {
+		if err := json.Unmarshal(params, &p, requireMembers); err != nil {
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if err := p.Validate(); err != nil {
@@ -25,7 +25,7 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 		return resp, nil
 	case AgentMethodAuthLogout:
 		var p LogoutAuthRequest
-		if err := json.Unmarshal(params, &p); err != nil {
+		if err := json.Unmarshal(params, &p, requireMembers); err != nil {
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if err := p.Validate(); err != nil {
@@ -38,7 +38,7 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 		return resp, nil
 	case AgentMethodAuthStatus:
 		var p AuthStatusRequest
-		if err := json.Unmarshal(params, &p); err != nil {
+		if err := json.Unmarshal(params, &p, requireMembers); err != nil {
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if err := p.Validate(); err != nil {
@@ -51,7 +51,7 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 		return resp, nil
 	case AgentMethodInitialize:
 		var p InitializeRequest
-		if err := json.Unmarshal(params, &p); err != nil {
+		if err := json.Unmarshal(params, &p, requireMembers); err != nil {
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if err := p.Validate(); err != nil {
@@ -64,7 +64,7 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 		return resp, nil
 	case AgentMethodMcpMessage:
 		var p UnstableMessageMcpNotification
-		if err := json.Unmarshal(params, &p); err != nil {
+		if err := json.Unmarshal(params, &p, requireMembers); err != nil {
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if err := p.Validate(); err != nil {
@@ -80,7 +80,7 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 		return nil, nil
 	case AgentMethodProvidersDisable:
 		var p UnstableDisableProviderRequest
-		if err := json.Unmarshal(params, &p); err != nil {
+		if err := json.Unmarshal(params, &p, requireMembers); err != nil {
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if err := p.Validate(); err != nil {
@@ -97,7 +97,7 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 		return resp, nil
 	case AgentMethodProvidersList:
 		var p UnstableListProvidersRequest
-		if err := json.Unmarshal(params, &p); err != nil {
+		if err := json.Unmarshal(params, &p, requireMembers); err != nil {
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if err := p.Validate(); err != nil {
@@ -114,7 +114,7 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 		return resp, nil
 	case AgentMethodProvidersSet:
 		var p UnstableSetProviderRequest
-		if err := json.Unmarshal(params, &p); err != nil {
+		if err := json.Unmarshal(params, &p, requireMembers); err != nil {
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if err := p.Validate(); err != nil {
@@ -131,7 +131,7 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 		return resp, nil
 	case AgentMethodQuotaStatus:
 		var p UnstableQuotaStatusRequest
-		if err := json.Unmarshal(params, &p); err != nil {
+		if err := json.Unmarshal(params, &p, requireMembers); err != nil {
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if err := p.Validate(); err != nil {
@@ -148,7 +148,7 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 		return resp, nil
 	case AgentMethodSessionArchive:
 		var p UnstableArchiveSessionRequest
-		if err := json.Unmarshal(params, &p); err != nil {
+		if err := json.Unmarshal(params, &p, requireMembers); err != nil {
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if err := p.Validate(); err != nil {
@@ -165,7 +165,7 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 		return resp, nil
 	case AgentMethodSessionCancel:
 		var p CancelSessionNotification
-		if err := json.Unmarshal(params, &p); err != nil {
+		if err := json.Unmarshal(params, &p, requireMembers); err != nil {
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if err := p.Validate(); err != nil {
@@ -177,7 +177,7 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 		return nil, nil
 	case AgentMethodSessionClose:
 		var p CloseSessionRequest
-		if err := json.Unmarshal(params, &p); err != nil {
+		if err := json.Unmarshal(params, &p, requireMembers); err != nil {
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if err := p.Validate(); err != nil {
@@ -190,7 +190,7 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 		return resp, nil
 	case AgentMethodSessionDelete:
 		var p DeleteSessionRequest
-		if err := json.Unmarshal(params, &p); err != nil {
+		if err := json.Unmarshal(params, &p, requireMembers); err != nil {
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if err := p.Validate(); err != nil {
@@ -203,7 +203,7 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 		return resp, nil
 	case AgentMethodSessionFork:
 		var p UnstableForkSessionRequest
-		if err := json.Unmarshal(params, &p); err != nil {
+		if err := json.Unmarshal(params, &p, requireMembers); err != nil {
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if err := p.Validate(); err != nil {
@@ -220,7 +220,7 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 		return resp, nil
 	case AgentMethodSessionList:
 		var p ListSessionsRequest
-		if err := json.Unmarshal(params, &p); err != nil {
+		if err := json.Unmarshal(params, &p, requireMembers); err != nil {
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if err := p.Validate(); err != nil {
@@ -233,7 +233,7 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 		return resp, nil
 	case AgentMethodSessionNew:
 		var p NewSessionRequest
-		if err := json.Unmarshal(params, &p); err != nil {
+		if err := json.Unmarshal(params, &p, requireMembers); err != nil {
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if err := p.Validate(); err != nil {
@@ -246,7 +246,7 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 		return resp, nil
 	case AgentMethodSessionOptions:
 		var p SessionOptionsRequest
-		if err := json.Unmarshal(params, &p); err != nil {
+		if err := json.Unmarshal(params, &p, requireMembers); err != nil {
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if err := p.Validate(); err != nil {
@@ -259,7 +259,7 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 		return resp, nil
 	case AgentMethodSessionPrompt:
 		var p PromptRequest
-		if err := json.Unmarshal(params, &p); err != nil {
+		if err := json.Unmarshal(params, &p, requireMembers); err != nil {
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if err := p.Validate(); err != nil {
@@ -272,7 +272,7 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 		return resp, nil
 	case AgentMethodSessionResume:
 		var p ResumeSessionRequest
-		if err := json.Unmarshal(params, &p); err != nil {
+		if err := json.Unmarshal(params, &p, requireMembers); err != nil {
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if err := p.Validate(); err != nil {
@@ -285,7 +285,7 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 		return resp, nil
 	case AgentMethodSessionRewind:
 		var p UnstableRewindSessionRequest
-		if err := json.Unmarshal(params, &p); err != nil {
+		if err := json.Unmarshal(params, &p, requireMembers); err != nil {
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if err := p.Validate(); err != nil {
@@ -302,7 +302,7 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 		return resp, nil
 	case AgentMethodSessionSetConfigOption:
 		var p SetSessionConfigOptionRequest
-		if err := json.Unmarshal(params, &p); err != nil {
+		if err := json.Unmarshal(params, &p, requireMembers); err != nil {
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if err := p.Validate(); err != nil {
@@ -315,7 +315,7 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 		return resp, nil
 	case AgentMethodSessionSetTitle:
 		var p SetSessionTitleRequest
-		if err := json.Unmarshal(params, &p); err != nil {
+		if err := json.Unmarshal(params, &p, requireMembers); err != nil {
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if err := p.Validate(); err != nil {
@@ -328,7 +328,7 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 		return resp, nil
 	case AgentMethodSessionStatus:
 		var p UnstableSessionStatusRequest
-		if err := json.Unmarshal(params, &p); err != nil {
+		if err := json.Unmarshal(params, &p, requireMembers); err != nil {
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if err := p.Validate(); err != nil {
@@ -345,7 +345,7 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 		return resp, nil
 	case AgentMethodSessionUnarchive:
 		var p UnstableUnarchiveSessionRequest
-		if err := json.Unmarshal(params, &p); err != nil {
+		if err := json.Unmarshal(params, &p, requireMembers); err != nil {
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if err := p.Validate(); err != nil {
@@ -362,7 +362,7 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 		return resp, nil
 	case AgentMethodTerminalCancel:
 		var p CancelTerminalRequest
-		if err := json.Unmarshal(params, &p); err != nil {
+		if err := json.Unmarshal(params, &p, requireMembers); err != nil {
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if err := p.Validate(); err != nil {
@@ -375,7 +375,7 @@ func (a *AgentSideConnection) handle(ctx context.Context, method string, params 
 		return resp, nil
 	case AgentMethodToolCallCancel:
 		var p CancelToolCallRequest
-		if err := json.Unmarshal(params, &p); err != nil {
+		if err := json.Unmarshal(params, &p, requireMembers); err != nil {
 			return nil, NewInvalidParams(map[string]any{"error": err.Error()})
 		}
 		if err := p.Validate(); err != nil {

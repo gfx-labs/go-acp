@@ -3,8 +3,11 @@ package emit
 import (
 	"encoding/json/v2"
 	"fmt"
+	"math"
+	"strconv"
 	"strings"
 
+	"github.com/gfx-labs/go-acp/internal/acpgen/ir"
 	"github.com/gfx-labs/go-acp/internal/acpgen/load"
 )
 
@@ -15,7 +18,7 @@ import (
 //     not the zero value of its field;
 //   - members, the members that have to be there, for requireMembers;
 //   - fields, which both decode into.
-func emitDecode(f *File, typeName string, fields []validateField) {
+func emitDecode(f *File, schema *load.Schema, typeName string, fields []validateField) {
 	var shadow, values, defaults, members []Code
 	for _, fl := range fields {
 		if m := memberCheck(fl); m != nil {
@@ -24,7 +27,7 @@ func emitDecode(f *File, typeName string, fields []validateField) {
 		if d := appliedDefault(typeName, fl); d != "" {
 			defaults = append(defaults, setDefault(typeName, fl, d))
 		}
-		wrapper, value := lenientField(typeName, fl)
+		wrapper, value := lenientField(schema, typeName, fl)
 		if wrapper == nil {
 			continue
 		}
@@ -91,11 +94,11 @@ func memberCheck(fl validateField) Code {
 	return Values(parts...)
 }
 
-// holdsPlainValues reports whether a field is a list of strings, numbers or
-// booleans, where Go reads a null item as the zero value.
+// holdsPlainValues reports whether a field is a list or a map of strings,
+// numbers or booleans, where Go reads a null item as the zero value.
 func holdsPlainValues(fl validateField) bool {
 	switch fmt.Sprintf("%#v", fl.goType) {
-	case "[]string", "[]int", "[]float64", "[]bool":
+	case "[]string", "[]int64", "[]float64", "[]bool", "map[string]string":
 		return true
 	}
 	return false
@@ -121,17 +124,31 @@ func allowsNull(d *load.Definition) bool {
 
 // lenientField returns the type that decodes a lenient member and the value
 // it starts with, or nil for a member that is decoded as it is.
-func lenientField(typeName string, fl validateField) (wrapper, value Code) {
+func lenientField(schema *load.Schema, typeName string, fl validateField) (wrapper, value Code) {
 	src := fmt.Sprintf("%#v", fl.goType)
 	p := fl.prop
 	keep := appliedDefault(typeName, fl) != "" && !allowsNull(p)
+	if src == "jsontext.Value" {
+		if fl.required {
+			return nil, nil
+		}
+		// A null means that the member has no value, and is not kept as one.
+		keep = true
+	}
 	if !p.DefaultOnError && !p.SkipInvalidItems && !keep {
 		return nil, nil
 	}
-	// Any JSON fits an any. _meta is in nearly every type and is decoded as it
-	// is, so one that is not an object still fails the message.
-	if src == "any" || src == "interface{}" || fl.name == "_meta" {
+	// Meta is lenient on its own.
+	if src == "Meta" || src == "Patch[Meta]" {
 		return nil, nil
+	}
+	if bounds := boundsOf(schema, p); bounds != nil {
+		if src != "*int64" {
+			panic(fmt.Sprintf("%s.%s: a lenient integer with a range has type %s", typeName, fl.name, src))
+		}
+		t := ID("lenientInt")
+		return t, t.Clone().Values(ID("to").Op(":").Op("&").Id("v").Dot(fl.goName),
+			ID("min").Op(":").Add(bounds.minimum()), ID("max").Op(":").Add(bounds.maximum()))
 	}
 	name, elem := "lenient", src
 	opts := []Code{ID("to").Op(":").Op("&").Id("v").Dot(fl.goName)}
@@ -211,4 +228,63 @@ func setDefault(typeName string, fl validateField, defaultJSON string) Code {
 		return field.Add(fl.goType).Values()
 	}
 	panic(fmt.Sprintf("%s.%s: default %s is neither a string nor a list", typeName, fl.name, defaultJSON))
+}
+
+// bounds is the range of an integer that an int64 does not enforce.
+type bounds struct{ min, max int64 }
+
+func (b *bounds) minimum() Code { return intLit(b.min) }
+func (b *bounds) maximum() Code { return intLit(b.max) }
+
+func intLit(n int64) Code {
+	switch n {
+	case math.MinInt64:
+		return Qual("math", "MinInt64")
+	case math.MaxInt64:
+		return Qual("math", "MaxInt64")
+	}
+	return ID(strconv.FormatInt(n, 10))
+}
+
+// boundsOf returns the range that the format, minimum and maximum of an
+// integer give it, or nil when any int64 will do.
+func boundsOf(schema *load.Schema, d *load.Definition) *bounds {
+	d = expandAllOf(schema, d)
+	for _, alt := range append(append([]*load.Definition{}, d.AnyOf...), d.OneOf...) {
+		if len(d.AnyOf)+len(d.OneOf) == 2 && alt.Ref != "" {
+			d = alt
+		}
+	}
+	if d.Ref != "" {
+		if d = schema.Defs[strings.TrimPrefix(d.Ref, "#/$defs/")]; d == nil {
+			return nil
+		}
+	}
+	if ir.PrimaryType(d) != "integer" {
+		return nil
+	}
+	b := bounds{math.MinInt64, math.MaxInt64}
+	switch d.Format {
+	case "", "int64":
+	case "int32":
+		b = bounds{math.MinInt32, math.MaxInt32}
+	case "uint16":
+		b = bounds{0, math.MaxUint16}
+	case "uint32":
+		b = bounds{0, math.MaxUint32}
+	case "uint64":
+		b.min = 0
+	default:
+		panic("unknown integer format " + d.Format)
+	}
+	if d.Minimum != nil {
+		b.min = max(b.min, *d.Minimum)
+	}
+	if d.Maximum != nil {
+		b.max = min(b.max, *d.Maximum)
+	}
+	if b.min == math.MinInt64 && b.max == math.MaxInt64 {
+		return nil
+	}
+	return &b
 }
